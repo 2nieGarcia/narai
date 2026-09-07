@@ -1,0 +1,4 @@
+# This project's core guarantee is byte-for-byte preservation of user files, including their
+# line endings. Git must never normalise anything in this repository, or the fixtures stop
+# testing what they claim to test.
+* -text

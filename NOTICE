@@ -1,0 +1,9 @@
+Keel
+Copyright 2026 Keel contributors
+
+This product includes software developed as part of the Keel project
+(https://github.com/) and is licensed under the Apache License, Version 2.0.
+
+The vault format specification in spec/FORMAT.md is released separately into
+the public domain under CC0 1.0, so that other implementations may read and
+write the format without any licensing obligation.

@@ -1,0 +1,291 @@
+# Keel Vault Format
+
+**Format version:** 1
+**Status:** Draft — may change until the first tagged release, frozen thereafter.
+**License:** This specification is released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+(public domain). Implement it, fork it, or build a competing app on it with no permission needed.
+The *reference implementation* is Apache-2.0; this document is not.
+
+> "Keel" is a working title. The format does not depend on the product name.
+
+---
+
+## 0. Why this document exists first
+
+The files outlive the application. Anyone must be able to write a reader for this format from this
+document alone, without reading the reference implementation. If this spec and the code ever
+disagree, **the spec is correct and the code is a bug.**
+
+---
+
+## 1. Design rules
+
+1. **Markdown is the source of truth.** No database is canonical. Any index or cache is derived and
+   must be fully rebuildable by re-reading the vault.
+2. **A human wrote it, a human can fix it.** Every file must be readable and editable in any plain
+   text editor without knowing this spec.
+3. **Tolerant reader, conservative writer.** Accept reasonable variations; emit exactly one.
+4. **Preserve the unknown.** Content an implementation does not understand must survive a
+   read-modify-write cycle byte-for-byte. This is a hard requirement, not best-effort.
+5. **No machine noise.** No IDs, checksums, or serial numbers in body text. The cost of this choice
+   is documented in section 7.
+6. **Local calendar dates only.** No timestamps, no timezones, no clocks. See section 6.
+
+---
+
+## 2. Vault layout
+
+```
+Vault/
+├── habits/
+│   ├── read.md                 Habit definition. One file per habit.
+│   └── exercise.md
+├── daily/
+│   └── 2026-09-08.md           Record of one day. Canonical completion record.
+├── tasks.md                    Flat task list, open and done.
+├── archive/                    Files moved here by explicit user action only.
+└── habits.config.md            Vault-level settings. Optional.
+```
+
+Directory names are fixed in format version 1.
+
+A vault is identified by the presence of a `habits/` directory. Nothing else is required; every
+other path is created lazily on first use.
+
+**Never stored in the vault:** window geometry, the last-opened view, the vault path itself, caches,
+indexes, or any other device-specific state. Such state belongs in the operating system's
+application-data directory. A vault must be identical on every device that syncs it, so there is
+nothing for sync to fight over.
+
+Files that are not recognised by this spec are **ignored and never modified**. A vault may sit
+inside a larger Obsidian vault alongside unrelated notes.
+
+---
+
+## 3. Habit files — `habits/<slug>.md`
+
+A habit definition. Written when the user creates or edits a habit; **never written by the act of
+completing a habit.** This keeps habit files cold, which keeps them out of sync conflicts.
+
+```markdown
+---
+type: habit
+name: Read
+identity: Someone who reads every day
+frequency: daily
+minimum: 2 pages
+created: 2026-09-08
+---
+
+Cue: after I put my phone on the charger.
+```
+
+### Frontmatter fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `type` | yes | Must be `habit`. A file in `habits/` without this is ignored. |
+| `name` | yes | Display name, and the key used to match completions (section 7). |
+| `frequency` | yes | `daily`, or omit in favour of `days`. |
+| `days` | no | Weekday list, e.g. `[mon, wed, fri]`. Mutually exclusive with `frequency: daily`. |
+| `aliases` | no | Former names. Used to match historical completions after a rename. |
+| `identity` | no | Free text. The "who this makes me" statement. |
+| `minimum` | no | Free text. The smallest version that still counts, e.g. `2 pages`. |
+| `created` | no | `YYYY-MM-DD`. |
+| `archived` | no | `true` hides the habit from today's list without deleting anything. |
+
+Body text below the frontmatter is free-form and belongs to the user. An implementation **must
+preserve it exactly** and must preserve any frontmatter key it does not recognise.
+
+The filename slug is not semantically meaningful; `name` is. Renaming a file does not rename a
+habit.
+
+---
+
+## 4. Daily files — `daily/YYYY-MM-DD.md`
+
+The record of one day, and the canonical record of habit completion.
+
+```markdown
+# 2026-09-08
+
+## Habits
+- [x] Read — 12 pages
+- [ ] Exercise
+
+## Tasks
+- [x] Write project notes
+
+## Notes
+Slept badly, kept it to the minimum version.
+```
+
+- Sections are matched by heading text, case-insensitively, at any heading level: `Habits`,
+  `Tasks`, `Notes`.
+- A missing section means "no data for that section", not "empty".
+- Sections may appear in any order, and any other heading or content may appear alongside them and
+  **must be preserved untouched**.
+- Text after an em dash, hyphen, or colon on a habit line is captured as a free-text **note** on
+  that completion. It is preserved verbatim and is not parsed further in format version 1.
+
+### Files are created lazily
+
+A daily file is created on the first write for that day. **The absence of a file means "no data",
+which is not the same as "missed".** A miss is inferred from a habit's schedule plus the absence of
+a completion. Implementations must not pre-create empty daily files.
+
+### Days are immutable once past
+
+Implementations should treat a daily file for a past date as read-only by default. This is what
+keeps the blast radius of a sync conflict to a single day — almost always today, the one day a user
+can reconstruct from memory.
+
+---
+
+## 5. Tasks — `tasks.md`
+
+One flat list. Open and completed tasks live in the **same file**.
+
+```markdown
+# Tasks
+
+- [ ] Review finances (due 2026-09-12)
+- [x] Write project notes
+```
+
+**Completion flips `[ ]` to `[x]` in place.** A conforming implementation must never move a task
+line to another file, another section, or another position as a side effect of completing it. A
+move that syncs halfway becomes a duplicate or a deletion; an in-place flip cannot.
+
+### Due dates
+
+Readers **must** accept all three of these forms:
+
+| Form | Example |
+|---|---|
+| Plain | `(due 2026-09-12)` |
+| Obsidian Tasks | a calendar emoji followed by `2026-09-12` |
+| Dataview inline | `[due:: 2026-09-12]` |
+
+Writers **must** emit exactly one, selected by `task_date_format` in `habits.config.md`
+(`plain` by default, or `emoji` for Obsidian Tasks interoperability).
+
+---
+
+## 6. Dates
+
+All dates are **local calendar dates** in `YYYY-MM-DD` form. There are no timestamps and no
+timezones anywhere in this format.
+
+"Did I do it today?" is a question about the local calendar, not about an instant. Storing local
+dates means two devices in different timezones, or with skewed clocks, cannot disagree about which
+day a completion belongs to. This eliminates an entire category of sync bug by construction rather
+than by careful handling.
+
+Weekday names are the lowercase three-letter English abbreviations `mon tue wed thu fri sat sun`,
+regardless of the user's display locale.
+
+---
+
+## 7. Matching completions to habits
+
+A habit line such as `- [x] Read` is matched to a habit definition by comparing its text to each
+habit's `name`, then to each habit's `aliases`. Comparison is case-insensitive and trims
+surrounding whitespace.
+
+Matching is attempted twice, in this order:
+
+1. against the entry's **full text**, and only if that fails,
+2. against the text with a trailing note stripped off (section 4).
+
+Trying the full text first is what allows a habit whose own name contains a dash or a colon —
+`Sit - Stand` — to resolve correctly instead of being read as a habit called `Sit` with the note
+`Stand`.
+
+**Names and aliases must be unique across all non-archived habits in a vault.**
+
+### The tradeoff, stated plainly
+
+An opaque identifier on every line would be more robust than name matching. It would also make
+every file uglier, and readability is the higher priority for this format. The cost is paid
+explicitly instead:
+
+- Renaming a habit should add the old name to `aliases`, so history keeps matching.
+- A habit line matching no known habit is an **orphan completion**. An implementation must surface
+  orphans to the user and **must never delete, rewrite, or silently reinterpret them.** An orphan
+  is data whose meaning was lost, not garbage.
+
+---
+
+## 8. Checkbox grammar
+
+A checkbox line is:
+
+```
+<indent><marker> [<status>] <text>
+```
+
+- `<marker>` is `-`, `*`, `+`, or `N.` — readers accept all, writers preserve whatever was there.
+- `<status>` is a single character. `x` or `X` means done. A space means not done. **Any other
+  character** (Obsidian uses `/`, `-`, `>` and others for custom statuses) means not done, and the
+  character **must be preserved** when the line is otherwise modified.
+- Only checkboxes at indent level zero are treated as habit or task entries. Nested checkboxes are
+  preserved and ignored.
+
+---
+
+## 9. Preservation guarantees
+
+A conforming writer, applying any single change, must preserve every one of the following exactly:
+
+- Every byte outside the specific line being changed.
+- The file's line-ending style (`LF` or `CRLF`), including files with mixed endings.
+- The presence or absence of a trailing newline.
+- A leading byte-order mark, if present.
+- Unrecognised frontmatter keys, and the original formatting of frontmatter.
+- Unrecognised headings, sections, and body prose.
+- Indentation, list markers, and custom checkbox status characters.
+
+This is verified by a property test asserting that parse → edit → serialise changes only the
+intended line. It is the single most important test in the reference implementation.
+
+### Unparseable files
+
+A file that cannot be parsed (truncated by an interrupted sync, or corrupted) must be surfaced to
+the user as read-only and **must never be written to**. Partial content is never "repaired" by
+overwriting it.
+
+---
+
+## 10. Sync conflict artifacts
+
+Filesystem sync tools create conflict copies. Implementations must recognise them, surface them,
+and **never delete them automatically**:
+
+| Tool | Pattern |
+|---|---|
+| Syncthing | `<name>.sync-conflict-<date>-<time>-<device>.md` |
+| Dropbox | `<name> (conflicted copy <user> <date>).md` |
+| OneDrive | `<name>-<DEVICE>.md` |
+| Nextcloud | `<name> (conflicted copy <date>).md` |
+
+Conflict copies are never parsed as vault content.
+
+---
+
+## 11. Versioning
+
+`habits.config.md` may declare `format_version: 1`. Absence means version 1.
+
+Changes within a major version must be **additive only** — new optional frontmatter keys, new
+optional sections. A reader for version 1 must keep working on a vault written by a later version 1
+writer. Anything that would break an older reader requires a major version bump and a documented
+migration.
+
+---
+
+## 12. Deliberately absent from version 1
+
+Recurring tasks, subtasks, projects, tags, priorities, time tracking, reminders, quantities as
+structured numbers, routines, and journal entries. Each is a plausible addition; none is needed to
+answer "what should I do today, and am I becoming who I said I wanted to be?"
