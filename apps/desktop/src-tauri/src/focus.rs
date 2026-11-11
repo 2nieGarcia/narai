@@ -212,7 +212,10 @@ impl Session {
                     return Some(Alert::Flash); // First moment in a distraction: a quiet flash.
                 }
             }
-            Some(None) => self.end_drift(now),
+            // Leaving inside the grace forgets the glance. A drift past it waits for "Back to
+            // work" or Resume: Keel itself comes to the front when the user looks at it.
+            Some(None) if !self.is_drift_paused() => self.drift_since = None,
+            Some(None) => {}
             None => {}
         }
         None
@@ -415,14 +418,16 @@ mod tests {
     }
 
     #[test]
-    fn leaving_the_distraction_restarts_the_clock() {
+    fn a_drift_pause_holds_until_the_user_answers_it() {
         let t0 = Instant::now();
         let mut s = Session::new(1, None, min(25), t0);
         let insta = Some(Some("instagram"));
         s.step(t0 + min(5), None, insta, LIMITS);
         s.step(t0 + min(5) + secs(20), None, insta, LIMITS);
+        // Keel or any other window coming to the front does not restart the clock.
         assert_eq!(s.step(t0 + min(15), None, Some(None), LIMITS), None);
-        assert!(!s.is_drift_paused());
+        assert!(s.is_drift_paused());
+        s.dismiss(t0 + min(15));
         // Ten minutes on Instagram, then ten back at work: 15 minutes logged, not 25.
         assert_eq!(s.logged_minutes(t0 + min(25)), 15);
         // The prompt stays until answered, but a second drift still stops the clock.
