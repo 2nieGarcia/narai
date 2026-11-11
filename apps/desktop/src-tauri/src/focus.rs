@@ -1,0 +1,448 @@
+//! The lock-in session: a pure model of its time (tested below), plus the two read-only Windows
+//! probes the watcher uses. Rust owns the session, so no window state can lose or stall it.
+
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+/// An inline prompt shown inside Keel's own window; never an OS popup.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Nudge {
+    /// No keyboard or mouse input anywhere on the PC for `minutes`.
+    Idle { minutes: u64 },
+    /// Paused for longer than the pause limit.
+    Paused,
+    /// A window matching the distraction list stayed in front past the drift grace.
+    Drift { app: String },
+}
+
+/// The user's thresholds, from settings. A zero idle or pause limit switches that check off; a
+/// zero drift grace brings Keel back the moment a distraction is in front.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub idle: Duration,
+    pub pause: Duration,
+    pub drift: Duration,
+}
+
+/// How to raise a nudge: flash the taskbar icon, or bring Keel's window back to the front.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Alert {
+    Flash,
+    BringBack,
+}
+
+pub struct Session {
+    pub id: u64,
+    pub label: Option<String>,
+    pub planned: Duration,
+    pub nudge: Option<Nudge>,
+    /// Times a distracting window came to the front this session.
+    pub drifts: u32,
+    /// When the current stretch in a distracting window began.
+    pub drift_since: Option<Instant>,
+    /// The idle nudge fires once per idle stretch, not every check.
+    pub idle_nudged: bool,
+    /// The user ticked "Keep on top"; restored after a bring-back.
+    pub pinned: bool,
+    started: Instant,
+    paused_total: Duration,
+    paused_since: Option<Instant>,
+}
+
+/// What the screen needs to draw the session.
+#[derive(Clone, Debug, Serialize)]
+pub struct FocusStatus {
+    pub label: Option<String>,
+    pub planned_minutes: u64,
+    /// Time left on the clock; frozen while paused.
+    pub remaining_ms: u64,
+    pub paused: bool,
+    pub nudge: Option<Nudge>,
+    pub drifts: u32,
+}
+
+impl Session {
+    pub fn new(id: u64, label: Option<String>, planned: Duration, now: Instant) -> Self {
+        Session {
+            id,
+            label,
+            planned,
+            nudge: None,
+            drifts: 0,
+            drift_since: None,
+            idle_nudged: false,
+            pinned: false,
+            started: now,
+            paused_total: Duration::ZERO,
+            paused_since: None,
+        }
+    }
+
+    /// Time actually spent locked in: wall time minus every pause, the current one included.
+    pub fn active(&self, now: Instant) -> Duration {
+        let pausing = self
+            .paused_since
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        now.saturating_duration_since(self.started)
+            .saturating_sub(self.paused_total)
+            .saturating_sub(pausing)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused_since.is_some()
+    }
+
+    pub fn pause(&mut self, now: Instant) {
+        self.paused_since.get_or_insert(now);
+    }
+
+    pub fn resume(&mut self, now: Instant) {
+        if let Some(since) = self.paused_since.take() {
+            self.paused_total += now.saturating_duration_since(since);
+        }
+        if self.nudge == Some(Nudge::Paused) {
+            self.nudge = None;
+        }
+    }
+
+    pub fn is_done(&self, now: Instant) -> bool {
+        !self.is_paused() && self.active(now) >= self.planned
+    }
+
+    pub fn pause_overdue(&self, now: Instant, limit: Duration) -> bool {
+        self.paused_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= limit)
+    }
+
+    /// Whole minutes done, never more than planned: a laptop asleep through the end must not
+    /// inflate the record, and pauses never count.
+    pub fn logged_minutes(&self, now: Instant) -> u32 {
+        (self.active(now).min(self.planned).as_secs() / 60) as u32
+    }
+
+    /// One watcher second. `idle` is the PC's idle time when it was probed this second; `drift` is
+    /// `Some(match)` when the front window was probed. Sets at most one new nudge and says how
+    /// loudly to raise it. Pure, so every rule here is tested without Windows.
+    pub fn step(
+        &mut self,
+        now: Instant,
+        idle: Option<Duration>,
+        drift: Option<Option<&str>>,
+        limits: Limits,
+    ) -> Option<Alert> {
+        if !limits.pause.is_zero()
+            && self.pause_overdue(now, limits.pause)
+            && self.nudge != Some(Nudge::Paused)
+        {
+            self.nudge = Some(Nudge::Paused);
+            return Some(Alert::Flash);
+        }
+        if self.is_paused() {
+            return None;
+        }
+        if let Some(idle) = idle.filter(|_| !limits.idle.is_zero()) {
+            if idle < limits.idle {
+                self.idle_nudged = false;
+            } else if !self.idle_nudged {
+                self.idle_nudged = true;
+                self.nudge = Some(Nudge::Idle {
+                    minutes: idle.as_secs() / 60,
+                });
+                return Some(Alert::Flash);
+            }
+        }
+        match drift {
+            Some(Some(app)) => {
+                if self.drift_since.is_none() {
+                    self.drifts += 1;
+                    self.drift_since = Some(now);
+                }
+                let since = self.drift_since.unwrap_or(now);
+                let showing = matches!(self.nudge, Some(Nudge::Drift { .. }));
+                if !showing && now.saturating_duration_since(since) >= limits.drift {
+                    self.nudge = Some(Nudge::Drift {
+                        app: app.to_string(),
+                    });
+                    return Some(Alert::BringBack);
+                }
+                if since == now {
+                    return Some(Alert::Flash); // First moment in a distraction: a quiet flash.
+                }
+            }
+            Some(None) => self.drift_since = None,
+            None => {}
+        }
+        None
+    }
+
+    pub fn status(&self, now: Instant) -> FocusStatus {
+        FocusStatus {
+            label: self.label.clone(),
+            planned_minutes: self.planned.as_secs() / 60,
+            remaining_ms: self.planned.saturating_sub(self.active(now)).as_millis() as u64,
+            paused: self.is_paused(),
+            nudge: self.nudge.clone(),
+            drifts: self.drifts,
+        }
+    }
+}
+
+/// The first entry of `list` that appears in a window title, case-insensitively. Only the user's
+/// own short list is checked, so everything else (a Google search, an editor) is never touched.
+pub fn distraction<'a>(title: &str, list: &'a [String]) -> Option<&'a str> {
+    let title = title.to_lowercase();
+    list.iter()
+        .map(|word| word.trim())
+        .find(|word| !word.is_empty() && title.contains(&word.to_lowercase()))
+}
+
+/// How long since the last keyboard or mouse input anywhere on this PC. System-wide on purpose:
+/// working in another app is not idleness.
+#[cfg(windows)]
+pub fn idle_for() -> Option<Duration> {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a valid, correctly sized LASTINPUTINFO that outlives the call.
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return None;
+    }
+    // Both counters wrap every ~49.7 days; wrapping subtraction keeps the difference right.
+    let ms = unsafe { GetTickCount() }.wrapping_sub(info.dwTime);
+    Some(Duration::from_millis(ms as u64))
+}
+
+#[cfg(not(windows))]
+pub fn idle_for() -> Option<Duration> {
+    None
+}
+
+/// The title of the window in front, read only during a lock-in and never stored.
+#[cfg(windows)]
+pub fn foreground_title() -> Option<String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+
+    let mut buf = [0u16; 512];
+    // SAFETY: the buffer pointer and length describe `buf`, which outlives the call.
+    let len = unsafe { GetWindowTextW(GetForegroundWindow(), buf.as_mut_ptr(), buf.len() as i32) };
+    (len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+#[cfg(not(windows))]
+pub fn foreground_title() -> Option<String> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAUSE_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+    const LIMITS: Limits = Limits {
+        idle: Duration::from_secs(5 * 60),
+        pause: PAUSE_LIMIT,
+        drift: Duration::from_secs(20),
+    };
+
+    fn secs(s: u64) -> Duration {
+        Duration::from_secs(s)
+    }
+
+    #[test]
+    fn a_zero_grace_brings_keel_back_at_once_and_zero_limits_switch_checks_off() {
+        let off = Limits {
+            idle: Duration::ZERO,
+            pause: Duration::ZERO,
+            drift: Duration::ZERO,
+        };
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        assert_eq!(s.step(t0, Some(min(60)), None, off), None, "idle check off");
+        assert_eq!(
+            s.step(t0, None, Some(Some("instagram")), off),
+            Some(Alert::BringBack)
+        );
+        assert_eq!(s.drifts, 1);
+
+        let mut p = Session::new(2, None, min(25), t0);
+        p.pause(t0);
+        assert_eq!(
+            p.step(t0 + min(90), None, None, off),
+            None,
+            "pause limit off"
+        );
+    }
+
+    #[test]
+    fn a_distracting_window_flashes_first_and_brings_keel_back_after_the_grace() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, Some("Essay".into()), min(25), t0);
+        assert_eq!(
+            s.step(t0 + secs(2), None, Some(Some("instagram")), LIMITS),
+            Some(Alert::Flash)
+        );
+        assert_eq!(s.drifts, 1);
+        assert_eq!(
+            s.step(t0 + secs(12), None, Some(Some("instagram")), LIMITS),
+            None
+        );
+        assert_eq!(
+            s.step(t0 + secs(22), None, Some(Some("instagram")), LIMITS),
+            Some(Alert::BringBack)
+        );
+        assert_eq!(
+            s.nudge,
+            Some(Nudge::Drift {
+                app: "instagram".into()
+            })
+        );
+        // The prompt is showing: no second alert while it stays up.
+        assert_eq!(
+            s.step(t0 + secs(30), None, Some(Some("instagram")), LIMITS),
+            None
+        );
+    }
+
+    #[test]
+    fn leaving_the_distraction_resets_the_grace_and_a_return_counts_again() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        s.step(t0 + secs(2), None, Some(Some("facebook")), LIMITS);
+        s.step(t0 + secs(4), None, Some(None), LIMITS);
+        assert_eq!(
+            s.step(t0 + secs(30), None, Some(Some("facebook")), LIMITS),
+            Some(Alert::Flash)
+        );
+        assert_eq!(s.drifts, 2);
+        // Seconds without a probe change nothing; the next matching probe past the grace does.
+        assert_eq!(s.step(t0 + secs(40), None, None, LIMITS), None);
+        assert_eq!(
+            s.step(t0 + secs(60), None, Some(Some("facebook")), LIMITS),
+            Some(Alert::BringBack)
+        );
+    }
+
+    #[test]
+    fn idle_nudges_once_per_idle_stretch() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(50), t0);
+        assert_eq!(s.step(t0, Some(min(4)), None, LIMITS), None);
+        assert_eq!(s.step(t0, Some(min(6)), None, LIMITS), Some(Alert::Flash));
+        assert_eq!(s.nudge, Some(Nudge::Idle { minutes: 6 }));
+        s.nudge = None; // "Still on it"
+        assert_eq!(
+            s.step(t0, Some(min(7)), None, LIMITS),
+            None,
+            "same stretch, no repeat"
+        );
+        assert_eq!(s.step(t0, Some(secs(3)), None, LIMITS), None);
+        assert_eq!(
+            s.step(t0, Some(min(5)), None, LIMITS),
+            Some(Alert::Flash),
+            "a new stretch"
+        );
+    }
+
+    #[test]
+    fn a_paused_session_only_ever_asks_about_the_pause() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        s.pause(t0);
+        assert_eq!(
+            s.step(t0 + min(1), Some(min(30)), Some(Some("instagram")), LIMITS),
+            None
+        );
+        assert_eq!(
+            s.step(t0 + PAUSE_LIMIT, None, None, LIMITS),
+            Some(Alert::Flash)
+        );
+        assert_eq!(s.nudge, Some(Nudge::Paused));
+        assert_eq!(s.step(t0 + PAUSE_LIMIT + secs(1), None, None, LIMITS), None);
+    }
+
+    fn min(m: u64) -> Duration {
+        Duration::from_secs(m * 60)
+    }
+
+    #[test]
+    fn pauses_do_not_count_as_locked_in_time() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        s.pause(t0 + min(10));
+        // Pausing twice does not restart the pause clock.
+        s.pause(t0 + min(11));
+        assert_eq!(s.active(t0 + min(12)), min(10));
+        s.resume(t0 + min(13));
+        assert_eq!(s.active(t0 + min(20)), min(17));
+        assert_eq!(
+            s.status(t0 + min(20)).remaining_ms,
+            min(8).as_millis() as u64
+        );
+    }
+
+    #[test]
+    fn a_session_is_done_only_when_running_and_out_of_time() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        assert!(!s.is_done(t0 + min(24)));
+        s.pause(t0 + min(24));
+        assert!(
+            !s.is_done(t0 + min(40)),
+            "a paused session never finishes on its own"
+        );
+        s.resume(t0 + min(40));
+        assert!(s.is_done(t0 + min(41)));
+    }
+
+    #[test]
+    fn a_pause_is_overdue_after_the_limit_and_resuming_clears_the_prompt() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        s.pause(t0);
+        assert!(!s.pause_overdue(t0 + PAUSE_LIMIT - Duration::from_secs(1), PAUSE_LIMIT));
+        assert!(s.pause_overdue(t0 + PAUSE_LIMIT, PAUSE_LIMIT));
+        s.nudge = Some(Nudge::Paused);
+        s.resume(t0 + PAUSE_LIMIT);
+        assert_eq!(s.nudge, None);
+        assert!(!s.pause_overdue(t0 + min(30), PAUSE_LIMIT));
+    }
+
+    #[test]
+    fn logged_minutes_counts_whole_minutes_done_and_never_more_than_planned() {
+        let t0 = Instant::now();
+        let s = Session::new(1, None, min(25), t0);
+        assert_eq!(s.logged_minutes(t0 + Duration::from_secs(12 * 60 + 59)), 12);
+        assert_eq!(s.logged_minutes(t0 + Duration::from_secs(59)), 0);
+        // Laptop slept through the end: the session counts as planned, not as hours.
+        assert_eq!(s.logged_minutes(t0 + min(180)), 25);
+    }
+
+    #[test]
+    fn distraction_matches_only_the_users_own_list() {
+        let list = vec![
+            "instagram".to_string(),
+            " Facebook ".to_string(),
+            String::new(),
+        ];
+        assert_eq!(
+            distraction("(3) Instagram • Google Chrome", &list),
+            Some("instagram")
+        );
+        assert_eq!(
+            distraction("Facebook - Microsoft Edge", &list),
+            Some("Facebook")
+        );
+        assert_eq!(
+            distraction("tauri window - Google Search - Google Chrome", &list),
+            None
+        );
+        assert_eq!(distraction("Keel", &list), None);
+    }
+}

@@ -1,0 +1,7 @@
+// The parts of `window.__TAURI__` (enabled by `withGlobalTauri`) that Keel's pages use.
+interface Window {
+  __TAURI__: {
+    core: { invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> };
+    event: { listen<T>(event: string, handler: (e: { payload: T }) => void): Promise<() => void> };
+  };
+}

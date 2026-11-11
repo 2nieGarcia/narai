@@ -128,6 +128,23 @@ Slept badly, kept it to the minimum version.
 - Text after an em dash, hyphen, or colon on a habit line is captured as a free-text **note** on
   that completion. It is preserved verbatim and is not parsed further in format version 1.
 
+### Focus sessions
+
+An optional `Focus` section logs lock-in sessions, one list item per session:
+
+```markdown
+## Focus
+- 50m — Write chapter 3
+- 25m
+```
+
+- Writers emit `- <minutes>m`, followed by ` — <label>` when there is a label.
+- Readers must accept `m`, `min`, `mins` and `minutes` in any case, with or without a space
+  after the number, and the same note separators as habit lines. Any other line in the section
+  is preserved and not counted.
+- Only durations are stored, never start times (section 6). A session is written once, when it
+  ends, to the file for the day it ended, so a past day is never written.
+
 ### Files are created lazily
 
 A daily file is created on the first write for that day. **The absence of a file means "no data",
@@ -156,6 +173,22 @@ One flat list. Open and completed tasks live in the **same file**.
 **Completion flips `[ ]` to `[x]` in place.** A conforming implementation must never move a task
 line to another file, another section, or another position as a side effect of completing it. A
 move that syncs halfway becomes a duplicate or a deletion; an in-place flip cannot.
+
+### Steps
+
+Checkboxes indented under a task are its **steps**: small actions that make it easy to start.
+
+```markdown
+- [ ] Write the essay
+    - [x] Open the document
+    - [ ] Write one sentence
+```
+
+- A step belongs to the nearest task above it, until a line that is neither indented nor blank
+  ends the task.
+- Writers indent new steps like the task's existing steps, or with four spaces if it has none,
+  and add them after the task's last step.
+- Ticking a task does not tick its steps, and ticking every step does not tick the task.
 
 ### Due dates
 
@@ -229,8 +262,11 @@ A checkbox line is:
 - `<status>` is a single character. `x` or `X` means done. A space means not done. **Any other
   character** (Obsidian uses `/`, `-`, `>` and others for custom statuses) means not done, and the
   character **must be preserved** when the line is otherwise modified.
-- Only checkboxes at indent level zero are treated as habit or task entries. Nested checkboxes are
-  preserved and ignored.
+- Only checkboxes at indent level zero are habit or task entries. Nested checkboxes are preserved;
+  in tasks.md they are that task's steps (section 5), elsewhere they are ignored.
+- `<indent>` and the spacing around the brackets are whitespace in the Unicode `White_Space`
+  sense. `N` is one or more ASCII digits `0`–`9`, as are the digits of every date in this format.
+  "A single character" means one Unicode scalar value.
 
 ---
 

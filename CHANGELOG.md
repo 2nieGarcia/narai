@@ -1,0 +1,46 @@
+# Changelog
+
+## 0.1.0 beta — November 2026
+
+The first version you can install and use every day. Keel was rebuilt from a TypeScript
+prototype into a Rust app for Windows. Your files stay plain Markdown, and the format is
+unchanged, so a vault from the prototype opens as-is.
+
+### New
+
+- **Today screen** that opens at sign-in and leads with one priority ("Now"), then today's habits
+  and open tasks. Closing it keeps Keel in the tray for an instant reopen.
+- **Habits** you can create, rename and archive in the app, with Atomic Habits prompts and
+  one-tap templates (Drink water, Read, Walk, Journal, Stretch, Meditate). Renaming keeps your
+  history.
+- **Lock in**: 25, 50 or 90 minute sessions in Focus Mode, with pause, a clock you can make as big
+  as the window, and the minutes logged under `## Focus` in that day's file.
+- **Gentle nudges** during a lock-in: a long pause, no input on the PC for a while, or a
+  distracting window (Instagram and Facebook by default) left in front. Each one appears inside
+  Keel. Nothing is ever blocked or recorded.
+- **First steps for tasks**: an optional small language model on your own PC (Ollama) suggests 3–5
+  tiny steps. You edit, remove or add your own before anything is saved.
+- **Stats** for the last 30 days: completion rate per habit, a day-by-day grid, and focus time.
+  Deliberately no streak counters.
+- **Settings** for every threshold: idle check, pause limit, pull-back delay, distraction words,
+  clock size, and the local model.
+- **Installer** for your user only, with no admin rights needed.
+
+### Safety
+
+- Every save changes only the line it means to and re-reads the file first, so it never
+  overwrites a change synced from another device.
+- Files that look damaged by an interrupted sync are shown to you and never written. Sync
+  conflict copies are listed and never deleted.
+- Startup reads only the last 30 days, so years of notes still open in milliseconds.
+
+### Fixed during the beta
+
+- The pull-back prompt didn't appear over other apps: Keel now comes back on top.
+- The focus clock could jump after pausing and resuming: it now follows the session's real time.
+- A file cut short by an interrupted sync could gain a stray character when a task was added.
+- Text with a line break could create an extra, already-ticked task.
+
+### Known limits
+
+See [Known limits in this beta](README.md#known-limits-in-this-beta).

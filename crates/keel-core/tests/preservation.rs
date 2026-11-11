@@ -1,0 +1,276 @@
+//! The most important tests in this repository.
+//!
+//! Section 9 of spec/FORMAT.md promises that applying a change touches the targeted line and
+//! nothing else: line endings, BOM, trailing-newline convention, unknown headings, prose,
+//! indentation and custom checkbox statuses all survive. These properties are what make it safe to
+//! point the app at a folder the user also edits by hand and syncs across devices.
+
+use std::collections::HashMap;
+
+use keel_core::checkbox::parse_checkbox;
+use keel_core::edits::{EditResult, append_task, set_habit_done, set_line_done, set_task_text};
+use keel_core::tasks::DueFormat;
+use keel_core::text::{join_lines, split_lines};
+use proptest::prelude::*;
+
+/// Lines that look like real vault content, mixed with arbitrary Unicode noise.
+fn line_text() -> impl Strategy<Value = String> {
+    let realistic = prop::sample::select(vec![
+        "# 2026-09-08",
+        "## Habits",
+        "## Tasks",
+        "## Notes",
+        "### A subheading the app does not understand",
+        "",
+        "   ",
+        "- [ ] Read",
+        "- [x] Read - 12 pages",
+        "* [X] Exercise",
+        "+ [ ] Meditate",
+        "1. [ ] Numbered habit",
+        "- [/] In progress",
+        "- [>] Deferred",
+        "    - [ ] a nested subtask",
+        "> a block quote",
+        "---",
+        "ordinary prose with a - dash",
+        "| a | table |",
+    ])
+    .prop_map(str::to_string);
+    let noise = prop::collection::vec(any::<char>(), 0..=16).prop_map(String::from_iter);
+    // A generated line containing a newline would become two lines, which would make "same number
+    // of lines" meaningless. Round-trip below is tested separately without this restriction.
+    prop_oneof![3 => realistic, 1 => noise].prop_filter("no newline", |s| !s.contains('\n'))
+}
+
+fn document() -> impl Strategy<Value = String> {
+    (
+        any::<bool>(),
+        prop::collection::vec(
+            (line_text(), prop::sample::select(vec!["\n", "\r\n"])),
+            1..=20,
+        ),
+        any::<bool>(),
+    )
+        .prop_map(|(bom, lines, trailing_newline)| {
+            let mut text = if bom {
+                "\u{FEFF}".to_string()
+            } else {
+                String::new()
+            };
+            let last = lines.len() - 1;
+            for (i, (t, e)) in lines.iter().enumerate() {
+                text.push_str(t);
+                if i != last || trailing_newline {
+                    text.push_str(e);
+                }
+            }
+            text
+        })
+}
+
+/// How many entries of `originals` are not present in `survivors`, respecting multiplicity.
+fn count_missing(originals: &[String], survivors: &[String]) -> usize {
+    let mut pool: HashMap<&str, usize> = HashMap::new();
+    for s in survivors {
+        *pool.entry(s).or_default() += 1;
+    }
+    let mut missing = 0;
+    for o in originals {
+        match pool.get_mut(o.as_str()) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => missing += 1,
+        }
+    }
+    missing
+}
+
+fn texts(text: &str) -> Vec<String> {
+    split_lines(text)
+        .lines
+        .into_iter()
+        .map(|l| l.text)
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn split_join_round_trips_any_string_byte_for_byte(chars in prop::collection::vec(any::<char>(), 0..200)) {
+        let text = String::from_iter(chars);
+        prop_assert_eq!(join_lines(&split_lines(&text)), text);
+    }
+
+    #[test]
+    fn split_join_round_trips_realistic_documents_byte_for_byte(text in document()) {
+        prop_assert_eq!(join_lines(&split_lines(&text)), text);
+    }
+
+    #[test]
+    fn set_habit_done_never_disturbs_an_unrelated_line(text in document(), done in any::<bool>()) {
+        let before = split_lines(&text);
+        let result = set_habit_done(&text, "Read", done);
+        let after = split_lines(&result.text);
+
+        prop_assert_eq!(after.bom, before.bom);
+        if !result.changed {
+            prop_assert_eq!(result.text, text);
+            return Ok(());
+        }
+
+        // Only insertions or a single in-place toggle are permitted.
+        prop_assert!(after.lines.len() >= before.lines.len());
+        // At most one original line may have changed (the toggled checkbox).
+        prop_assert!(count_missing(&texts(&text), &texts(&result.text)) <= 1);
+    }
+
+    #[test]
+    fn append_task_inserts_one_line_and_keeps_every_existing_byte(text in document()) {
+        let result = append_task(&text, "A new task", None, DueFormat::Plain);
+        prop_assert!(result.changed);
+        prop_assert!(
+            is_one_line_inserted(&text, &result.text, "- [ ] A new task"),
+            "before {:?}\nafter  {:?}", text, result.text
+        );
+    }
+}
+
+/// `after` is `before` with `line` inserted at a line boundary, byte for byte. At the end of a
+/// file without a final newline, the old last line gains the one line ending that separates it
+/// from the new one, which is the only byte allowed to appear besides the new line itself.
+fn is_one_line_inserted(before: &str, after: &str, line: &str) -> bool {
+    after.match_indices(line).any(|(at, _)| {
+        let (head, rest) = after.split_at(at);
+        let tail = &rest[line.len()..];
+        let in_middle = ["\r\n", "\n"].iter().any(|ending| {
+            tail.strip_prefix(ending).is_some_and(|tail| {
+                let starts_a_line = head.is_empty() || head.ends_with('\n') || head == "\u{FEFF}";
+                starts_a_line && format!("{head}{tail}") == before
+            })
+        });
+        let at_end = tail.is_empty()
+            && !before.ends_with('\n')
+            && head
+                .strip_prefix(before)
+                .is_some_and(|junction| ["\n", "\r\n"].contains(&junction));
+        in_middle || at_end
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(800))]
+
+    #[test]
+    fn set_task_text_changes_only_the_text_of_the_targeted_line(
+        text in document(),
+        raw_index in any::<usize>(),
+    ) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+
+        let result = set_task_text(&text, target, "Renamed");
+        let after = split_lines(&result.text);
+
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines.len(), before.lines.len());
+        for i in 0..before.lines.len() {
+            if i != target {
+                prop_assert_eq!(&after.lines[i], &before.lines[i]);
+            }
+        }
+        prop_assert_eq!(after.lines[target].ending, before.lines[target].ending);
+        if result.changed {
+            let box_before = parse_checkbox(&before.lines[target].text).unwrap();
+            let box_after = parse_checkbox(&after.lines[target].text).unwrap();
+            prop_assert_eq!(box_after.status, box_before.status);
+            prop_assert_eq!(box_after.indent, box_before.indent);
+            prop_assert_eq!(box_after.marker, box_before.marker);
+            prop_assert_eq!(box_after.text, "Renamed");
+        }
+    }
+
+    #[test]
+    fn set_line_done_changes_at_most_the_targeted_line_and_only_its_status(
+        text in document(),
+        raw_index in any::<usize>(),
+        done in any::<bool>(),
+    ) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+
+        let result = set_line_done(&text, target, done);
+        let after = split_lines(&result.text);
+
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines.len(), before.lines.len());
+        for i in 0..before.lines.len() {
+            if i != target {
+                prop_assert_eq!(&after.lines[i], &before.lines[i]);
+            }
+        }
+
+        // The target keeps its ending, and differs only inside the brackets.
+        let b = &before.lines[target];
+        let a = &after.lines[target];
+        prop_assert_eq!(a.ending, b.ending);
+
+        if !result.changed {
+            prop_assert_eq!(&a.text, &b.text);
+            return Ok(());
+        }
+
+        let box_before = parse_checkbox(&b.text).unwrap();
+        let box_after = parse_checkbox(&a.text).unwrap();
+        prop_assert_eq!(box_after.indent, box_before.indent);
+        prop_assert_eq!(box_after.marker, box_before.marker);
+        prop_assert_eq!(box_after.gap, box_before.gap);
+        prop_assert_eq!(box_after.pad, box_before.pad);
+        prop_assert_eq!(box_after.text, box_before.text);
+        prop_assert_eq!(box_after.done, done);
+    }
+}
+
+#[test]
+fn split_join_round_trips_the_pathological_cases_exactly() {
+    let cases = [
+        "",
+        "\n",
+        "\r\n",
+        "no trailing newline",
+        "\u{FEFF}# BOM first\n",
+        "mixed\r\nendings\nhere\r\n",
+        "lone \r carriage return stays inline\n",
+        "trailing spaces   \n",
+        "\n\n\n",
+    ];
+    for text in cases {
+        assert_eq!(join_lines(&split_lines(text)), text);
+    }
+}
+
+#[test]
+fn set_line_done_is_a_no_op_on_lines_that_are_not_checkboxes() {
+    let text = "# Title\nprose\n\n> quote\n";
+    for i in 0..4 {
+        let result = set_line_done(text, i, true);
+        assert!(!result.changed);
+        assert_eq!(result.text, text);
+    }
+}
+
+#[test]
+fn set_line_done_leaves_a_custom_status_alone_when_asked_to_mark_not_done() {
+    // `/` already means "not done"; flattening it to a space would destroy the user's intent.
+    let text = "- [/] Half finished\n";
+    assert_eq!(
+        set_line_done(text, 0, false),
+        EditResult {
+            text: text.to_string(),
+            changed: false
+        }
+    );
+    assert_eq!(set_line_done(text, 0, true).text, "- [x] Half finished\n");
+}

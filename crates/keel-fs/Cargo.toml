@@ -1,0 +1,11 @@
+[package]
+name = "keel-fs"
+description = "The only part of Keel that touches the disk: load a vault folder and edit its files safely."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+keel-core = { path = "../keel-core" }

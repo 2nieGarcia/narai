@@ -1,0 +1,27 @@
+[package]
+name = "keel-desktop"
+description = "Keel's desktop app: a thin Tauri shell over keel-core and keel-fs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+keel-core = { path = "../../../crates/keel-core" }
+keel-fs = { path = "../../../crates/keel-fs" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = { version = "=2.12.5", features = ["tray-icon"] }
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-dialog = "=2.8.3"
+tauri-plugin-opener = "=2.7.2"
+tauri-plugin-single-instance = "=2.5.4"
+# Talks only to a local model server (Ollama on 127.0.0.1); no TLS needed.
+ureq = { version = "=3.4.3", default-features = false }
+
+# Read-only probes for lock-ins: whole-PC idle time and the front window's title.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }

@@ -1,30 +1,87 @@
 # Keel
 
-An offline-first habit and task system backed by a folder of plain Markdown files.
+Habits, tasks and focus time, kept as plain Markdown files in a folder you own.
 
-No account. No subscription. No cloud backend. No telemetry. If you delete the app, you still have
-a readable, hand-editable record of what you did every day.
+No account. No subscription. No server. No telemetry: nothing ever leaves your PC. (The optional
+task breakdown talks to a model running on this PC, never to the internet.) If you
+delete the app, you still have a readable, hand-editable record of what you did every day.
 
-> **Status: M0.** The file format and its reference parser exist and are tested. There is no user
-> interface yet. This is deliberate — see [Why the format came first](#why-the-format-came-first).
->
-> "Keel" is a working title.
+> **Status: 0.1.0 beta, Windows only.** Usable every day, but expect rough edges and keep your
+> folder synced or backed up. Not yet signed or published. "Keel" is a working title.
+> What changed in this version: [CHANGELOG.md](CHANGELOG.md).
+
+| Today | Focus Mode | Steps under a task | New habit |
+|---|---|---|---|
+| ![Today: one priority on top, then habits and tasks](docs/screenshots/today.png) | ![Focus Mode: the task and the clock only](docs/screenshots/focus.png) | ![Steps ticked inline under a task](docs/screenshots/steps.png) | ![New habit form with one-tap templates](docs/screenshots/new-habit.png) |
+
+![The focus clock at full size](docs/screenshots/big-clock.png)
 
 ---
 
-## What it is
+## Install
 
-A thin, opinionated lens over a folder:
+1. Run `Keel_0.1.0_x64-setup.exe`. It installs for your user only and needs no admin rights.
+   Windows SmartScreen will warn that the publisher is unknown, because the installer is not
+   code-signed yet: choose **More info → Run anyway**.
+2. Pick a folder. Keel suggests `OneDrive\Keel` when OneDrive is set up, so your files sync to
+   your other devices with nothing else to configure. Any folder works, including one inside an
+   Obsidian vault.
+3. Leave **Open Keel when I sign in** ticked, and Keel is the first thing you see each morning.
+   Closing the window keeps it in the tray, so reopening is instant.
+
+## What it does
+
+- **Today.** The habits due today, each showing its two-minute version and the identity it builds,
+  plus your open tasks, with overdue and due-today ones first.
+- **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
+  and when you will do it. Rename one and its history still counts; archive one and nothing is
+  deleted.
+- **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,
+  then anything due, then the next open item. Everything else stays quietly below.
+- **Lock in.** 25, 50 or 90 minutes, in the same window. Focus Mode folds everything away except
+  the task and the clock, which you can make as big as the window (tick **Keep on top** to keep
+  it over other apps). Pauses don't count toward your time, and a long pause gets a gentle
+  "resume or finish?". If the PC sees no keyboard or mouse input for a while, Keel asks whether to
+  break the task down smaller. When it ends (or you stop early), the minutes are written to that
+  day's file.
+- **Pull me back.** During a lock-in, Keel checks the title of the window in front against a short
+  list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
+  icon; after 20 seconds it comes back on top with "You drifted to Instagram. Back to work?"
+  Nothing is blocked, closed, saved or sent anywhere, and nothing is checked outside a lock-in.
+- **Your settings.** Every threshold is yours to change in Settings: the idle check (default 5
+  minutes, 0 = off), the pause limit (5 minutes), the pull-back delay (20 seconds, 0 = at once),
+  the distraction words, the clock size, and which local model suggests steps.
+- **First steps.** Add a task and a small language model on your own PC (through
+  [Ollama](https://ollama.com)) suggests 3–5 tiny first steps under it. You edit, remove or add
+  your own before anything is saved; they become indented checkboxes in `tasks.md`. Optional:
+  install Ollama, then run `ollama pull llama3.2:1b`.
+- **Stats.** The last 30 days: each habit's completion rate over the days it was scheduled, a
+  day-by-day grid, and your focus time per day.
+
+There are no streak counters. A number that resets to zero is the mechanism that turns one missed
+day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
+disappears the moment you're back.
+
+## Known limits in this beta
+
+- Windows only. The installer is not code-signed, so SmartScreen warns on first run.
+- No calendar or events yet, no recurring tasks, and no way to delete a task from the app (edit
+  `tasks.md` by hand).
+- Past days are read-only in the app. To fix a forgotten tick, edit that day's file.
+- Step suggestions need [Ollama](https://ollama.com) installed; without it, add steps by hand.
+- Keel opens a few seconds after you sign in, because Windows delays sign-in apps.
+
+## Your files
 
 ```
-Vault/
+Keel/
 ├── habits/read.md          what you're trying to become
 ├── daily/2026-09-08.md     what actually happened
-├── tasks.md                a flat list, nothing more
-└── habits.config.md
+├── tasks.md                a flat list
+└── habits.config.md        optional settings
 ```
 
-A daily file is an ordinary Obsidian daily note:
+A daily file is an ordinary Markdown note:
 
 ```markdown
 # 2026-09-08
@@ -33,61 +90,51 @@ A daily file is an ordinary Obsidian daily note:
 - [x] Read — 12 pages
 - [ ] Exercise
 
-## Tasks
-- [x] Write project notes
+## Focus
+- 50m — Write chapter 3
 
 ## Notes
 Slept badly, kept it to the minimum version.
 ```
 
-Because that is just Markdown with checkboxes, you can tick a habit from Obsidian on your phone
-today, with no mobile app and no sync server — put the folder in Syncthing, iCloud Drive, Dropbox
-or a Git repo and it works.
-
-## What it is not
-
-Not a project manager, not a note-taking app, not a gamified tracker. It answers one question:
-
-> What small things should I do today, and am I becoming the person I said I wanted to be?
-
-There are no streak counters. A number that resets to zero is precisely the mechanism that turns
-one missed day into quitting. You get a completion rate, a 30-day grid, and a single "never miss
-twice" nudge that disappears the moment you're back.
-
-## Why the format came first
-
-The files outlive the code. The format is the one decision that is expensive to reverse, so it is
-specified, fixtured and tested before a single pixel exists.
-
-- **[spec/FORMAT.md](spec/FORMAT.md)** — the normative format. If the spec and the code disagree,
-  the spec is right and the code is a bug.
-- **[fixtures/vault](fixtures/vault)** — a hand-written vault the parser is tested against.
-- **[packages/core](packages/core)** — the reference implementation.
+So on your phone, open the same synced folder in Obsidian (or any Markdown editor) and tick
+habits there. There is no Keel phone app, and none is needed.
 
 ## Data safety
 
-The governing rule is that a bug which loses data is unacceptable, while a bug that breaks the UI
-is merely annoying. Concretely:
+A bug that loses data is unacceptable; a bug that breaks the screen is merely annoying.
 
-- Edits are **line-level splices**, never a re-serialisation of a model. Unknown frontmatter,
-  unknown headings, your own prose, indentation, `CRLF` endings and a missing trailing newline all
-  survive untouched — verified by a property test over hundreds of generated documents.
-- A file that cannot be parsed is surfaced read-only and **never written to**, so a half-synced
-  file is never "repaired" by overwriting it.
-- A checkbox matching no known habit is an **orphan**, reported and never deleted.
-- Sync conflict copies are detected and surfaced, never removed automatically.
+- Edits change **one line**, never the whole file. Your own notes, headings, unknown settings,
+  line endings and formatting all survive. This is checked by property tests over thousands of
+  generated files.
+- Every save re-reads the file first. If another device changed it meanwhile, Keel applies your
+  change to the new version instead of overwriting it. It writes to a temporary file and swaps it
+  in, so a crash or a sync client can never see half a file.
+- A file that looks damaged (cut short by an interrupted sync) is shown to you and **never
+  written to**. Sync conflict copies are listed and never deleted.
+- On startup Keel reads only the last 30 days, so ten years of notes open as fast as one month
+  (about 9 ms measured).
+
+The format is specified in **[spec/FORMAT.md](spec/FORMAT.md)**. If the spec and the code
+disagree, the spec is right and the code is a bug.
 
 ## Development
 
+Needs Rust (stable, MSVC) with the Visual Studio C++ Build Tools, and Node.js.
+
 ```bash
-npm install
-npm test
-npm run typecheck
+cargo test --workspace               # format, file and app logic
+cd apps/desktop && npm install
+npm run tauri dev                    # run the app
+npm run tauri build                  # build the installer
 ```
 
-`@keel/core` is pure: it takes file text in and returns file text out, and touches no filesystem,
-network or clock. That is enforced by a test, not by convention. Reading files, re-checking they
-have not changed underneath us, and replacing them atomically belong to the filesystem layer.
+- `crates/keel-core`: pure parsing, editing and views. No disk, network or clock; a test enforces
+  it.
+- `crates/keel-fs`: the only code that touches the disk.
+- `apps/desktop`: the Tauri shell and the TypeScript screen.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the decisions behind this.
 
 ## Licence
 

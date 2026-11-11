@@ -1,0 +1,954 @@
+//! Keel's desktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
+//! keel-fs load, and everything it changes goes through keel-fs's safe edit.
+
+// Release builds are a GUI app with no console window behind them.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod breakdown;
+mod focus;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use focus::{Alert, FocusStatus, Limits, Session};
+
+use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_weekday};
+use keel_core::edits::{self, EditResult};
+use keel_core::habit::{Schedule, habit_keys, normalise_key};
+use keel_core::vault::{Stats, TodayView, history_start, stats, today_view};
+use serde::{Deserialize, Serialize};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType, WebviewWindow, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+const TASKS_FILE: &str = "# Tasks\n";
+const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
+const TASK_MOVED: &str =
+    "That task changed in the file, so nothing was saved. Here is the latest version.";
+
+/// Device-specific state: lives in the OS app-config folder, never in the vault (spec section 2).
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    vault: Option<PathBuf>,
+    /// Words matched against window titles during a lock-in. Only these, nothing else.
+    distractions: Vec<String>,
+    /// Minutes with no input anywhere on the PC before the "still working?" nudge. 0 = off.
+    idle_minutes: u64,
+    /// Minutes a lock-in may stay paused before Keel asks to resume or finish. 0 = never ask.
+    pause_minutes: u64,
+    /// Seconds a distracting window may stay in front before Keel comes back. 0 = at once.
+    drift_seconds: u64,
+    /// Focus clock size, 10-100 (% of the largest that fits the window).
+    clock_size: u64,
+    /// Ask the local model for first steps whenever a task is added (shown for approval).
+    auto_steps: bool,
+    /// The local model that breaks tasks into first steps.
+    model: String,
+    /// Where Ollama listens. Loopback only, so nothing leaves this PC.
+    ollama_url: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            vault: None,
+            distractions: vec!["instagram".into(), "facebook".into()],
+            idle_minutes: 5,
+            pause_minutes: 5,
+            drift_seconds: 20,
+            clock_size: 40,
+            auto_steps: true,
+            model: "llama3.2:1b".into(),
+            ollama_url: "http://127.0.0.1:11434".into(),
+        }
+    }
+}
+
+struct Keel {
+    settings_path: PathBuf,
+    settings: Mutex<Settings>,
+    /// The running lock-in, if any. Kept here so a closed or hidden window cannot lose it.
+    session: Mutex<Option<Session>>,
+}
+
+impl Keel {
+    fn load(settings_path: PathBuf) -> Self {
+        let settings: Settings = fs::read(&settings_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Keel {
+            settings_path,
+            settings: Mutex::new(settings),
+            session: Mutex::new(None),
+        }
+    }
+
+    fn vault(&self) -> Option<PathBuf> {
+        self.settings.lock().unwrap().vault.clone()
+    }
+
+    fn set_vault(&self, vault: PathBuf) -> Result<(), String> {
+        self.update(|s| s.vault = Some(vault))
+    }
+
+    /// Change the settings and save them; nothing changes if the save fails.
+    fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        let mut settings = self.settings.lock().unwrap();
+        let mut next = settings.clone();
+        change(&mut next);
+        if let Some(dir) = self.settings_path.parent() {
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let json = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+        fs::write(&self.settings_path, json).map_err(|e| e.to_string())?;
+        *settings = next;
+        Ok(())
+    }
+}
+
+/// What the window shows. Tagged so the TypeScript side can switch on `screen`.
+#[derive(Serialize)]
+#[serde(tag = "screen", rename_all = "snake_case")]
+enum Screen {
+    /// First run: no vault chosen yet.
+    Setup { suggested: String },
+    /// The chosen folder is gone or unreadable, e.g. OneDrive has not synced it yet at sign-in.
+    Missing { vault: String, reason: String },
+    Today {
+        vault: String,
+        today: Box<TodayView>,
+        conflicts: Vec<String>,
+        unreadable: Vec<String>,
+        read_only: bool,
+        autostart: bool,
+        focus: Option<FocusStatus>,
+        prefs: Box<Settings>,
+    },
+}
+
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
+    let Some(vault) = keel.vault() else {
+        return Screen::Setup {
+            suggested: suggested_vault(app),
+        };
+    };
+    let today = keel_fs::today();
+    // Never create a vault here: a missing folder at sign-in is usually sync still starting, and
+    // an empty vault created now would later conflict with the real one.
+    match keel_fs::load(&vault, history_start(today)) {
+        Err(e) => Screen::Missing {
+            vault: shown(&vault),
+            reason: e.to_string(),
+        },
+        Ok(s) => Screen::Today {
+            vault: shown(&vault),
+            today: Box::new(today_view(&s.vault, today)),
+            conflicts: s.conflicts,
+            unreadable: s.unreadable,
+            read_only: s.read_only,
+            autostart: app.autolaunch().is_enabled().unwrap_or(false),
+            focus: keel
+                .session
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|s| s.status(Instant::now())),
+            prefs: Box::new(keel.settings.lock().unwrap().clone()),
+        },
+    }
+}
+
+/// OneDrive ships with Windows, so a vault there syncs for free with no server of ours.
+fn suggested_vault(app: &AppHandle) -> String {
+    let base = std::env::var_os("OneDrive")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| app.path().document_dir().ok())
+        .unwrap_or_default();
+    shown(&base.join("Keel"))
+}
+
+/// Load the vault for a write, refusing one this build must only read.
+fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    let snapshot =
+        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    if snapshot.read_only {
+        return Err(
+            "This vault was written by a newer Keel, so this version only reads it.".into(),
+        );
+    }
+    Ok((vault, snapshot))
+}
+
+#[tauri::command]
+fn screen(app: AppHandle, keel: State<Keel>) -> Screen {
+    build_screen(&app, &keel)
+}
+
+/// Show the window once the page has painted, so it never flashes white.
+#[tauri::command]
+fn ready(window: WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
+async fn pick_folder(app: AppHandle) -> Option<String> {
+    let picked = app.dialog().file().blocking_pick_folder()?;
+    picked.into_path().ok().map(|p| shown(&p))
+}
+
+/// Make `path` the vault. The user chose it for Keel, so creating `habits/` there is expected.
+#[tauri::command]
+fn use_vault(
+    app: AppHandle,
+    keel: State<Keel>,
+    path: String,
+    autostart: bool,
+) -> Result<Screen, String> {
+    let path = PathBuf::from(path.trim());
+    keel_fs::create_vault(&path).map_err(|e| e.to_string())?;
+    keel_fs::load(&path, keel_fs::today()).map_err(|e| e.to_string())?;
+    keel.set_vault(path)?;
+    toggle_autostart(&app, autostart)?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn set_habit(
+    app: AppHandle,
+    keel: State<Keel>,
+    date: String,
+    name: String,
+    done: bool,
+) -> Result<Screen, String> {
+    let today = keel_fs::today();
+    if parse_iso_date(&date) != Some(today) {
+        return Err(DAY_CHANGED.into());
+    }
+    let (vault, _) = writable_vault(&keel)?;
+    let path = vault.join("daily").join(format!("{today}.md"));
+    keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
+        edits::set_habit_done(text, &name, done)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn add_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    text: String,
+    due: Option<String>,
+) -> Result<Screen, String> {
+    let (vault, snapshot) = writable_vault(&keel)?;
+    let due = match due.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
+        None => None,
+    };
+    keel_fs::edit(&vault.join("tasks.md"), Some(TASKS_FILE), |file| {
+        edits::append_task(file, &text, due, snapshot.config.due_format)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn set_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    done: bool,
+) -> Result<Screen, String> {
+    edit_task(&keel, line, &raw_text, |file, i| {
+        edits::set_task_done(file, i, done)
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn rename_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    text: String,
+) -> Result<Screen, String> {
+    edit_task(&keel, line, &raw_text, |file, i| {
+        edits::set_task_text(file, i, &text)
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Apply `change` to the task the view showed, wherever it is now (see `locate_task`).
+fn edit_task(
+    keel: &Keel,
+    line: usize,
+    raw_text: &str,
+    change: impl Fn(&str, usize) -> EditResult,
+) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let mut gone = false;
+    keel_fs::edit(
+        &vault.join("tasks.md"),
+        None,
+        |file| match edits::locate_task(file, line, raw_text) {
+            Some(i) => change(file, i),
+            None => {
+                gone = true;
+                EditResult {
+                    text: file.to_string(),
+                    changed: false,
+                }
+            }
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    if gone { Err(TASK_MOVED.into()) } else { Ok(()) }
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, keel: State<Keel>, enabled: bool) -> Result<Screen, String> {
+    toggle_autostart(&app, enabled)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn toggle_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_vault(app: AppHandle, keel: State<Keel>) -> Result<(), String> {
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    app.opener()
+        .open_path(shown(&vault), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// The last 30 days: habit consistency and lock-in time (never streaks).
+#[tauri::command]
+fn get_stats(keel: State<Keel>) -> Result<Stats, String> {
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    let today = keel_fs::today();
+    let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    Ok(stats(&snapshot.vault, today))
+}
+
+/// A habit as the habit form shows it.
+#[derive(Serialize)]
+struct HabitItem {
+    slug: String,
+    name: String,
+    identity: Option<String>,
+    minimum: Option<String>,
+    /// `None` means every day.
+    days: Option<Vec<&'static str>>,
+    archived: bool,
+}
+
+#[tauri::command]
+fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    let snapshot = keel_fs::load(&vault, keel_fs::today()).map_err(|e| e.to_string())?;
+    let name_of = |day: &Weekday| {
+        WEEKDAYS
+            .iter()
+            .find(|(d, _)| d == day)
+            .map(|(_, n)| *n)
+            .unwrap()
+    };
+    Ok(snapshot
+        .vault
+        .habits
+        .into_iter()
+        .map(|h| HabitItem {
+            days: match &h.schedule {
+                Schedule::Daily => None,
+                Schedule::Days(days) => Some(days.iter().map(name_of).collect()),
+            },
+            slug: h.slug,
+            name: h.name,
+            identity: h.identity,
+            minimum: h.minimum,
+            archived: h.archived,
+        })
+        .collect())
+}
+
+/// Create a habit (`slug` is `None`) or apply the form to an existing one.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn save_habit(
+    app: AppHandle,
+    keel: State<Keel>,
+    slug: Option<String>,
+    name: String,
+    identity: Option<String>,
+    minimum: Option<String>,
+    cue: Option<String>,
+    days: Option<Vec<String>>,
+) -> Result<Screen, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("A habit needs a name.".into());
+    }
+    let (vault, snapshot) = writable_vault(&keel)?;
+    // Names must stay unique, or completions would be credited to the wrong habit (spec section 7).
+    let others = snapshot
+        .vault
+        .habits
+        .iter()
+        .filter(|h| !h.archived && Some(&h.slug) != slug.as_ref());
+    if others
+        .flat_map(habit_keys)
+        .any(|key| key == normalise_key(&name))
+    {
+        return Err(format!(
+            "Another habit is already called \u{201c}{name}\u{201d}."
+        ));
+    }
+    let fields = edits::HabitFields {
+        name,
+        identity,
+        minimum,
+        days: days.map(|d| d.iter().filter_map(|n| parse_weekday(n)).collect()),
+        created: keel_fs::today(),
+        cue,
+    };
+    let dir = vault.join("habits");
+    match slug {
+        Some(slug) => {
+            keel_fs::edit(&habit_path(&dir, &slug)?, None, |t| {
+                edits::update_habit_file(t, &fields)
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        None => {
+            let text = edits::new_habit_file(&fields);
+            let mut taken: Vec<String> = snapshot
+                .vault
+                .habits
+                .iter()
+                .map(|h| h.slug.clone())
+                .collect();
+            // A file already at the chosen name (not a habit, or unreadable) is never overwritten.
+            loop {
+                let slug = edits::habit_slug(&fields.name, &taken);
+                let wrote =
+                    keel_fs::edit(&dir.join(format!("{slug}.md")), Some(""), |t| EditResult {
+                        changed: t.is_empty(),
+                        text: if t.is_empty() {
+                            text.clone()
+                        } else {
+                            t.to_string()
+                        },
+                    })
+                    .map_err(|e| e.to_string())?;
+                if wrote {
+                    break;
+                }
+                taken.push(slug);
+            }
+        }
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+/// Archiving hides a habit from today without deleting anything; its history still resolves.
+#[tauri::command]
+fn archive_habit(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let path = habit_path(&vault.join("habits"), &slug)?;
+    keel_fs::edit(&path, None, |t| {
+        edits::set_frontmatter_field(t, "archived", Some("true"))
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// `slug` comes from the page, so it must name a file directly inside habits/, nothing else.
+fn habit_path(dir: &Path, slug: &str) -> Result<PathBuf, String> {
+    let plain = !slug.is_empty()
+        && !slug.starts_with('.')
+        && !slug.contains(['/', '\\', ':'])
+        && Path::new(slug).file_name().is_some_and(|f| f == slug);
+    if plain {
+        Ok(dir.join(format!("{slug}.md")))
+    } else {
+        Err("Unknown habit.".into())
+    }
+}
+
+fn now_id() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+}
+
+// Async on purpose: commands that touch windows must not run on the main thread on Windows.
+#[tauri::command]
+async fn focus_start(
+    app: AppHandle,
+    minutes: u64,
+    label: Option<String>,
+) -> Result<Screen, String> {
+    start_focus(&app, minutes, label)?;
+    Ok(build_screen(&app, &app.state::<Keel>()))
+}
+
+fn start_focus(app: &AppHandle, minutes: u64, label: Option<String>) -> Result<(), String> {
+    if !(1..=600).contains(&minutes) {
+        return Err("A lock-in lasts between 1 and 600 minutes.".into());
+    }
+    let keel = app.state::<Keel>();
+    writable_vault(&keel)?;
+    let id = {
+        let mut session = keel.session.lock().unwrap();
+        if session.is_some() {
+            return Ok(()); // Already locked in: the screen simply shows it.
+        }
+        let label = label
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty());
+        let id = now_id();
+        *session = Some(Session::new(
+            id,
+            label,
+            Duration::from_secs(minutes * 60),
+            Instant::now(),
+        ));
+        id
+    };
+    let handle = app.clone();
+    std::thread::spawn(move || watch(&handle, id));
+    Ok(())
+}
+
+/// One cheap loop per session, once a second: ends it on time, and raises at most one inline
+/// nudge for a long pause, a PC left idle, or a distracting window left in front.
+fn watch(app: &AppHandle, id: u64) {
+    for tick in 1u64.. {
+        std::thread::sleep(Duration::from_secs(1));
+        let keel = app.state::<Keel>();
+        let (limits, distractions) = {
+            let settings = keel.settings.lock().unwrap();
+            let minutes = |m: u64| Duration::from_secs(m * 60);
+            let limits = Limits {
+                idle: minutes(settings.idle_minutes),
+                pause: minutes(settings.pause_minutes),
+                drift: Duration::from_secs(settings.drift_seconds),
+            };
+            (limits, settings.distractions.clone())
+        };
+        // Probe outside the lock: idle every 15 s, the front window every 2 s.
+        let idle = if tick % 15 == 0 {
+            focus::idle_for()
+        } else {
+            None
+        };
+        let title = (tick % 2 == 0).then(|| focus::foreground_title().unwrap_or_default());
+        let drift = title
+            .as_deref()
+            .map(|t| focus::distraction(t, &distractions));
+
+        let now = Instant::now();
+        let mut guard = keel.session.lock().unwrap();
+        let Some(s) = guard.as_mut().filter(|s| s.id == id) else {
+            return;
+        };
+        if s.is_done(now) {
+            drop(guard);
+            let _ = finish_focus(app);
+            return;
+        }
+        let before = s.nudge.clone();
+        let alert = s.step(now, idle, drift, limits);
+        let changed = s.nudge != before;
+        drop(guard);
+        match alert {
+            Some(Alert::BringBack) => bring_back(app),
+            Some(Alert::Flash) => flash(app),
+            None => {}
+        }
+        if changed {
+            let _ = app.emit("focus-changed", ());
+        }
+    }
+}
+
+fn flash(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
+}
+
+/// Run `change` on the live session, then answer with a fresh screen.
+fn with_session(app: &AppHandle, change: impl FnOnce(&mut Session, Instant)) -> Screen {
+    let keel = app.state::<Keel>();
+    if let Some(s) = keel.session.lock().unwrap().as_mut() {
+        change(s, Instant::now());
+    }
+    build_screen(app, &keel)
+}
+
+#[tauri::command]
+fn focus_pause(app: AppHandle) -> Screen {
+    with_session(&app, |s, now| s.pause(now))
+}
+
+#[tauri::command]
+fn focus_resume(app: AppHandle) -> Screen {
+    with_session(&app, |s, now| s.resume(now))
+}
+
+/// "Yes, still on it" / "Back to work": clear the prompt and carry on.
+#[tauri::command]
+fn focus_dismiss(app: AppHandle) -> Screen {
+    let screen = with_session(&app, |s, _| s.nudge = None);
+    // Undo the bring-back: stay on top only if the user pinned the window.
+    let pinned = app
+        .state::<Keel>()
+        .session
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.pinned);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_always_on_top(pinned);
+    }
+    screen
+}
+
+#[tauri::command]
+fn focus_stop(app: AppHandle) -> Result<Screen, String> {
+    finish_focus(&app)?;
+    Ok(build_screen(&app, &app.state::<Keel>()))
+}
+
+/// Keep the window above others while locked in, like a desk clock.
+#[tauri::command]
+async fn focus_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
+    if let Some(s) = app.state::<Keel>().session.lock().unwrap().as_mut() {
+        s.pinned = pinned;
+    }
+    let window = app.get_webview_window("main").ok_or("No window.")?;
+    window.set_always_on_top(pinned).map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Serialize)]
+struct FocusDone {
+    minutes: u32,
+    error: Option<String>,
+}
+
+/// End the session and log it to today's file. Unpins the window.
+fn finish_focus(app: &AppHandle) -> Result<u32, String> {
+    let keel = app.state::<Keel>();
+    let Some(session) = keel.session.lock().unwrap().take() else {
+        return Ok(0);
+    };
+    let minutes = session.logged_minutes(Instant::now());
+    let result = if minutes == 0 {
+        Ok(())
+    } else {
+        log_focus(&keel, minutes, session.label.as_deref())
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_always_on_top(false);
+    }
+    let error = result.as_ref().err().cloned();
+    let _ = app.emit("focus-finished", FocusDone { minutes, error });
+    result.map(|()| minutes)
+}
+
+/// Written to the day the session ends, so a past day is never written (spec section 4).
+fn log_focus(keel: &Keel, minutes: u32, label: Option<&str>) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let today = keel_fs::today();
+    let path = vault.join("daily").join(format!("{today}.md"));
+    keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |t| {
+        edits::append_focus(t, minutes, label)
+    })
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Change one preference. Values come from the page, so each is checked here before it is saved.
+#[tauri::command]
+fn set_preference(
+    app: AppHandle,
+    keel: State<Keel>,
+    key: String,
+    value: serde_json::Value,
+) -> Result<Screen, String> {
+    let number = |max: u64| {
+        value
+            .as_u64()
+            .filter(|n| *n <= max)
+            .ok_or(format!("Use a whole number from 0 to {max}."))
+    };
+    let text = || {
+        value
+            .as_str()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string()
+    };
+    match key.as_str() {
+        "idle_minutes" => {
+            let n = number(240)?;
+            keel.update(|s| s.idle_minutes = n)?
+        }
+        "pause_minutes" => {
+            let n = number(120)?;
+            keel.update(|s| s.pause_minutes = n)?
+        }
+        "drift_seconds" => {
+            let n = number(600)?;
+            keel.update(|s| s.drift_seconds = n)?
+        }
+        "clock_size" => {
+            let n = number(100)?.max(10);
+            keel.update(|s| s.clock_size = n)?
+        }
+        "auto_steps" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.auto_steps = on)?
+        }
+        "distractions" => {
+            let words: Vec<String> = text()
+                .split(',')
+                .map(|w| w.trim().to_string())
+                .filter(|w| !w.is_empty())
+                .collect();
+            keel.update(|s| s.distractions = words)?
+        }
+        "model" => {
+            let model = text();
+            if model.is_empty() || model.len() > 100 || model.contains(char::is_whitespace) {
+                return Err("Use a model name like llama3.2:1b.".into());
+            }
+            keel.update(|s| s.model = model)?
+        }
+        "ollama_url" => {
+            let url = text().trim_end_matches('/').to_string();
+            // The privacy promise: the model must run on this PC, so only loopback addresses.
+            let local = ["http://127.0.0.1:", "http://localhost:"]
+                .iter()
+                .any(|p| url.starts_with(p));
+            if !local {
+                return Err(
+                    "Keel only talks to a model on this PC: http://127.0.0.1:<port>.".into(),
+                );
+            }
+            keel.update(|s| s.ollama_url = url)?
+        }
+        _ => return Err(format!("Unknown setting {key}.")),
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+/// Come back over a distraction. Windows will not let a background app take focus, so Keel goes
+/// on top instead (that needs no focus) until the prompt is dismissed.
+fn bring_back(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_focus();
+        let _ = window.request_user_attention(Some(UserAttentionType::Critical));
+    }
+}
+
+/// Suggest first steps for a task with the local model. Async and off the main thread, so the
+/// window stays responsive while the model thinks. Writes nothing: the user accepts steps first.
+#[tauri::command]
+async fn suggest_steps(app: AppHandle, task: String) -> Result<Vec<String>, String> {
+    let (url, model) = {
+        let settings = app.state::<Keel>().settings.lock().unwrap().clone();
+        (settings.ollama_url, settings.model)
+    };
+    tauri::async_runtime::spawn_blocking(move || breakdown::suggest(&url, &model, &task))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Write the steps the user accepted (suggested, edited or typed) under the task.
+#[tauri::command]
+fn add_steps(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    steps: Vec<String>,
+) -> Result<Screen, String> {
+    edit_task(&keel, line, &raw_text, |file, i| {
+        edits::add_steps(file, i, &steps)
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn set_step(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    step: String,
+    done: bool,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let mut gone = false;
+    keel_fs::edit(
+        &vault.join("tasks.md"),
+        None,
+        |file| match edits::locate_step(file, line, &raw_text, &step) {
+            Some(i) => edits::set_line_done(file, i, done),
+            None => {
+                gone = true;
+                EditResult {
+                    text: file.to_string(),
+                    changed: false,
+                }
+            }
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    if gone {
+        return Err(TASK_MOVED.into());
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Keel", true, None::<&str>)?;
+    let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Keel", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &lock_in, &quit])?;
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().cloned().expect("bundle icon"))
+        .tooltip("Keel")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "lock_in" => {
+                show_main(app);
+                match start_focus(app, 25, None) {
+                    Ok(()) => {
+                        let _ = app.emit("focus-changed", ());
+                    }
+                    Err(e) => {
+                        let _ = app.emit("focus-error", e);
+                    }
+                }
+            }
+            "quit" => {
+                // Quitting mid-session still logs the minutes already done.
+                let _ = finish_focus(app);
+                app.exit(0)
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        // First, so a second launch (sign-in autostart plus a click on the shortcut) focuses
+        // the running Keel instead of starting another.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_main(app)
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let settings = app.path().app_config_dir()?.join("settings.json");
+            app.manage(Keel::load(settings));
+            tray(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing hides to the tray, so reopening is instant; Quit lives in the tray menu.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        // shortcut: commands are sync, so a file locked past its retries freezes the window for
+        // up to ~1.5 s; make them async behind a write lock if that is ever felt.
+        .invoke_handler(tauri::generate_handler![
+            screen,
+            ready,
+            pick_folder,
+            use_vault,
+            set_habit,
+            add_task,
+            set_task,
+            rename_task,
+            set_autostart,
+            open_vault,
+            habits,
+            save_habit,
+            archive_habit,
+            focus_start,
+            focus_pause,
+            focus_resume,
+            focus_dismiss,
+            focus_stop,
+            focus_pin,
+            set_preference,
+            suggest_steps,
+            add_steps,
+            set_step,
+            get_stats
+        ])
+        .run(tauri::generate_context!())
+        .expect("Keel failed to start");
+}

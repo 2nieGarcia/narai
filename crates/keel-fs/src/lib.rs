@@ -1,0 +1,305 @@
+//! keel-fs: the only part of Keel that touches the disk.
+//!
+//! It loads a vault folder into keel-core's model and edits files under the rules in
+//! docs/ARCHITECTURE.md ("Sync is a filesystem problem"): read-verify-write, atomic replace with
+//! retries for Windows' transient locks, unreadable files quarantined and never written, conflict
+//! copies surfaced and never touched, and no file held open longer than one read or write.
+
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::Duration;
+
+use keel_core::conflicts::detect_conflict;
+use keel_core::daily::parse_daily;
+use keel_core::dates::{NaiveDate, parse_iso_date};
+use keel_core::edits::EditResult;
+use keel_core::frontmatter::parse_frontmatter;
+use keel_core::habit::parse_habit;
+use keel_core::tasks::parse_tasks;
+use keel_core::text::split_lines;
+use keel_core::vault::{Config, Vault, parse_config};
+
+/// Everything the app needs from one read of the vault.
+#[derive(Debug, Default)]
+pub struct Snapshot {
+    pub vault: Vault,
+    pub config: Config,
+    /// Sync conflict copies of vault files, relative to the vault root. Never parsed or touched.
+    pub conflicts: Vec<String>,
+    /// Files that could not be read safely, relative to the vault root. Never written.
+    pub unreadable: Vec<String>,
+    /// The vault declares a format version this build cannot read, so nothing may be written.
+    pub read_only: bool,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// The folder does not exist or has no `habits/` directory (spec section 2).
+    NotAVault(PathBuf),
+    /// Not valid UTF-8, or contains NUL bytes: probably truncated or corrupted by a sync.
+    Unreadable(PathBuf),
+    /// The file changed underneath every attempt to edit it.
+    KeptChanging(PathBuf),
+    /// Another program kept the file locked (or it is read-only) past the retry budget.
+    Locked(PathBuf),
+    Io(PathBuf, io::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::NotAVault(p) => {
+                write!(f, "{} is not a Keel vault (no habits folder)", p.display())
+            }
+            Error::Unreadable(p) => write!(
+                f,
+                "{} looks damaged, so Keel will not change it",
+                p.display()
+            ),
+            Error::KeptChanging(p) => {
+                write!(f, "{} kept changing while Keel tried to save", p.display())
+            }
+            Error::Locked(p) => write!(
+                f,
+                "{} is locked by another program or read-only",
+                p.display()
+            ),
+            Error::Io(p, e) => write!(f, "{}: {e}", p.display()),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Attempts at read-verify-write before giving up on a file that keeps changing.
+const MAX_ATTEMPTS: usize = 3;
+/// Lock retries back off 50, 100, 200, 400, 800 ms: about 1.5 s of waiting in total.
+const FIRST_DELAY: Duration = Duration::from_millis(50);
+const LAST_DELAY: Duration = Duration::from_millis(800);
+
+/// Today on the local calendar, the only date this format knows about (spec section 6).
+pub fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// Start a vault at `root`. A vault is identified by its `habits/` folder; everything else is
+/// created lazily on first use (spec section 2).
+pub fn create_vault(root: &Path) -> Result<(), Error> {
+    let habits = root.join("habits");
+    fs::create_dir_all(&habits).map_err(|e| Error::Io(habits, e))
+}
+
+/// Read the vault. Daily files dated before `since` are listed but never opened, so startup costs
+/// the same with ten years of history as with one month. That matters on Windows, where each open
+/// costs ~70 µs warm and over a millisecond for a file not yet scanned, and in OneDrive Files
+/// On-Demand folders, where opening a file downloads it. Callers pass
+/// `keel_core::vault::history_start(today)`.
+pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
+    if !root.join("habits").is_dir() {
+        return Err(Error::NotAVault(root.to_path_buf()));
+    }
+    let mut s = Snapshot::default();
+
+    for (name, path) in md_files(&root.join("habits"))? {
+        let rel = format!("habits/{name}");
+        if detect_conflict(&name, false).is_some() {
+            s.conflicts.push(rel);
+            continue;
+        }
+        match read_text(&path) {
+            Read::Missing => {}
+            Read::Unreadable => s.unreadable.push(rel),
+            Read::Text(text) => {
+                let doc = split_lines(&text);
+                let opens_frontmatter = doc.lines.first().is_some_and(|l| l.text.trim() == "---");
+                if opens_frontmatter && parse_frontmatter(&doc).is_none() {
+                    s.unreadable.push(rel);
+                } else if let Some(habit) = parse_habit(&text, name.strip_suffix(".md").unwrap()) {
+                    s.vault.habits.push(habit);
+                }
+            }
+        }
+    }
+
+    for (name, path) in md_files(&root.join("daily"))? {
+        let rel = format!("daily/{name}");
+        if detect_conflict(&name, true).is_some() {
+            s.conflicts.push(rel);
+            continue;
+        }
+        // Anything else in daily/ is not ours to read.
+        let Some(date) = name.strip_suffix(".md").and_then(parse_iso_date) else {
+            continue;
+        };
+        if date < since {
+            continue;
+        }
+        match read_text(&path) {
+            Read::Missing => {}
+            Read::Unreadable => s.unreadable.push(rel),
+            Read::Text(text) => s.vault.days.push(parse_daily(&text, date)),
+        }
+    }
+
+    // The root may be a whole Obsidian vault: only conflict copies of our own files concern us.
+    for (name, _) in md_files(root)? {
+        let original = detect_conflict(&name, false).and_then(|c| c.original_name);
+        if matches!(original.as_deref(), Some("tasks.md" | "habits.config.md")) {
+            s.conflicts.push(name);
+        }
+    }
+
+    match read_text(&root.join("tasks.md")) {
+        Read::Missing => {}
+        Read::Unreadable => s.unreadable.push("tasks.md".into()),
+        Read::Text(text) => s.vault.tasks = parse_tasks(&text),
+    }
+
+    let config = match read_text(&root.join("habits.config.md")) {
+        Read::Missing => Some(Config::default()),
+        Read::Text(text) => parse_config(&text),
+        Read::Unreadable => None,
+    };
+    match config {
+        Some(config) => {
+            s.read_only = config.format_version > 1;
+            s.config = config;
+        }
+        // A version we cannot read is not assumed to be one we can write.
+        None => {
+            s.unreadable.push("habits.config.md".into());
+            s.read_only = true;
+        }
+    }
+
+    Ok(s)
+}
+
+/// Apply `intent` to the file at `path` and save the result. Returns whether anything was written.
+///
+/// `initial` is the content to start from when the file does not exist yet; it is only written if
+/// the intent actually changes it, so a no-op never creates a file. If the file changes while the
+/// intent runs (another device's sync landing), the intent is re-applied to the fresh content
+/// rather than overwriting it.
+pub fn edit(
+    path: &Path,
+    initial: Option<&str>,
+    mut intent: impl FnMut(&str) -> EditResult,
+) -> Result<bool, Error> {
+    for _ in 0..MAX_ATTEMPTS {
+        let before = read_bytes(path)?;
+        let text = match &before {
+            Some(bytes) => decode(bytes).ok_or_else(|| Error::Unreadable(path.to_path_buf()))?,
+            None => initial
+                .ok_or_else(|| Error::Io(path.to_path_buf(), io::ErrorKind::NotFound.into()))?,
+        };
+        let result = intent(text);
+        if !result.changed {
+            return Ok(false);
+        }
+        if read_bytes(path)? != before {
+            continue;
+        }
+        write_atomic(path, result.text.as_bytes())?;
+        return Ok(true);
+    }
+    Err(Error::KeptChanging(path.to_path_buf()))
+}
+
+enum Read {
+    Missing,
+    Unreadable,
+    Text(String),
+}
+
+fn read_text(path: &Path) -> Read {
+    match read_bytes(path) {
+        Ok(None) => Read::Missing,
+        Ok(Some(bytes)) => decode(&bytes).map_or(Read::Unreadable, |t| Read::Text(t.to_string())),
+        // Locked past the retries, permission denied, or a cloud placeholder whose sync client is
+        // not running yet: show it as unreadable rather than failing the whole vault.
+        Err(_) => Read::Unreadable,
+    }
+}
+
+/// Text we are willing to edit: valid UTF-8 with no NUL bytes.
+fn decode(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|t| !t.contains('\0'))
+}
+
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+    match with_retry(|| fs::read(path)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io_error(path, e)),
+    }
+}
+
+/// Temp file in the same directory, flushed to disk, then renamed over the target, so a reader
+/// (or a sync client) only ever sees the old file or the new one, never half of one.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(dir).map_err(|e| io_error(path, e))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.keel-tmp"));
+    let result = (|| {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        with_retry(|| fs::rename(&tmp, path))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.map_err(|e| io_error(path, e))
+}
+
+fn io_error(path: &Path, e: io::Error) -> Error {
+    if is_transient_lock(&e) {
+        Error::Locked(path.to_path_buf())
+    } else {
+        Error::Io(path.to_path_buf(), e)
+    }
+}
+
+/// Windows reports a file held open by another program (OneDrive, antivirus, an editor) as access
+/// denied, a sharing violation (32) or a lock violation (33). These usually clear within a second.
+fn is_transient_lock(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33))
+}
+
+fn with_retry<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut delay = FIRST_DELAY;
+    loop {
+        match op() {
+            Err(e) if is_transient_lock(&e) && delay <= LAST_DELAY => {
+                sleep(delay);
+                delay *= 2;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// `*.md` files directly inside `dir`, sorted by name. A missing directory has none.
+fn md_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(Error::Io(dir.to_path_buf(), e)),
+    };
+    let mut files: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| Some((e.file_name().into_string().ok()?, e.path())))
+        .filter(|(name, _)| name.ends_with(".md"))
+        .collect();
+    files.sort();
+    Ok(files)
+}

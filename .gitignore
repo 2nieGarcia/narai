@@ -5,3 +5,7 @@ coverage/
 .DS_Store
 Thumbs.db
 target/
+
+# Desktop app build output
+apps/desktop/ui/js/
+apps/desktop/src-tauri/gen/

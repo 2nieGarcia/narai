@@ -6,20 +6,20 @@ implementation detail and should be changed freely.
 ## The shape
 
 ```
-packages/core/     Pure TypeScript. Parse, model, compute, produce edited text. Zero I/O.
-packages/fs/       (M1) The filesystem port: atomic write, watch, conflict scan.
-apps/desktop/      (M1) Tauri 2 shell + UI. Thin.
+crates/keel-core/  Pure Rust. Parse, model, compute, produce edited text. Zero I/O.
+crates/keel-fs/    The filesystem port: load, read-verify-write, atomic replace, conflict scan.
+apps/desktop/      Tauri 2 shell + TypeScript UI. Thin.
 ```
 
-`core` takes file text in and returns file text out. It never opens a file, never reaches the
-network, and never reads a clock it was not handed. This is enforced by
-`packages/core/test/purity.test.ts`, because it is easy to violate by accident and invisible in
+`keel-core` takes file text in and returns file text out. It never opens a file, never reaches
+the network, and never reads a clock: callers hand it `today`. This is enforced by
+`crates/keel-core/tests/purity.rs`, because it is easy to violate by accident and invisible in
 review once violated.
 
 Two things follow from that constraint, and they are the reason for it:
 
 1. The entire format layer is testable exhaustively without a disk — which is what makes the
-   property tests in `preservation.test.ts` possible at all.
+   property tests in `crates/keel-core/tests/preservation.rs` possible at all.
 2. The shell is replaceable. Moving from Tauri to Electron, or adding a phone client later, means
    reimplementing `fs`, not rewriting the product.
 
@@ -27,10 +27,16 @@ Two things follow from that constraint, and they are the reason for it:
 
 ### Markdown is canonical; there is no database
 
-Not even SQLite. Ten years of daily notes is roughly 3,650 files and about a megabyte; a full parse
-is well under a second. An in-memory index rebuilt at startup is simpler, always correct, and
-*structurally incapable* of drifting from the files. The "cache must be rebuildable" problem
-disappears when there is no cache. Revisit only if profiling on a real vault says otherwise.
+Not even SQLite. Ten years of daily notes is roughly 3,650 files and under a megabyte. Parsing them
+is cheap (about 30 ms); *opening* them is not. On Windows each open costs about 70 µs warm and over
+a millisecond for a file the antivirus has not scanned yet, and in a OneDrive Files On-Demand folder
+opening a file downloads it. So a load lists `daily/` (about 2 ms for 3,650 names) but opens only
+the days the views need (`history_start`: the 30-day stats window). Measured: about 9 ms for a
+ten-year vault, against 270 ms when every file is opened.
+
+An in-memory model rebuilt from the files on every load is simpler, always correct, and
+*structurally incapable* of drifting from them. The "cache must be rebuildable" problem disappears
+when there is no cache. Revisit only if profiling on a real vault says otherwise.
 
 ### Completions live in the daily file, not the habit file
 
@@ -69,7 +75,7 @@ Dropbox, OneDrive or Git. What it owes the user is behaving well when files chan
 6. **Surface conflict copies**, never delete them.
 7. **Trash, not delete** — archiving is explicit and reversible.
 
-Rules 2, 3 and 5 belong to `packages/fs` and land in M1–M2. Rules 1, 5 and 6 are already in `core`.
+Rules 2, 3 and 5 belong to `keel-fs`. Rules 1, 5 and 6 are already in `keel-core`.
 
 Two devices editing the same day still produce a conflict copy. That is inherent to filesystem sync
 and no client-side design removes it. The goal is that it is always recoverable and visible, never
@@ -78,25 +84,59 @@ silent.
 ### No streak counter
 
 A product decision encoded as an architectural one, because it is cheap to honour now and very hard
-to walk back once the UI has trained you to chase a number. `shouldNudge()` fires only when the
+to walk back once the UI has trained you to chase a number. `should_nudge` fires only when the
 previous scheduled day was missed and today is not yet done, and it disappears on completion — so
 it can never accumulate into a running tally of failure.
 
+### The shell is thin, and in Rust
+
+The desktop app is Tauri 2: every rule above lives in `keel-core` and `keel-fs`, and the screen
+is a few hundred lines of plain TypeScript (no framework, no bundler) that renders what a command
+returns. Each command loads the vault fresh, applies one edit through `keel_fs::edit`, and answers
+with a new screen, so the screen can never hold state that disagrees with the files.
+
+- **No file watcher.** The screen re-reads on focus, every 60 s while visible, and after every
+  write. It can be up to a minute stale; writes stay correct because they re-read first.
+- **Tasks are addressed by line and text.** The screen sends back the line number and text it
+  showed; `locate_task` finds that task again if lines moved, and refuses to guess if it is gone or
+  ambiguous. Ticking the wrong task is worse than asking the user to try again.
+- **One window.** Tasks, habits, the timer and stats all live in the main window; Focus Mode
+  folds the rest away instead of opening anything new. Building a second window from a sync
+  command deadlocks on Windows, which was one more reason to drop the separate timer window.
+- **The lock-in session runs in Rust**, on a monotonic clock, so a closed or hidden window cannot
+  lose it. Pauses are excluded from its time. It writes once, at the end, to the day it ended,
+  and never more minutes than planned (a laptop asleep through the end must not inflate the
+  record). A crash mid-session loses that session.
+- **One watcher per session**, once a second: it ends the session on time and raises at most one
+  inline nudge. Its rules (`Session::step`) are pure and unit-tested; the watcher only probes and
+  acts. Idle is the whole PC's last input (`GetLastInputInfo`), because watching only Keel's own
+  window would call every minute spent in another app "idle". Distraction is the front window's
+  title matched against the user's own short list, read only during a lock-in and never stored.
+  A nudge flashes the taskbar; only a distraction left in front past 20 s brings Keel forward.
+  Nothing is ever blocked or closed: that would need admin rights or a browser extension, and
+  would break "easy to install for everyone".
+- **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
+  sign-in; the window is shown only after first paint, and closing hides it to the tray, so every
+  later open is instant.
+- **Nothing goes over the network.** No telemetry, no update check. Updates are a new installer.
+
 ## Roadmap
 
-- **M0 — Format first.** Spec, fixtures, parser, round-trip tests. No UI. ✅
-- **M1 — Read-only Today.** Tauri shell, vault picker, file watcher. Cannot write, so cannot lose.
-- **M2 — Writes.** Tick/untick with the full discipline above, verified against a *sync-backed*
-  folder, not just a local one.
-- **M3 — Habits and tasks CRUD.**
-- **M4 — History.** 30-day grid, completion rate, never-miss-twice.
-- **M5 — Hardening.** Conflict view and merge, quarantine UI, trash, snapshots, keyboard shortcuts.
-- **M6 — Public release.**
-- **Later — Phone.** Only after the format has survived months of real use. Android first; iOS is a
-  genuinely harder problem and should be a separate decision, not an assumption.
+- **M0 — Format first.** Spec, fixtures, parser, round-trip tests. ✅
+- **0.1 — Rust rewrite, daily use.** Core and filesystem layer in Rust; Today, habit
+  create/edit/archive, lock-in timer with focus log, 30-day stats, tray, autostart, per-user
+  installer. ✅
+- **Next — a month of real use**, then only what was actually missed. Candidates: editing a past
+  day's ticks, task delete with undo, recurring tasks, reminders.
+- **Release.** Code signing (SignPath Foundation is free for open source), a GitHub release
+  workflow, and macOS/Linux builds of the same code.
+- **Later — Phone.** Only after the format has survived months of real use; until then, any
+  Markdown editor on the synced folder works.
 
 ## Still open
 
 1. Whether the app offers to auto-commit when the vault is a Git repo (lean: offer, off by default).
-2. Frequency beyond `daily` and a weekday list — "3× per week" is a different UI, probably M4+.
-3. The product name.
+2. Frequency beyond `daily` and a weekday list — "3× per week" is a different UI.
+3. Measuring sign-in-to-window time on real machines, and whether a Task Scheduler logon task is
+   worth it over the Run key.
+4. The product name.

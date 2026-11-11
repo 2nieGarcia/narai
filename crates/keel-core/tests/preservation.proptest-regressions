@@ -1,0 +1,12 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc af176a1ae164a49ece141e9886023c87573db31b50fb0bf66483fcb60281493e # shrinks to text = "# 2026-09-08", done = false
+cc e11f12140a829ac39e9b6c9d9cdbf89be225f72fe4140bbe35ca0c14f7123666 # shrinks to text = "# 2026-09-08"
+cc 1a4e61d7c77ba3bb8ee7cff9a96e05f3a676d9fc7a0abf33bc60b09b440fb82a # shrinks to text = "# 2026-09-08", raw_index = 0, done = false
+cc bd948dc3fa8aae349013347201a3d67d0f332e623674e77a8db322eb3772a8db # shrinks to chars = ['\u{feff}']
+cc f0b9e59098b38ace76a5ba0e09eaef3a113c6ab65237e48662c65aafbaa30766 # shrinks to text = "\u{feff}# 2026-09-08\n# 2026-09-08\n+ [ ] Meditate\n# 2026-09-08", raw_index = 5779107929667659254, done = true
+cc 2a879fd1ca1eb5088ee026d5ad4d0806d2b84654c1b6ffe75239232cc86e695d # shrinks to text = "# 2026-09-08\n\r"

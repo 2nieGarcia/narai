@@ -1,0 +1,78 @@
+//! Recognising sync conflict artifacts. See section 10 of spec/FORMAT.md.
+//!
+//! These files are never parsed as vault content and never deleted automatically. The app's only
+//! job is to notice them and tell the user, because a conflict copy silently accumulating in a
+//! folder is how people discover months later that they lost a week.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConflictSource {
+    Syncthing,
+    Dropbox,
+    Nextcloud,
+    OneDrive,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictFile {
+    pub file_name: String,
+    pub source: ConflictSource,
+    /// The file this is a conflicting copy of, when it can be recovered from the name.
+    pub original_name: Option<String>,
+}
+
+// Order matters: the Dropbox pattern is a superset of the Nextcloud one, so the more specific
+// pattern must be tried first or Nextcloud copies would be mislabelled as Dropbox.
+static PATTERNS: LazyLock<[(ConflictSource, Regex); 3]> = LazyLock::new(|| {
+    let re = |pattern| Regex::new(pattern).unwrap();
+    [
+        (
+            ConflictSource::Syncthing,
+            re(r"^(.*)\.sync-conflict-[0-9]{8}-[0-9]{6}-[^.]+(\.[^.]+)?$"),
+        ),
+        (
+            ConflictSource::Nextcloud,
+            re(r"^(.*) \(conflicted copy [0-9]{4}-[0-9]{2}-[0-9]{2}[^)]*\)(\.[^.]+)?$"),
+        ),
+        (
+            ConflictSource::Dropbox,
+            re(r"^(.*) \(conflicted copy .+\)(\.[^.]+)?$"),
+        ),
+    ]
+});
+
+/// OneDrive appends `-DEVICENAME` before the extension, which is indistinguishable from a filename
+/// a user chose. We therefore only flag it inside `daily/`, where names are strictly dates.
+static ONEDRIVE_DAILY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)(\.md)$").unwrap());
+
+pub fn detect_conflict(file_name: &str, in_daily_dir: bool) -> Option<ConflictFile> {
+    let found = |source, original_name| {
+        Some(ConflictFile {
+            file_name: file_name.to_string(),
+            source,
+            original_name,
+        })
+    };
+    for (source, re) in PATTERNS.iter() {
+        if let Some(m) = re.captures(file_name) {
+            let stem = m.get(1).map_or("", |g| g.as_str());
+            let ext = m.get(2).map_or("", |g| g.as_str());
+            return found(*source, (!stem.is_empty()).then(|| format!("{stem}{ext}")));
+        }
+    }
+    if in_daily_dir && let Some(m) = ONEDRIVE_DAILY_RE.captures(file_name) {
+        return found(
+            ConflictSource::OneDrive,
+            Some(format!("{}{}", &m[1], &m[3])),
+        );
+    }
+    None
+}
+
+pub fn is_conflict_file(file_name: &str, in_daily_dir: bool) -> bool {
+    detect_conflict(file_name, in_daily_dir).is_some()
+}

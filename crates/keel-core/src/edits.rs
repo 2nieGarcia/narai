@@ -1,0 +1,482 @@
+//! The write path. See section 9 of spec/FORMAT.md.
+//!
+//! Every function here takes the file's current text and returns new text. Nothing is serialised
+//! from a model: we locate the one line that must change and splice it, so unknown frontmatter,
+//! unknown headings, prose, indentation, line endings and the trailing-newline convention all
+//! survive untouched.
+//!
+//! These functions are pure. Reading the file, re-checking it has not changed underneath us, and
+//! replacing it atomically are the filesystem layer's job, not this module's.
+
+use crate::checkbox::{parse_checkbox, set_checkbox_done};
+use crate::daily::{Section, SectionName, entries_in, find_section, split_note};
+use crate::dates::{NaiveDate, WEEKDAYS};
+use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
+use crate::habit::normalise_key;
+use crate::habit::{Schedule, parse_habit};
+use crate::tasks::{DueFormat, format_task_line};
+use crate::text::{Doc, insert_lines, is_continuation, join_lines, one_line, split_lines};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditResult {
+    pub text: String,
+    /// False when the requested change was already true, so callers can skip the write entirely.
+    pub changed: bool,
+}
+
+fn unchanged(text: &str) -> EditResult {
+    EditResult {
+        text: text.to_string(),
+        changed: false,
+    }
+}
+
+fn changed(doc: &Doc) -> EditResult {
+    EditResult {
+        text: join_lines(doc),
+        changed: true,
+    }
+}
+
+/// The primitive every completion edit goes through: set one checkbox's state and touch nothing
+/// else. A line that is not a checkbox is left exactly as it is.
+pub fn set_line_done(text: &str, line_index: usize, done: bool) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(line) = doc.lines.get_mut(line_index) else {
+        return unchanged(text);
+    };
+    let next = set_checkbox_done(&line.text, done);
+    if next == line.text {
+        return unchanged(text);
+    }
+    line.text = next;
+    changed(&doc)
+}
+
+pub use self::set_line_done as set_task_done;
+
+/// Tick or untick a habit in a daily file, adding the line (and the section) if needed.
+///
+/// Unticking a habit that was never recorded is a no-op rather than a write: there is nothing to
+/// undo, and creating a line to represent "not done" would be noise.
+pub fn set_habit_done(text: &str, habit_name: &str, done: bool) -> EditResult {
+    let mut doc = split_lines(text);
+    let key = normalise_key(habit_name);
+    let section = find_section(&doc, SectionName::Habits);
+
+    let existing = entries_in(&doc, section.as_ref())
+        .into_iter()
+        .find(|e| matches_key(&e.raw_text, &key));
+    if let Some(entry) = existing {
+        return set_line_done(text, entry.line_index, done);
+    }
+    if !done {
+        return unchanged(text);
+    }
+
+    let line = format!("- [x] {}", one_line(habit_name).trim());
+    match section {
+        None => append_section(&mut doc, "Habits", line),
+        Some(section) => {
+            let at = insertion_point(&doc, &section);
+            insert_lines(&mut doc, at, &[line]);
+        }
+    }
+    changed(&doc)
+}
+
+fn matches_key(raw_text: &str, key: &str) -> bool {
+    normalise_key(raw_text) == key || normalise_key(&split_note(raw_text).0) == key
+}
+
+/// Append a task to tasks.md, after the last existing task line.
+pub fn append_task(
+    text: &str,
+    task_text: &str,
+    due: Option<NaiveDate>,
+    format: DueFormat,
+) -> EditResult {
+    let trimmed = task_text.trim();
+    if trimmed.is_empty() {
+        return unchanged(text);
+    }
+    let mut doc = split_lines(text);
+    let len = doc.lines.len();
+    let at = last_top_level_checkbox(&doc, 0, len).map_or(len, |i| end_of_entry(&doc, i, len));
+    insert_lines(&mut doc, at, &[format_task_line(trimmed, due, format)]);
+    changed(&doc)
+}
+
+/// Where a new entry goes inside a section: after the last checkbox already there, so existing
+/// order is never disturbed; otherwise immediately after the heading.
+fn insertion_point(doc: &Doc, section: &Section) -> usize {
+    last_top_level_checkbox(doc, section.start_index, section.end_index)
+        .map_or(section.start_index, |i| {
+            end_of_entry(doc, i, section.end_index)
+        })
+}
+
+fn last_top_level_checkbox(doc: &Doc, from: usize, to: usize) -> Option<usize> {
+    (from..to.min(doc.lines.len()))
+        .rev()
+        .find(|&i| parse_checkbox(&doc.lines[i].text).is_some_and(|b| b.is_top_level()))
+}
+
+/// One past the last line belonging to the entry at `index`, including any indented subtasks or
+/// continuation lines. Inserting before those would tear a subtask away from its parent.
+fn end_of_entry(doc: &Doc, index: usize, limit: usize) -> usize {
+    let end = limit.min(doc.lines.len());
+    (index + 1..end)
+        .find(|&i| !is_continuation(&doc.lines[i].text))
+        .unwrap_or(end)
+}
+
+/// Append a new `## <title>` section at end of file, separated by a blank line.
+fn append_section(doc: &mut Doc, title: &str, body: String) {
+    let mut block = Vec::new();
+    if doc.lines.last().is_some_and(|l| !l.text.trim().is_empty()) {
+        block.push(String::new());
+    }
+    block.push(format!("## {title}"));
+    block.push(body);
+    let len = doc.lines.len();
+    insert_lines(doc, len, &block);
+}
+
+/// The initial content of a daily file, created lazily on the day's first write.
+///
+/// Deliberately just a title: sections are added when they first have something in them, so we
+/// never leave a trail of empty scaffolding across the vault.
+pub fn new_daily_file(date: NaiveDate) -> String {
+    format!("# {date}\n")
+}
+/// Where the task that the view showed at `line_index`, reading `raw_text`, is now.
+///
+/// The file may have changed since the view was rendered (another device's sync, a hand edit).
+/// The line is accepted where it was if it still reads the same; otherwise the one top-level task
+/// with exactly that text anywhere in the file. With none or several the answer is `None`, because
+/// ticking the wrong task is worse than showing the user a fresh view to try again on.
+pub fn locate_task(text: &str, line_index: usize, raw_text: &str) -> Option<usize> {
+    let doc = split_lines(text);
+    let reads = |i: usize| {
+        parse_checkbox(&doc.lines[i].text)
+            .is_some_and(|b| b.is_top_level() && b.text.trim() == raw_text)
+    };
+    if line_index < doc.lines.len() && reads(line_index) {
+        return Some(line_index);
+    }
+    let mut found = (0..doc.lines.len()).filter(|&i| reads(i));
+    match (found.next(), found.next()) {
+        (Some(i), None) => Some(i),
+        _ => None,
+    }
+}
+
+/// Replace a task's text, keeping its indent, marker, status character and spacing.
+pub fn set_task_text(text: &str, line_index: usize, new_text: &str) -> EditResult {
+    let new_text = one_line(new_text);
+    let new_text = new_text.trim();
+    let mut doc = split_lines(text);
+    let Some(line) = doc.lines.get_mut(line_index) else {
+        return unchanged(text);
+    };
+    let Some(b) = parse_checkbox(&line.text) else {
+        return unchanged(text);
+    };
+    let pad = if b.pad.is_empty() { " " } else { b.pad };
+    let next = format!(
+        "{}{}{}[{}]{pad}{new_text}",
+        b.indent, b.marker, b.gap, b.status
+    );
+    if new_text.is_empty() || next == line.text {
+        return unchanged(text);
+    }
+    line.text = next;
+    changed(&doc)
+}
+
+/// What the habit form collects (spec section 3).
+pub struct HabitFields {
+    pub name: String,
+    pub identity: Option<String>,
+    pub minimum: Option<String>,
+    pub days: Option<Vec<crate::dates::Weekday>>,
+    pub created: NaiveDate,
+    pub cue: Option<String>,
+}
+
+/// A new habit file in the one form this writer emits. The cue becomes the body, which belongs to
+/// the user from then on and is never rewritten.
+pub fn new_habit_file(fields: &HabitFields) -> String {
+    let mut lines = vec!["---".to_string(), "type: habit".into()];
+    lines.push(format!("name: {}", yaml_scalar(&fields.name)));
+    for (key, value) in [("identity", &fields.identity), ("minimum", &fields.minimum)] {
+        if let Some(v) = value.as_deref().filter(|v| !v.trim().is_empty()) {
+            lines.push(format!("{key}: {}", yaml_scalar(v)));
+        }
+    }
+    match &fields.days {
+        Some(days) if !days.is_empty() => lines.push(format!("days: {}", days_yaml(days))),
+        _ => lines.push("frequency: daily".into()),
+    }
+    lines.push(format!("created: {}", fields.created));
+    lines.push("---".into());
+    let mut text = lines.join("\n") + "\n";
+    if let Some(cue) = fields
+        .cue
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        text.push_str(&format!("\n{cue}\n"));
+    }
+    text
+}
+
+/// Weekdays as the format writes them: `[mon, fri]`, in calendar order.
+pub fn days_yaml(days: &[crate::dates::Weekday]) -> String {
+    let names: Vec<&str> = WEEKDAYS
+        .iter()
+        .filter(|(d, _)| days.contains(d))
+        .map(|(_, name)| *name)
+        .collect();
+    format!("[{}]", names.join(", "))
+}
+
+/// Set one top-level frontmatter key to `value` (already YAML), or remove it with `None`.
+///
+/// A textual edit, never a YAML re-serialisation: the key's line and any continuation lines (a
+/// block list) are replaced, or a new line goes just before the closing delimiter. Comments,
+/// unknown keys, quoting, line endings and the body all survive. A file whose frontmatter does not
+/// parse is left alone, so a damaged file is never "repaired".
+pub fn set_frontmatter_field(text: &str, key: &str, value: Option<&str>) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(fm) = parse_frontmatter(&doc) else {
+        return unchanged(text);
+    };
+    let is_key = |line: &str| {
+        line.strip_prefix(key)
+            .is_some_and(|rest| rest.trim_start().starts_with(':'))
+    };
+    let new_line = value.map(|v| format!("{key}: {v}"));
+    match (1..fm.end_index).find(|&i| is_key(&doc.lines[i].text)) {
+        Some(i) => {
+            let end = (i + 1..fm.end_index)
+                .find(|&j| !continues_value(&doc.lines[j].text))
+                .unwrap_or(fm.end_index);
+            match new_line {
+                Some(line) if end == i + 1 && doc.lines[i].text == line => return unchanged(text),
+                Some(line) => {
+                    doc.lines[i].text = line;
+                    doc.lines.drain(i + 1..end);
+                }
+                None => {
+                    doc.lines.drain(i..end);
+                }
+            }
+        }
+        None => match new_line {
+            Some(line) => insert_lines(&mut doc, fm.end_index, &[line]),
+            None => return unchanged(text),
+        },
+    }
+    changed(&doc)
+}
+
+/// An indented line or a `- item` of a block list, both still part of the key above.
+fn continues_value(line: &str) -> bool {
+    (line.starts_with(char::is_whitespace) && !line.trim().is_empty())
+        || line == "-"
+        || line.starts_with("- ")
+}
+
+/// Apply the habit form to an existing habit file. Only fields whose meaning changed are touched,
+/// each as one line edit, so the diff is as small as the change. Renaming keeps history matching
+/// by moving the old name into `aliases` (spec section 7).
+pub fn update_habit_file(text: &str, fields: &HabitFields) -> EditResult {
+    let Some(current) = parse_habit(text, "") else {
+        return unchanged(text);
+    };
+    let filled = |v: &Option<String>| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(String::from)
+    };
+    let name = fields.name.trim();
+    let mut changes: Vec<(&str, Option<String>)> = Vec::new();
+
+    if name != current.name {
+        let mut aliases = current.aliases.clone();
+        if !aliases
+            .iter()
+            .any(|a| normalise_key(a) == normalise_key(&current.name))
+        {
+            aliases.push(current.name.clone());
+        }
+        aliases.retain(|a| normalise_key(a) != normalise_key(name));
+        changes.push(("name", Some(yaml_scalar(name))));
+        changes.push((
+            "aliases",
+            (!aliases.is_empty()).then(|| yaml_list(&aliases)),
+        ));
+    }
+    for (key, now, wanted) in [
+        ("identity", &current.identity, filled(&fields.identity)),
+        ("minimum", &current.minimum, filled(&fields.minimum)),
+    ] {
+        if *now != wanted {
+            changes.push((key, wanted.as_deref().map(yaml_scalar)));
+        }
+    }
+    let wanted = match &fields.days {
+        Some(days) if !days.is_empty() => Schedule::Days(
+            WEEKDAYS
+                .iter()
+                .map(|(d, _)| *d)
+                .filter(|d| days.contains(d))
+                .collect(),
+        ),
+        _ => Schedule::Daily,
+    };
+    if wanted != current.schedule {
+        match &wanted {
+            Schedule::Days(days) => {
+                changes.push(("days", Some(days_yaml(days))));
+                changes.push(("frequency", None));
+            }
+            Schedule::Daily => {
+                changes.push(("frequency", Some("daily".into())));
+                changes.push(("days", None));
+            }
+        }
+    }
+
+    let mut result = unchanged(text);
+    for (key, value) in changes {
+        let next = set_frontmatter_field(&result.text, key, value.as_deref());
+        result = EditResult {
+            changed: result.changed || next.changed,
+            text: next.text,
+        };
+    }
+    result
+}
+
+/// A readable file name for a new habit, unique among `taken` (compared case-insensitively, as
+/// Windows does) and never one of the names Windows reserves.
+pub fn habit_slug(name: &str, taken: &[String]) -> String {
+    let mut slug = String::new();
+    for c in name.trim().to_lowercase().chars() {
+        if c.is_alphanumeric() {
+            slug.push(c);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let mut slug = slug.trim_end_matches('-').to_string();
+    const RESERVED: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    if slug.is_empty() || RESERVED.contains(&slug.as_str()) {
+        slug = if slug.is_empty() {
+            "habit".into()
+        } else {
+            format!("{slug}-habit")
+        };
+    }
+    let free = |s: &str| {
+        !taken
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(s) || t.to_lowercase() == s)
+    };
+    (1..)
+        .map(|n| {
+            if n == 1 {
+                slug.clone()
+            } else {
+                format!("{slug}-{n}")
+            }
+        })
+        .find(|s| free(s))
+        .unwrap()
+}
+
+/// Log a finished lock-in session as `- 25m` or `- 25m — label` under `## Focus`, after the last
+/// session already there, creating the section on the day's first session.
+pub fn append_focus(text: &str, minutes: u32, label: Option<&str>) -> EditResult {
+    if minutes == 0 {
+        return unchanged(text);
+    }
+    let label = label.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
+    let line = match label.filter(|l| !l.is_empty()) {
+        Some(label) => format!("- {minutes}m — {label}"),
+        None => format!("- {minutes}m"),
+    };
+    let mut doc = split_lines(text);
+    match find_section(&doc, SectionName::Focus) {
+        None => append_section(&mut doc, "Focus", line),
+        Some(section) => {
+            let at = (section.start_index..section.end_index)
+                .rev()
+                .find(|&i| is_list_item(&doc.lines[i].text))
+                .map_or(section.start_index, |i| {
+                    end_of_entry(&doc, i, section.end_index)
+                });
+            insert_lines(&mut doc, at, &[line]);
+        }
+    }
+    changed(&doc)
+}
+
+/// A top-level Markdown list item, checkbox or not.
+fn is_list_item(line: &str) -> bool {
+    let rest = line.strip_prefix(['-', '*', '+']).or_else(|| {
+        line.trim_start_matches(|c: char| c.is_ascii_digit())
+            .strip_prefix(['.', ')'])
+    });
+    rest.is_some_and(|r| r.starts_with(char::is_whitespace))
+        && !line.starts_with(char::is_whitespace)
+}
+
+/// Add steps under the task at `task_line`, after any it already has and with the same indent
+/// (four spaces when it has none). Each step becomes one line; empty ones are dropped.
+pub fn add_steps(text: &str, task_line: usize, steps: &[String]) -> EditResult {
+    let steps: Vec<String> = steps
+        .iter()
+        .map(|s| one_line(s).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut doc = split_lines(text);
+    let is_task = doc
+        .lines
+        .get(task_line)
+        .and_then(|l| parse_checkbox(&l.text))
+        .is_some_and(|b| b.is_top_level());
+    if steps.is_empty() || !is_task {
+        return unchanged(text);
+    }
+    let end = end_of_entry(&doc, task_line, doc.lines.len());
+    let indent = (task_line + 1..end)
+        .rev()
+        .find_map(|i| parse_checkbox(&doc.lines[i].text).map(|b| b.indent.to_string()))
+        .unwrap_or_else(|| "    ".into());
+    let lines: Vec<String> = steps.iter().map(|s| format!("{indent}- [ ] {s}")).collect();
+    insert_lines(&mut doc, end, &lines);
+    changed(&doc)
+}
+
+/// Where a step the view showed is now: under its own task (found as `locate_task` does), and
+/// only if exactly one step there reads `step`.
+pub fn locate_step(text: &str, task_line: usize, task_raw: &str, step: &str) -> Option<usize> {
+    let task = locate_task(text, task_line, task_raw)?;
+    let doc = split_lines(text);
+    let end = end_of_entry(&doc, task, doc.lines.len());
+    let mut found = (task + 1..end)
+        .filter(|&i| parse_checkbox(&doc.lines[i].text).is_some_and(|b| b.text.trim() == step));
+    match (found.next(), found.next()) {
+        (Some(i), None) => Some(i),
+        _ => None,
+    }
+}
