@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-/// An inline prompt shown inside Keel's own window. Only a drift that brings Keel back also gets a
+/// An inline prompt shown inside Keel's own window. Only a drift past the grace also gets a
 /// Windows notification (see `toast`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -19,7 +19,7 @@ pub enum Nudge {
 }
 
 /// The user's thresholds, from settings. A zero idle or pause limit switches that check off; a
-/// zero drift grace brings Keel back the moment a distraction is in front.
+/// zero drift grace raises the drift alert the moment a distraction is in front.
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub idle: Duration,
@@ -27,7 +27,9 @@ pub struct Limits {
     pub drift: Duration,
 }
 
-/// How to raise a nudge: flash the taskbar icon, or bring Keel's window back to the front.
+/// How to raise a nudge: a quiet taskbar flash, or the drift alert (`BringBack`): a Windows
+/// notification over the distraction and a taskbar flash that lasts until Keel is opened. Keel's
+/// window never jumps to the front.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Alert {
     Flash,
@@ -45,7 +47,7 @@ pub struct Session {
     pub drift_since: Option<Instant>,
     /// The idle nudge fires once per idle stretch, not every check.
     pub idle_nudged: bool,
-    /// The user ticked "Keep on top"; restored after a bring-back.
+    /// The user ticked "Keep on top".
     pub pinned: bool,
     started: Instant,
     paused_total: Duration,

@@ -592,7 +592,7 @@ fn watch(app: &AppHandle, id: u64) {
             let _ = app.notification().builder().title(text).show();
         }
         match alert {
-            Some(Alert::BringBack) => bring_back(app),
+            Some(Alert::BringBack) => warn(app),
             Some(Alert::Flash) => flash(app),
             None => {}
         }
@@ -631,7 +631,7 @@ fn focus_resume(app: AppHandle) -> Screen {
 #[tauri::command]
 fn focus_dismiss(app: AppHandle) -> Screen {
     let screen = with_session(&app, |s, _| s.nudge = None);
-    // Undo the bring-back: stay on top only if the user pinned the window.
+    // Keep the window's on-top state matching the user's "Keep on top" choice.
     let pinned = app
         .state::<Keel>()
         .session
@@ -774,14 +774,11 @@ fn set_preference(
     Ok(build_screen(&app, &keel))
 }
 
-/// Come back over a distraction. Windows will not let a background app take focus, so Keel goes
-/// on top instead (that needs no focus) until the prompt is dismissed.
-fn bring_back(app: &AppHandle) {
+/// The loud alert for a drift past the grace: the toast (shown by the watcher) over whatever is in
+/// front, plus a taskbar flash that lasts until Keel is opened. Keel never jumps on top or takes
+/// the focus: that covered the user's screen and, by taking focus, ended its own drift pause.
+fn warn(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_always_on_top(true);
-        let _ = window.set_focus();
         let _ = window.request_user_attention(Some(UserAttentionType::Critical));
     }
 }
