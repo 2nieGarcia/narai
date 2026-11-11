@@ -52,6 +52,22 @@ struct Settings {
     model: String,
     /// Where Ollama listens. Loopback only, so nothing leaves this PC.
     ollama_url: String,
+    /// The due date a new task starts with; one click on the task form changes it for one task.
+    default_due: DefaultDue,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum DefaultDue {
+    #[default]
+    None,
+    Today,
+}
+
+impl DefaultDue {
+    fn parse(value: &serde_json::Value) -> Result<Self, String> {
+        Self::deserialize(value).map_err(|_| "Use today or none.".into())
+    }
 }
 
 impl Default for Settings {
@@ -66,6 +82,7 @@ impl Default for Settings {
             auto_steps: true,
             model: "llama3.2:1b".into(),
             ollama_url: "http://127.0.0.1:11434".into(),
+            default_due: DefaultDue::None,
         }
     }
 }
@@ -736,6 +753,10 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.auto_steps = on)?
         }
+        "default_due" => {
+            let due = DefaultDue::parse(&value)?;
+            keel.update(|s| s.default_due = due)?
+        }
         "distractions" => {
             let words: Vec<String> = text()
                 .split(',')
@@ -951,4 +972,41 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Keel failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn settings_saved_before_default_due_existed_keep_no_date() {
+        let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
+        assert_eq!(s.default_due, DefaultDue::None);
+        assert!(!s.auto_steps);
+    }
+
+    #[test]
+    fn default_due_takes_only_today_or_none() {
+        assert_eq!(DefaultDue::parse(&json!("today")), Ok(DefaultDue::Today));
+        assert_eq!(DefaultDue::parse(&json!("none")), Ok(DefaultDue::None));
+        for bad in [
+            json!("tomorrow"),
+            json!("Today"),
+            json!(true),
+            json!(null),
+            json!(1),
+        ] {
+            assert!(DefaultDue::parse(&bad).is_err(), "{bad} was accepted");
+        }
+    }
+
+    #[test]
+    fn default_due_reaches_the_page_as_a_word() {
+        let s = Settings {
+            default_due: DefaultDue::Today,
+            ..Settings::default()
+        };
+        assert_eq!(serde_json::to_value(s).unwrap()["default_due"], "today");
+    }
 }

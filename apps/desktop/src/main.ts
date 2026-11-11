@@ -30,6 +30,7 @@ interface Prefs {
   auto_steps: boolean;
   model: string;
   ollama_url: string;
+  default_due: "none" | "today";
 }
 
 interface TodayView {
@@ -438,9 +439,46 @@ function stepsBlock(t: Task, writable: boolean): HTMLElement {
   );
 }
 
+/** The calendar day `days` after `iso`. Pure date math, never the browser clock. */
+function addDays(iso: IsoDate, days: number): IsoDate {
+  const d = new Date(`${iso}T00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** One-click due dates from the vault's today. Weeks start Monday, so "This week" is its Sunday. */
+function quickDates(today: IsoDate): [string, IsoDate | ""][] {
+  const toSunday = (7 - new Date(`${today}T00:00Z`).getUTCDay()) % 7;
+  return [["Today", today], ["Tomorrow", addDays(today, 1)], ["This week", addDays(today, toSunday)], ["No date", ""]];
+}
+
 function addTaskForm(): HTMLElement {
+  const s = current?.screen === "today" ? current : null;
+  const today = s?.today.date ?? "";
   const text = el("input", { type: "text", placeholder: "Add a task", ariaLabel: "New task", class: "grow", required: true });
-  const due = el("input", { type: "date", ariaLabel: "Due date (optional)" });
+  const due = el("input", { type: "date", ariaLabel: "Other due date" });
+  const other = el("label", { class: "chip other" }, "Other… ", due);
+  // The picked date lives in the date input, so it always shows the exact day that will be saved.
+  const pick = (chip: HTMLButtonElement | null, date: string) => {
+    due.value = date;
+    for (const c of chips) c.ariaPressed = String(c === chip);
+    other.classList.toggle("picked", !chip);
+  };
+  const chips = quickDates(today).map(([label, date]) =>
+    el("button", {
+      type: "button",
+      class: "chip",
+      title: date ? longDate.format(parseDate(date)) : "No due date",
+      onclick: (e: MouseEvent) => {
+        pick(e.currentTarget as HTMLButtonElement, date);
+        text.focus(); // so Enter adds the task
+      },
+    }, label),
+  );
+  due.onchange = () => (due.value ? pick(null, due.value) : pick(chips[3]!, ""));
+  // A fresh form is built after every add, so a picked chip counts for one task only.
+  if (s?.prefs.default_due === "today") pick(chips[0]!, today);
+  else pick(chips[3]!, "");
   return el(
     "form",
     {
@@ -458,8 +496,8 @@ function addTaskForm(): HTMLElement {
       },
     },
     text,
-    due,
     el("button", { type: "submit" }, "Add"),
+    el("div", { class: "chips", role: "group", ariaLabel: "Due date" }, ...chips, other),
   );
 }
 
@@ -494,6 +532,12 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       el("span", { class: "meta" }, hint),
     );
   const autoSteps = el("input", { type: "checkbox", checked: p.auto_steps, onchange: () => set("auto_steps", autoSteps.checked) });
+  const defaultDue = el(
+    "select",
+    { onchange: () => set("default_due", defaultDue.value) },
+    el("option", { value: "none", selected: p.default_due === "none" }, "No date"),
+    el("option", { value: "today", selected: p.default_due === "today" }, "Today"),
+  );
   return el(
     "details",
     { class: "settings" },
@@ -512,6 +556,14 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     number("pause_minutes", "Ask to resume after a pause of this many minutes", 120, "0 turns it off."),
     number("drift_seconds", "Pull me back after this many seconds in a distraction", 600, "0 pulls you back the moment it opens."),
     text("distractions", "Distractions (words in a window title)", "Only these words are checked, only during a lock-in, and nothing is saved."),
+    el("h2", {}, "New tasks"),
+    el(
+      "label",
+      { class: "field" },
+      el("span", { class: "label" }, "Due date a new task starts with"),
+      defaultDue,
+      el("span", { class: "meta" }, "The date buttons under the task box change it for one task."),
+    ),
     el("h2", {}, "Breaking tasks down"),
     el("label", { class: "check" }, autoSteps, " Suggest first steps when I add a task"),
     text("model", "Local model", "Runs on this PC through Ollama. Smaller answers faster."),
