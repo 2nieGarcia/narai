@@ -46,8 +46,9 @@ delete the app, you still have a readable, hand-editable record of what you did 
   day's file.
 - **Pull me back.** During a lock-in, Keel checks the title of the window in front against a short
   list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
-  icon; after 20 seconds it comes back on top with "You drifted to Instagram. Back to work?"
-  From then on the lock-in clock is paused, counting from the moment you switched, until you
+  icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
+  on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Keel's
+  own window stays where it is. From then on the lock-in clock is paused, counting from the moment you switched, until you
   click **Back to work** or **Resume**, so time on a distraction is never logged as focus.
   Nothing is blocked, closed, saved or sent anywhere, and nothing is checked outside a lock-in.
 - **Your settings.** Every threshold is yours to change in Settings: the idle check (default 5

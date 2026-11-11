@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What Keel's own windows may do. Keel's commands are its own; plugins are used from Rust only.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "windows": ["main", "drift"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

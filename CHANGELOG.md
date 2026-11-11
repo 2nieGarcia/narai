@@ -8,6 +8,9 @@
   to the distraction until you click Back to work or Resume, and that time is not logged. A new
   setting, "Pause the timer while drifted", is on by default.
   ([#2](https://github.com/2nieGarcia/keel/issues/2))
+- Drifting only flashed the taskbar, which was easy to miss. A drift now opens a small card on top
+  of the distracting app with **Back to work**, and shows a Windows notification. Keel's main
+  window no longer jumps over your screen. ([#1](https://github.com/2nieGarcia/keel/issues/1))
 
 ## 0.1.0 beta — November 2026
 
