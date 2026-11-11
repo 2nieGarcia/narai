@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What Keel's own windows may do. Keel's commands are its own; plugins are used from Rust only.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "What Keel's own windows may do. Keel's commands are its own; plugins are used from Rust only. The pop-out timer has no title bar, so it is dragged by its body.",
+  "windows": ["main", "timer"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

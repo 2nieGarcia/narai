@@ -6,6 +6,7 @@
 
 mod breakdown;
 mod focus;
+mod popout;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,10 @@ use keel_core::vault::{Stats, TodayView, history_start, stats, today_view};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType, WebviewWindow, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, UserAttentionType,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -52,6 +56,8 @@ struct Settings {
     model: String,
     /// Where Ollama listens. Loopback only, so nothing leaves this PC.
     ollama_url: String,
+    /// Where the pop-out timer window was last left, in physical pixels.
+    timer_window: Option<popout::Rect>,
 }
 
 impl Default for Settings {
@@ -66,6 +72,7 @@ impl Default for Settings {
             auto_steps: true,
             model: "llama3.2:1b".into(),
             ollama_url: "http://127.0.0.1:11434".into(),
+            timer_window: None,
         }
     }
 }
@@ -609,7 +616,91 @@ fn with_session(app: &AppHandle, change: impl FnOnce(&mut Session, Instant)) -> 
     if let Some(s) = keel.session.lock().unwrap().as_mut() {
         change(s, Instant::now());
     }
+    // The other window (main or pop-out timer) shows the same session and must follow.
+    let _ = app.emit("focus-changed", ());
     build_screen(app, &keel)
+}
+
+/// The running lock-in alone, for the pop-out timer, which needs no vault load.
+#[tauri::command]
+fn focus_status(keel: State<Keel>) -> Option<FocusStatus> {
+    let session = keel.session.lock().unwrap();
+    session.as_ref().map(|s| s.status(Instant::now()))
+}
+
+const TIMER: &str = "timer";
+
+/// Open the lock-in clock in its own frameless window, where it was last left. Async on purpose:
+/// building a window inside a sync command deadlocks on Windows.
+#[tauri::command]
+async fn timer_open(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(TIMER) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let window = WebviewWindowBuilder::new(&app, TIMER, WebviewUrl::App("timer.html".into()))
+        .title("Keel timer")
+        .decorations(false)
+        .inner_size(340.0, 220.0)
+        .min_inner_size(220.0, 140.0)
+        .center()
+        .visible(false) // `ready` shows it once painted
+        .build()
+        .map_err(|e| e.to_string())?;
+    let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
+    if let Some(saved) = saved {
+        let monitors: Vec<popout::Rect> = window
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .into_iter()
+            .chain(window.available_monitors().unwrap_or_default())
+            .map(|m| {
+                let area = m.work_area();
+                popout::Rect {
+                    x: area.position.x,
+                    y: area.position.y,
+                    width: area.size.width,
+                    height: area.size.height,
+                }
+            })
+            .collect();
+        let at = popout::place(saved, &monitors);
+        // Move first: crossing to a monitor with another scale makes Windows resize the window.
+        let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
+        let _ = window.set_size(PhysicalSize::new(at.width, at.height));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn timer_close(app: AppHandle) {
+    close_timer(&app);
+}
+
+/// Close the pop-out timer, if open; the clock goes back to the main window.
+fn close_timer(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(TIMER) {
+        remember_timer(app, &window.as_ref().window());
+        let _ = window.destroy();
+    }
+}
+
+/// Save where the pop-out timer is, so it opens there next time.
+fn remember_timer(app: &AppHandle, window: &tauri::Window) {
+    // A minimised or maximised window's spot is not where it should reopen.
+    let odd = window.is_minimized().unwrap_or(true) || window.is_maximized().unwrap_or(true);
+    let (false, Ok(at), Ok(size)) = (odd, window.outer_position(), window.inner_size()) else {
+        return;
+    };
+    let rect = popout::Rect {
+        x: at.x,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+    };
+    let _ = app.state::<Keel>().update(|s| s.timer_window = Some(rect));
 }
 
 #[tauri::command]
@@ -677,6 +768,7 @@ fn finish_focus(app: &AppHandle) -> Result<u32, String> {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(false);
     }
+    close_timer(app);
     let error = result.as_ref().err().cloned();
     let _ = app.emit("focus-finished", FocusDone { minutes, error });
     result.map(|()| minutes)
@@ -920,6 +1012,19 @@ fn main() {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // Alt+F4 on the pop-out timer: remember its spot. Either way it closes, and the
+            // main window takes the clock back.
+            if window.label() == TIMER {
+                match event {
+                    WindowEvent::CloseRequested { .. } => {
+                        remember_timer(window.app_handle(), window)
+                    }
+                    WindowEvent::Destroyed => {
+                        let _ = window.app_handle().emit("timer-closed", ());
+                    }
+                    _ => {}
+                }
+            }
         })
         // shortcut: commands are sync, so a file locked past its retries freezes the window for
         // up to ~1.5 s; make them async behind a write lock if that is ever felt.
@@ -943,6 +1048,9 @@ fn main() {
             focus_dismiss,
             focus_stop,
             focus_pin,
+            focus_status,
+            timer_open,
+            timer_close,
             set_preference,
             suggest_steps,
             add_steps,
