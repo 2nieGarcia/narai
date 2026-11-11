@@ -205,6 +205,16 @@ pub fn toast(alert: Option<&Alert>, nudge: Option<&Nudge>) -> Option<String> {
     Some(format!("You drifted to {name}. Back to work?"))
 }
 
+/// Top-left corner, in physical pixels, that centres a `card` on a monitor at `origin` of `size`.
+/// Monitors left of or above the primary one have negative origins.
+pub fn centered(origin: (i32, i32), size: (u32, u32), card: (u32, u32)) -> (i32, i32) {
+    let half_gap = |space: u32, item: u32| (space.saturating_sub(item) / 2) as i32;
+    (
+        origin.0 + half_gap(size.0, card.0),
+        origin.1 + half_gap(size.1, card.1),
+    )
+}
+
 /// The first entry of `list` that appears in a window title, case-insensitively. Only the user's
 /// own short list is checked, so everything else (a Google search, an editor) is never touched.
 pub fn distraction<'a>(title: &str, list: &'a [String]) -> Option<&'a str> {
@@ -324,6 +334,14 @@ mod tests {
             s.step(t0 + secs(30), None, Some(Some("instagram")), LIMITS),
             None
         );
+    }
+
+    #[test]
+    fn the_drift_card_is_centred_on_its_monitor_even_left_of_the_primary_one() {
+        assert_eq!(centered((0, 0), (1920, 1080), (630, 300)), (645, 390));
+        assert_eq!(centered((-1920, 0), (1920, 1080), (630, 300)), (-1275, 390));
+        // A card larger than a tiny monitor still starts on it rather than above-left of it.
+        assert_eq!(centered((100, 50), (400, 200), (630, 300)), (100, 50));
     }
 
     #[test]
