@@ -322,6 +322,6 @@ migration.
 
 ## 12. Deliberately absent from version 1
 
-Recurring tasks, subtasks, projects, tags, priorities, time tracking, reminders, quantities as
-structured numbers, routines, and journal entries. Each is a plausible addition; none is needed to
+Recurring tasks, projects, tags, priorities, reminders, quantities as structured numbers,
+routines, and journal entries. Each is a plausible addition; none is needed to
 answer "what should I do today, and am I becoming who I said I wanted to be?"
