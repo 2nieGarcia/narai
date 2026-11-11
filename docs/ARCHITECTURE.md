@@ -113,6 +113,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   window would call every minute spent in another app "idle". Distraction is the front window's
   title matched against the user's own short list, read only during a lock-in and never stored.
   A nudge flashes the taskbar; only a distraction left in front past 20 s brings Keel forward.
+  A drift past that grace also pauses the clock, backdated to the first sight of the distraction.
+  It is kept apart from manual pauses (it never counts toward the pause limit or triggers the
+  idle check) and lasts until the user answers it: the front window changing is not an answer,
+  because Keel itself comes to the front when the user looks at it.
   Nothing is ever blocked or closed: that would need admin rights or a browser extension, and
   would break "easy to install for everyone".
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
