@@ -160,8 +160,8 @@ body.focus { margin: 0; height: 100vh; display: grid; place-items: center; text-
 .bar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
 .bar > span { width: 100%; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 1px; }
 .habit-stat { padding: 0.75rem 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.5rem; }
-.grid { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; }
-.cell { display: inline-block; aspect-ratio: 1; min-width: 0.6rem; border-radius: 3px; background: transparent; }
+.grid { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 2px; }
+.cell { display: inline-block; aspect-ratio: 1; min-width: 0; border-radius: 3px; background: transparent; }
 .cell.done { background: var(--accent); }
 .cell.missed { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .cell.off { background: var(--line); }
@@ -210,3 +210,21 @@ input[type="number"] { font: inherit; color: inherit; border: 1px solid var(--li
 .draft-box .row { margin: 0.5rem 0 0; }
 .warn { color: var(--warn); }
 .settings h2 { margin-top: 1.5rem; }
+
+/* One screen: Habits | Now + Tasks | Stats side by side when wide, stacked in that order when narrow. */
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin: 2rem 0 0.5rem; }
+.panel-head h2 { margin: 0; }
+h3 { font-size: 0.9rem; font-weight: 600; margin: 1.25rem 0 0.4rem; }
+@media (min-width: 60rem) {
+  main.board { max-width: 100rem; padding-inline: 2rem; }
+  .board .health { max-width: none; }
+  .panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: start;
+    margin-top: 1.5rem;
+  }
+  .panels > .panel > :first-child,
+  .panels > .panel > :first-child > h2:first-child { margin-top: 0; }
+}
