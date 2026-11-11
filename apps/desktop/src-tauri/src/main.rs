@@ -24,6 +24,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 const TASKS_FILE: &str = "# Tasks\n";
@@ -585,7 +586,11 @@ fn watch(app: &AppHandle, id: u64) {
         let before = s.nudge.clone();
         let alert = s.step(now, idle, drift, limits);
         let changed = s.nudge != before;
+        let toast = focus::toast(alert.as_ref(), s.nudge.as_ref());
         drop(guard);
+        if let Some(text) = toast {
+            let _ = app.notification().builder().title(text).show();
+        }
         match alert {
             Some(Alert::BringBack) => bring_back(app),
             Some(Alert::Flash) => flash(app),
@@ -905,6 +910,7 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");

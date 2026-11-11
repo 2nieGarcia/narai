@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-/// An inline prompt shown inside Keel's own window; never an OS popup.
+/// An inline prompt shown inside Keel's own window. Only a drift that brings Keel back also gets a
+/// Windows notification (see `toast`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Nudge {
@@ -189,6 +190,19 @@ impl Session {
     }
 }
 
+/// The Windows notification to show with `alert`, if any. Only a drift past the grace gets one:
+/// Windows will not let a background app take focus, so the toast is the signal that always lands.
+pub fn toast(alert: Option<&Alert>, nudge: Option<&Nudge>) -> Option<String> {
+    let (Some(Alert::BringBack), Some(Nudge::Drift { app })) = (alert, nudge) else {
+        return None;
+    };
+    let mut name = app.chars();
+    let name: String = name.next().map_or(String::new(), |first| {
+        first.to_uppercase().chain(name).collect()
+    });
+    Some(format!("You drifted to {name}. Back to work?"))
+}
+
 /// The first entry of `list` that appears in a window title, case-insensitively. Only the user's
 /// own short list is checked, so everything else (a Google search, an editor) is never touched.
 pub fn distraction<'a>(title: &str, list: &'a [String]) -> Option<&'a str> {
@@ -308,6 +322,28 @@ mod tests {
             s.step(t0 + secs(30), None, Some(Some("instagram")), LIMITS),
             None
         );
+    }
+
+    #[test]
+    fn only_the_drift_that_brings_keel_back_shows_a_notification() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let at = |t: u64, s: &mut Session| {
+            let alert = s.step(t0 + secs(t), None, Some(Some("instagram")), LIMITS);
+            toast(alert.as_ref(), s.nudge.as_ref())
+        };
+        assert_eq!(at(2, &mut s), None, "the first moment only flashes");
+        assert_eq!(at(12, &mut s), None, "still inside the grace");
+        assert_eq!(
+            at(22, &mut s),
+            Some("You drifted to Instagram. Back to work?".into())
+        );
+        assert_eq!(at(30, &mut s), None, "one toast per drift, not every check");
+
+        // Idle and pause prompts stay inside Keel's window.
+        let idle = Nudge::Idle { minutes: 6 };
+        assert_eq!(toast(Some(&Alert::Flash), Some(&idle)), None);
+        assert_eq!(toast(Some(&Alert::Flash), Some(&Nudge::Paused)), None);
     }
 
     #[test]
