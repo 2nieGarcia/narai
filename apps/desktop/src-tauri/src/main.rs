@@ -45,6 +45,8 @@ struct Settings {
     pause_minutes: u64,
     /// Seconds a distracting window may stay in front before Keel comes back. 0 = at once.
     drift_seconds: u64,
+    /// Stop the lock-in clock while a distraction stays in front past `drift_seconds`.
+    pause_on_drift: bool,
     /// Focus clock size, 10-100 (% of the largest that fits the window).
     clock_size: u64,
     /// Ask the local model for first steps whenever a task is added (shown for approval).
@@ -63,6 +65,7 @@ impl Default for Settings {
             idle_minutes: 5,
             pause_minutes: 5,
             drift_seconds: 20,
+            pause_on_drift: true,
             clock_size: 40,
             auto_steps: true,
             model: "llama3.2:1b".into(),
@@ -559,6 +562,7 @@ fn watch(app: &AppHandle, id: u64) {
                 idle: minutes(settings.idle_minutes),
                 pause: minutes(settings.pause_minutes),
                 drift: Duration::from_secs(settings.drift_seconds),
+                pause_on_drift: settings.pause_on_drift,
             };
             (limits, settings.distractions.clone())
         };
@@ -583,9 +587,9 @@ fn watch(app: &AppHandle, id: u64) {
             let _ = finish_focus(app);
             return;
         }
-        let before = s.nudge.clone();
+        let before = (s.nudge.clone(), s.is_drift_paused());
         let alert = s.step(now, idle, drift, limits);
-        let changed = s.nudge != before;
+        let changed = (s.nudge.clone(), s.is_drift_paused()) != before;
         let toast = focus::toast(alert.as_ref(), s.nudge.as_ref());
         drop(guard);
         if let Some(text) = toast {
@@ -632,7 +636,7 @@ fn focus_resume(app: AppHandle) -> Screen {
 /// "Yes, still on it" / "Back to work": clear the prompt and carry on.
 #[tauri::command]
 fn focus_dismiss(app: AppHandle) -> Screen {
-    let screen = with_session(&app, |s, _| s.nudge = None);
+    let screen = with_session(&app, |s, now| s.dismiss(now));
     // Keep the window's on-top state matching the user's "Keep on top" choice.
     let pinned = app
         .state::<Keel>()
@@ -746,6 +750,10 @@ fn set_preference(
         "auto_steps" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.auto_steps = on)?
+        }
+        "pause_on_drift" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.pause_on_drift = on)?
         }
         "distractions" => {
             let words: Vec<String> = text()

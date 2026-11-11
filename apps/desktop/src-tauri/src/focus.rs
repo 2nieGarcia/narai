@@ -25,6 +25,8 @@ pub struct Limits {
     pub idle: Duration,
     pub pause: Duration,
     pub drift: Duration,
+    /// Stop the clock once a drift passes the grace, until the user is back.
+    pub pause_on_drift: bool,
 }
 
 /// How to raise a nudge: a quiet taskbar flash, or the drift alert (`BringBack`): a Windows
@@ -52,6 +54,9 @@ pub struct Session {
     started: Instant,
     paused_total: Duration,
     paused_since: Option<Instant>,
+    /// Drift pauses, kept apart from the user's own pauses so they never meet the pause limit.
+    drifted_total: Duration,
+    drifted_since: Option<Instant>,
 }
 
 /// What the screen needs to draw the session.
@@ -62,6 +67,8 @@ pub struct FocusStatus {
     /// Time left on the clock; frozen while paused.
     pub remaining_ms: u64,
     pub paused: bool,
+    /// Paused by Keel because a distraction is in front, not by the user.
+    pub drift_paused: bool,
     pub nudge: Option<Nudge>,
     pub drifts: u32,
 }
@@ -80,6 +87,8 @@ impl Session {
             started: now,
             paused_total: Duration::ZERO,
             paused_since: None,
+            drifted_total: Duration::ZERO,
+            drifted_since: None,
         }
     }
 
@@ -88,16 +97,41 @@ impl Session {
         let pausing = self
             .paused_since
             .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        let drifting = self
+            .drifted_since
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
         now.saturating_duration_since(self.started)
             .saturating_sub(self.paused_total)
             .saturating_sub(pausing)
+            .saturating_sub(self.drifted_total)
+            .saturating_sub(drifting)
     }
 
     pub fn is_paused(&self) -> bool {
         self.paused_since.is_some()
     }
 
+    pub fn is_drift_paused(&self) -> bool {
+        self.drifted_since.is_some()
+    }
+
+    /// The user is back from a distraction: restart the clock and start any next drift afresh.
+    pub fn end_drift(&mut self, now: Instant) {
+        if let Some(since) = self.drifted_since.take() {
+            self.drifted_total += now.saturating_duration_since(since);
+        }
+        self.drift_since = None;
+    }
+
+    /// "Still on it" / "Back to work": clear the prompt and carry on.
+    pub fn dismiss(&mut self, now: Instant) {
+        self.nudge = None;
+        self.end_drift(now);
+    }
+
     pub fn pause(&mut self, now: Instant) {
+        // A drift is over once the user acts in Keel, so the two never take the same time out.
+        self.end_drift(now);
         self.paused_since.get_or_insert(now);
     }
 
@@ -105,6 +139,7 @@ impl Session {
         if let Some(since) = self.paused_since.take() {
             self.paused_total += now.saturating_duration_since(since);
         }
+        self.end_drift(now);
         if self.nudge == Some(Nudge::Paused) {
             self.nudge = None;
         }
@@ -145,7 +180,8 @@ impl Session {
         if self.is_paused() {
             return None;
         }
-        if let Some(idle) = idle.filter(|_| !limits.idle.is_zero()) {
+        // While drift-paused the drift prompt stays the one shown; a video playing is not news.
+        if let Some(idle) = idle.filter(|_| !limits.idle.is_zero() && !self.is_drift_paused()) {
             if idle < limits.idle {
                 self.idle_nudged = false;
             } else if !self.idle_nudged {
@@ -164,7 +200,12 @@ impl Session {
                 }
                 let since = self.drift_since.unwrap_or(now);
                 let showing = matches!(self.nudge, Some(Nudge::Drift { .. }));
-                if !showing && now.saturating_duration_since(since) >= limits.drift {
+                let past = now.saturating_duration_since(since) >= limits.drift;
+                if past && limits.pause_on_drift {
+                    // Backdated to the first sight: the grace was spent on the distraction too.
+                    self.drifted_since.get_or_insert(since);
+                }
+                if past && !showing {
                     self.nudge = Some(Nudge::Drift {
                         app: app.to_string(),
                     });
@@ -174,7 +215,10 @@ impl Session {
                     return Some(Alert::Flash); // First moment in a distraction: a quiet flash.
                 }
             }
-            Some(None) => self.drift_since = None,
+            // Leaving inside the grace forgets the glance. A drift past it waits for "Back to
+            // work" or Resume: Keel itself comes to the front when the user looks at it.
+            Some(None) if !self.is_drift_paused() => self.drift_since = None,
+            Some(None) => {}
             None => {}
         }
         None
@@ -186,6 +230,7 @@ impl Session {
             planned_minutes: self.planned.as_secs() / 60,
             remaining_ms: self.planned.saturating_sub(self.active(now)).as_millis() as u64,
             paused: self.is_paused(),
+            drift_paused: self.is_drift_paused(),
             nudge: self.nudge.clone(),
             drifts: self.drifts,
         }
@@ -275,6 +320,7 @@ mod tests {
         idle: Duration::from_secs(5 * 60),
         pause: PAUSE_LIMIT,
         drift: Duration::from_secs(20),
+        pause_on_drift: true,
     };
 
     fn secs(s: u64) -> Duration {
@@ -287,6 +333,7 @@ mod tests {
             idle: Duration::ZERO,
             pause: Duration::ZERO,
             drift: Duration::ZERO,
+            pause_on_drift: false,
         };
         let t0 = Instant::now();
         let mut s = Session::new(1, None, min(25), t0);
@@ -383,6 +430,124 @@ mod tests {
             s.step(t0 + secs(60), None, Some(Some("facebook")), LIMITS),
             Some(Alert::BringBack)
         );
+    }
+
+    #[test]
+    fn a_drift_past_the_grace_stops_the_clock_from_the_first_sight_of_it() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let insta = Some(Some("instagram"));
+        s.step(t0 + secs(2), None, insta, LIMITS);
+        assert!(
+            !s.is_drift_paused(),
+            "a glance inside the grace is not a drift"
+        );
+        assert_eq!(s.active(t0 + secs(12)), secs(12));
+        assert_eq!(
+            s.step(t0 + secs(22), None, insta, LIMITS),
+            Some(Alert::BringBack)
+        );
+        assert!(s.is_drift_paused());
+        // The whole stretch is taken out, the grace included: only the 2 s before it count.
+        assert_eq!(s.active(t0 + secs(60)), secs(2));
+        let status = s.status(t0 + secs(60));
+        assert!(status.drift_paused && !status.paused);
+        assert_eq!(status.remaining_ms, (min(25) - secs(2)).as_millis() as u64);
+    }
+
+    #[test]
+    fn a_drift_pause_never_meets_the_pause_limit_or_the_idle_check() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let insta = Some(Some("instagram"));
+        s.step(t0, None, insta, LIMITS);
+        s.step(t0 + secs(20), None, insta, LIMITS);
+        assert!(!s.pause_overdue(t0 + min(30), PAUSE_LIMIT));
+        assert_eq!(s.step(t0 + min(30), Some(min(30)), insta, LIMITS), None);
+        assert_eq!(
+            s.nudge,
+            Some(Nudge::Drift {
+                app: "instagram".into()
+            })
+        );
+        assert!(!s.is_done(t0 + min(60)), "the clock is stopped");
+    }
+
+    #[test]
+    fn a_drift_pause_holds_until_the_user_answers_it() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let insta = Some(Some("instagram"));
+        s.step(t0 + min(5), None, insta, LIMITS);
+        s.step(t0 + min(5) + secs(20), None, insta, LIMITS);
+        // Keel or any other window coming to the front does not restart the clock.
+        assert_eq!(s.step(t0 + min(15), None, Some(None), LIMITS), None);
+        assert!(s.is_drift_paused());
+        s.dismiss(t0 + min(15));
+        // Ten minutes on Instagram, then ten back at work: 15 minutes logged, not 25.
+        assert_eq!(s.logged_minutes(t0 + min(25)), 15);
+        // The prompt stays until answered, but a second drift still stops the clock.
+        s.step(t0 + min(16), None, insta, LIMITS);
+        s.step(t0 + min(16) + secs(20), None, insta, LIMITS);
+        assert!(s.is_drift_paused());
+        assert_eq!(s.drifts, 2);
+        assert_eq!(s.active(t0 + min(20)), min(6));
+    }
+
+    #[test]
+    fn back_to_work_restarts_the_clock_and_clears_the_prompt() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let insta = Some(Some("instagram"));
+        s.step(t0 + min(1), None, insta, LIMITS);
+        s.step(t0 + min(2), None, insta, LIMITS);
+        s.dismiss(t0 + min(4));
+        assert_eq!(s.nudge, None);
+        assert!(!s.is_drift_paused());
+        assert_eq!(s.active(t0 + min(5)), min(2));
+        // Resume on the clock controls does the same.
+        s.step(t0 + min(6), None, insta, LIMITS);
+        s.step(t0 + min(7), None, insta, LIMITS);
+        s.resume(t0 + min(8));
+        assert!(!s.is_drift_paused());
+        assert_eq!(s.active(t0 + min(9)), min(4));
+    }
+
+    #[test]
+    fn a_manual_pause_and_a_drift_never_take_the_same_time_out_twice() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let insta = Some(Some("instagram"));
+        s.step(t0 + min(1), None, insta, LIMITS);
+        s.pause(t0 + min(1) + secs(5));
+        s.resume(t0 + min(10));
+        s.step(t0 + min(11), None, insta, LIMITS);
+        s.step(t0 + min(11) + secs(20), None, insta, LIMITS);
+        assert!(s.is_drift_paused());
+        // 1:05 before the pause, then 10:00 to 11:00 before the new drift.
+        assert_eq!(s.active(t0 + min(20)), min(2) + secs(5));
+        // Pausing by hand during a drift pause hands the time over instead of doubling it.
+        s.pause(t0 + min(20));
+        assert!(!s.is_drift_paused());
+        assert_eq!(s.active(t0 + min(30)), min(2) + secs(5));
+    }
+
+    #[test]
+    fn with_the_setting_off_a_drift_only_brings_keel_back() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, min(25), t0);
+        let limits = Limits {
+            pause_on_drift: false,
+            ..LIMITS
+        };
+        let insta = Some(Some("instagram"));
+        s.step(t0, None, insta, limits);
+        assert_eq!(
+            s.step(t0 + secs(20), None, insta, limits),
+            Some(Alert::BringBack)
+        );
+        assert!(!s.is_drift_paused());
+        assert_eq!(s.active(t0 + min(3)), min(3));
     }
 
     #[test]
