@@ -101,8 +101,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   showed; `locate_task` finds that task again if lines moved, and refuses to guess if it is gone or
   ambiguous. Ticking the wrong task is worse than asking the user to try again.
 - **One window.** Tasks, habits, the timer and stats all live in the main window; Focus Mode
-  folds the rest away instead of opening anything new. Building a second window from a sync
-  command deadlocks on Windows, which was one more reason to drop the separate timer window.
+  folds the rest away instead of opening anything new. The one exception is the drift card, a
+  small always-on-top window (`ui/drift.html`) built by the watcher thread and destroyed when
+  the drift is answered. Building a window from a sync command deadlocks on Windows, so no
+  command ever builds one.
 - **The lock-in session runs in Rust**, on a monotonic clock, so a closed or hidden window cannot
   lose it. Pauses are excluded from its time. It writes once, at the end, to the day it ended,
   and never more minutes than planned (a laptop asleep through the end must not inflate the
@@ -112,8 +114,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   acts. Idle is the whole PC's last input (`GetLastInputInfo`), because watching only Keel's own
   window would call every minute spent in another app "idle". Distraction is the front window's
   title matched against the user's own short list, read only during a lock-in and never stored.
-  A nudge flashes the taskbar; only a distraction left in front past 20 s brings Keel forward.
-  A drift past that grace also pauses the clock, backdated to the first sight of the distraction.
+  A nudge flashes the taskbar. A distraction left in front past 20 s gets the drift card and a
+  Windows notification (`tauri-plugin-notification`, used from Rust only). Keel's main window
+  never jumps to the front: that covered the screen and took the focus. The drift also pauses
+  the clock, backdated to the first sight of the distraction.
   It is kept apart from manual pauses (it never counts toward the pause limit or triggers the
   idle check) and lasts until the user answers it: the front window changing is not an answer,
   because Keel itself comes to the front when the user looks at it.
