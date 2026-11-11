@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The lock-in timer kept running after "You drifted". It now pauses from the moment you switched
+  to the distraction until you click Back to work or Resume, and that time is not logged. A new
+  setting, "Pause the timer while drifted", is on by default.
+  ([#2](https://github.com/2nieGarcia/keel/issues/2))
+
 ## 0.1.0 beta — November 2026
 
 The first version you can install and use every day. Keel was rebuilt from a TypeScript
