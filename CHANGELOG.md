@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- One-click due dates when adding a task: Today, Tomorrow, This week, No date, or Other… for any
+  date. A setting picks the date a new task starts with (No date or Today).
+  ([#6](https://github.com/2nieGarcia/keel/issues/6))
+- One screen for everything: Habits, Now and Tasks, and the last 30 days sit side by side as
+  cards on a wide window and stack on a narrow one. The Habits and Stats pages are gone; habits
+  are created and edited inside their card. The window opens at 1280×680.
+  ([#4](https://github.com/2nieGarcia/keel/issues/4))
+- Pop-out lock-in timer: a frameless window with a big clock, pause, resume and stop, for a second
+  monitor. It remembers its size and spot, and comes back onto the main screen if that monitor is
+  unplugged. ([#5](https://github.com/2nieGarcia/keel/issues/5))
+
+### Fixed
+
+- The Settings section folded shut after every change. It now stays open.
+
+- The lock-in timer kept running after "You drifted". It now pauses from the moment you switched
+  to the distraction until you click Back to work or Resume, and that time is not logged. A new
+  setting, "Pause the timer while drifted", is on by default.
+  ([#2](https://github.com/2nieGarcia/keel/issues/2))
+- Drifting only flashed the taskbar, which was easy to miss. A drift now opens a small card on top
+  of the distracting app with **Back to work**, and shows a Windows notification. Keel's main
+  window no longer jumps over your screen. ([#1](https://github.com/2nieGarcia/keel/issues/1))
+- Task steps folded away after every click. They now always show under their task, and the
+  "Done" and "Everything else" sections stay open or closed the way you left them.
+  ([#3](https://github.com/2nieGarcia/keel/issues/3))
+
 ## 0.1.0 beta — November 2026
 
 The first version you can install and use every day. Keel was rebuilt from a TypeScript
