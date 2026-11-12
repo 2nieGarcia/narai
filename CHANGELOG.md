@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The lock-in timer kept running after "You drifted". It now pauses from the moment you switched
+  to the distraction until you click Back to work or Resume, and that time is not logged. A new
+  setting, "Pause the timer while drifted", is on by default.
+  ([#2](https://github.com/2nieGarcia/keel/issues/2))
+- Drifting only flashed the taskbar, which was easy to miss. A drift now opens a small card on top
+  of the distracting app with **Back to work**, and shows a Windows notification. Keel's main
+  window no longer jumps over your screen. ([#1](https://github.com/2nieGarcia/keel/issues/1))
+- Task steps folded away after every click. They now always show under their task, and the
+  "Done" and "Everything else" sections stay open or closed the way you left them.
+  ([#3](https://github.com/2nieGarcia/keel/issues/3))
+
 ## 0.1.0 beta — November 2026
 
 The first version you can install and use every day. Keel was rebuilt from a TypeScript
