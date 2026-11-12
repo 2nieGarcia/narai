@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 beta — November 2026
+
+Everything on one screen, a pop-out timer, faster task entry, and a drift warning you can't miss.
+Your files and their format are unchanged.
 
 ### New
 
@@ -18,7 +21,6 @@
 ### Fixed
 
 - The Settings section folded shut after every change. It now stays open.
-
 - The lock-in timer kept running after "You drifted". It now pauses from the moment you switched
   to the distraction until you click Back to work or Resume, and that time is not logged. A new
   setting, "Pause the timer while drifted", is on by default.

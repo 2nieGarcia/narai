@@ -6,21 +6,18 @@ No account. No subscription. No server. No telemetry: nothing ever leaves your P
 task breakdown talks to a model running on this PC, never to the internet.) If you
 delete the app, you still have a readable, hand-editable record of what you did every day.
 
-> **Status: 0.1.0 beta, Windows only.** Usable every day, but expect rough edges and keep your
-> folder synced or backed up. Not yet signed or published. "Keel" is a working title.
+> **Status: 0.2.0 beta, Windows only.** Usable every day, but expect rough edges and keep your
+> folder synced or backed up. Not yet code-signed. "Keel" is a working title.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
-| Today | Focus Mode | Steps under a task | New habit |
-|---|---|---|---|
-| ![Today: one priority on top, then habits and tasks](docs/screenshots/today.png) | ![Focus Mode: the task and the clock only](docs/screenshots/focus.png) | ![Steps ticked inline under a task](docs/screenshots/steps.png) | ![New habit form with one-tap templates](docs/screenshots/new-habit.png) |
-
-![The focus clock at full size](docs/screenshots/big-clock.png)
+**[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x64-setup.exe)**
+(about 3 MB). Older versions and notes: [Releases](https://github.com/2nieGarcia/keel/releases).
 
 ---
 
 ## Install
 
-1. Run `Keel_0.1.0_x64-setup.exe`. It installs for your user only and needs no admin rights.
+1. Run the downloaded `Keel_x64-setup.exe`. It installs for your user only and needs no admin rights.
    Windows SmartScreen will warn that the publisher is unknown, because the installer is not
    code-signed yet: choose **More info → Run anyway**.
 2. Pick a folder. Keel suggests `OneDrive\Keel` when OneDrive is set up, so your files sync to
