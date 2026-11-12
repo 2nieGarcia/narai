@@ -24,6 +24,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 const TASKS_FILE: &str = "# Tasks\n";
@@ -44,6 +45,8 @@ struct Settings {
     pause_minutes: u64,
     /// Seconds a distracting window may stay in front before Keel comes back. 0 = at once.
     drift_seconds: u64,
+    /// Stop the lock-in clock while a distraction stays in front past `drift_seconds`.
+    pause_on_drift: bool,
     /// Focus clock size, 10-100 (% of the largest that fits the window).
     clock_size: u64,
     /// Ask the local model for first steps whenever a task is added (shown for approval).
@@ -62,6 +65,7 @@ impl Default for Settings {
             idle_minutes: 5,
             pause_minutes: 5,
             drift_seconds: 20,
+            pause_on_drift: true,
             clock_size: 40,
             auto_steps: true,
             model: "llama3.2:1b".into(),
@@ -558,6 +562,7 @@ fn watch(app: &AppHandle, id: u64) {
                 idle: minutes(settings.idle_minutes),
                 pause: minutes(settings.pause_minutes),
                 drift: Duration::from_secs(settings.drift_seconds),
+                pause_on_drift: settings.pause_on_drift,
             };
             (limits, settings.distractions.clone())
         };
@@ -582,12 +587,17 @@ fn watch(app: &AppHandle, id: u64) {
             let _ = finish_focus(app);
             return;
         }
-        let before = s.nudge.clone();
+        let before = (s.nudge.clone(), s.is_drift_paused());
         let alert = s.step(now, idle, drift, limits);
-        let changed = s.nudge != before;
+        let changed = (s.nudge.clone(), s.is_drift_paused()) != before;
+        let toast = focus::toast(alert.as_ref(), s.nudge.as_ref());
         drop(guard);
+        if let Some(text) = toast {
+            let _ = app.notification().builder().title(text.clone()).show();
+            show_card(app, &text);
+        }
         match alert {
-            Some(Alert::BringBack) => bring_back(app),
+            Some(Alert::BringBack) => warn(app),
             Some(Alert::Flash) => flash(app),
             None => {}
         }
@@ -619,14 +629,15 @@ fn focus_pause(app: AppHandle) -> Screen {
 
 #[tauri::command]
 fn focus_resume(app: AppHandle) -> Screen {
+    close_card(&app);
     with_session(&app, |s, now| s.resume(now))
 }
 
 /// "Yes, still on it" / "Back to work": clear the prompt and carry on.
 #[tauri::command]
 fn focus_dismiss(app: AppHandle) -> Screen {
-    let screen = with_session(&app, |s, _| s.nudge = None);
-    // Undo the bring-back: stay on top only if the user pinned the window.
+    let screen = with_session(&app, |s, now| s.dismiss(now));
+    // Keep the window's on-top state matching the user's "Keep on top" choice.
     let pinned = app
         .state::<Keel>()
         .session
@@ -637,6 +648,9 @@ fn focus_dismiss(app: AppHandle) -> Screen {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(pinned);
     }
+    close_card(&app);
+    // The card can answer too, so tell the main window to redraw.
+    let _ = app.emit("focus-changed", ());
     screen
 }
 
@@ -677,6 +691,7 @@ fn finish_focus(app: &AppHandle) -> Result<u32, String> {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(false);
     }
+    close_card(app);
     let error = result.as_ref().err().cloned();
     let _ = app.emit("focus-finished", FocusDone { minutes, error });
     result.map(|()| minutes)
@@ -736,6 +751,10 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.auto_steps = on)?
         }
+        "pause_on_drift" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.pause_on_drift = on)?
+        }
         "distractions" => {
             let words: Vec<String> = text()
                 .split(',')
@@ -769,15 +788,63 @@ fn set_preference(
     Ok(build_screen(&app, &keel))
 }
 
-/// Come back over a distraction. Windows will not let a background app take focus, so Keel goes
-/// on top instead (that needs no focus) until the prompt is dismissed.
-fn bring_back(app: &AppHandle) {
+/// The loud alert for a drift past the grace: the toast (shown by the watcher) over whatever is in
+/// front, plus a taskbar flash that lasts until Keel is opened. Keel never jumps on top or takes
+/// the focus: that covered the user's screen and, by taking focus, ended its own drift pause.
+fn warn(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_always_on_top(true);
-        let _ = window.set_focus();
         let _ = window.request_user_attention(Some(UserAttentionType::Critical));
+    }
+}
+
+/// A small card on top of the distraction until "Back to work". Built from the watcher thread,
+/// never from a sync command (that deadlocks on Windows).
+fn show_card(app: &AppHandle, text: &str) {
+    const CARD: (f64, f64) = (420.0, 190.0);
+    if let Some(card) = app.get_webview_window("drift") {
+        let _ = card.show();
+        return;
+    }
+    let script = format!(
+        "window.__DRIFT__ = {};",
+        serde_json::to_string(text).unwrap_or_default()
+    );
+    let Ok(card) =
+        tauri::WebviewWindowBuilder::new(app, "drift", tauri::WebviewUrl::App("drift.html".into()))
+            .title("Keel")
+            .inner_size(CARD.0, CARD.1)
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .initialization_script(script)
+            .build()
+    else {
+        return;
+    };
+    // shortcut: the monitor under the mouse stands in for the distraction's monitor; switch to
+    // MonitorFromWindow(GetForegroundWindow()) if the card ever lands on the wrong screen.
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let size = ((CARD.0 * scale) as u32, (CARD.1 * scale) as u32);
+        let origin = (m.position().x, m.position().y);
+        let (x, y) = focus::centered(origin, (m.size().width, m.size().height), size);
+        // Position first: moving across monitors with different scaling resizes the window.
+        let _ = card.set_position(tauri::PhysicalPosition::new(x, y));
+        let _ = card.set_size(tauri::LogicalSize::new(CARD.0, CARD.1));
+    }
+    let _ = card.show();
+}
+
+fn close_card(app: &AppHandle) {
+    if let Some(card) = app.get_webview_window("drift") {
+        let _ = card.destroy();
     }
 }
 
@@ -905,6 +972,7 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");

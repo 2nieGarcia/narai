@@ -26,6 +26,7 @@ interface Prefs {
   idle_minutes: number;
   pause_minutes: number;
   drift_seconds: number;
+  pause_on_drift: boolean;
   clock_size: number;
   auto_steps: boolean;
   model: string;
@@ -63,6 +64,8 @@ interface Focus {
   planned_minutes: number;
   remaining_ms: number;
   paused: boolean;
+  /** Stopped by Keel while a distraction is in front, not by the user. */
+  drift_paused: boolean;
   nudge: Nudge | null;
   drifts: number;
 }
@@ -506,6 +509,7 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       el("span", { class: "meta" }, hint),
     );
   const autoSteps = el("input", { type: "checkbox", checked: p.auto_steps, onchange: () => set("auto_steps", autoSteps.checked) });
+  const pauseOnDrift = el("input", { type: "checkbox", checked: p.pause_on_drift, onchange: () => set("pause_on_drift", pauseOnDrift.checked) });
   return el(
     "details",
     { class: "settings" },
@@ -523,6 +527,7 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     number("idle_minutes", "Ask \"still working?\" after this many idle minutes", 240, "Counts input anywhere on the PC. 0 turns it off."),
     number("pause_minutes", "Ask to resume after a pause of this many minutes", 120, "0 turns it off."),
     number("drift_seconds", "Pull me back after this many seconds in a distraction", 600, "0 pulls you back the moment it opens."),
+    el("label", { class: "check" }, pauseOnDrift, " Pause the timer while drifted"),
     text("distractions", "Distractions (words in a window title)", "Only these words are checked, only during a lock-in, and nothing is saved."),
     el("h2", {}, "Breaking tasks down"),
     el("label", { class: "check" }, autoSteps, " Suggest first steps when I add a task"),
@@ -857,7 +862,8 @@ function clock(ms: number): string {
 }
 
 function focusPanel(f: Focus, writable: boolean): HTMLElement {
-  const time = el("p", { class: "clock", id: "clock", role: "timer" }, clock(f.paused ? f.remaining_ms : endsAt - Date.now()));
+  const stopped = f.paused || f.drift_paused;
+  const time = el("p", { class: "clock", id: "clock", role: "timer" }, clock(stopped ? f.remaining_ms : endsAt - Date.now()));
   const pin = el("input", {
     type: "checkbox",
     checked: pinned,
@@ -881,7 +887,7 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     : el(
         "div",
         { class: "row" },
-        f.paused
+        stopped
           ? el("button", { class: "primary", onclick: () => act("focus_resume") }, "Resume")
           : el("button", { onclick: () => act("focus_pause") }, "Pause"),
         el("button", { onclick: () => rerender(true) }, "Stop"),
@@ -896,7 +902,11 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     el(
       "p",
       { class: "meta" },
-      f.paused ? "Paused. Pauses do not count toward your time." : `${f.planned_minutes} minute lock-in`,
+      f.paused
+        ? "Paused. Pauses do not count toward your time."
+        : f.drift_paused
+          ? "Paused while you drifted. Time on a distraction does not count."
+          : `${f.planned_minutes} minute lock-in`,
     ),
     nudgeBox(f, writable),
     // The pause prompt carries its own Resume and Finish; one set of buttons is enough.
@@ -972,7 +982,7 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
 setInterval(() => {
   const time = document.getElementById("clock");
   const s = current?.screen === "today" ? current : null;
-  if (time && s?.focus && !s.focus.paused) time.textContent = clock(endsAt - Date.now());
+  if (time && s?.focus && !s.focus.paused && !s.focus.drift_paused) time.textContent = clock(endsAt - Date.now());
 }, 250);
 
 const TEMPLATES: { name: string; cue: string; minimum: string; identity: string }[] = [
