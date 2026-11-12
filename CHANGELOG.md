@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### New
+
+- One-click due dates when adding a task: Today, Tomorrow, This week, No date, or Other… for any
+  date. A setting picks the date a new task starts with (No date or Today).
+  ([#6](https://github.com/2nieGarcia/keel/issues/6))
+
 ### Fixed
 
 - The lock-in timer kept running after "You drifted". It now pauses from the moment you switched
