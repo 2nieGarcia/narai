@@ -26,10 +26,12 @@ interface Prefs {
   idle_minutes: number;
   pause_minutes: number;
   drift_seconds: number;
+  pause_on_drift: boolean;
   clock_size: number;
   auto_steps: boolean;
   model: string;
   ollama_url: string;
+  default_due: "none" | "today";
 }
 
 interface TodayView {
@@ -63,6 +65,8 @@ interface Focus {
   planned_minutes: number;
   remaining_ms: number;
   paused: boolean;
+  /** Stopped by Keel while a distraction is in front, not by the user. */
+  drift_paused: boolean;
   nudge: Nudge | null;
   drifts: number;
 }
@@ -83,9 +87,13 @@ const WEEKDAYS: [string, string][] = [
 const app = document.getElementById("app")!;
 let current: Screen | null = null;
 let notice = "";
-/** Which page of the Today screen is open: the day itself, the habit list, or a habit form. */
-let page: "today" | "habits" | "stats" | { form: HabitItem | null } = "today";
-let statsData: Stats | null = null;
+/** What the Habits panel shows: today's habits, the full list, or a habit form. */
+let habitPanel: "today" | "list" | "form" = "today";
+/** The open habit form, kept across re-renders so a tick elsewhere never wipes what was typed. */
+let formNode: HTMLElement | null = null;
+let formFrom: "today" | "list" = "today";
+/** The last stats answer, or why it failed; `null` until the first one arrives. */
+let statsData: Stats | string | null = null;
 let habitList: HabitItem[] = [];
 
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -137,14 +145,13 @@ function show(screen: Screen): void {
   // Anchor the countdown to when Rust answered, never to a re-render of an older answer.
   if (screen !== current && screen.screen === "today" && screen.focus) endsAt = Date.now() + screen.focus.remaining_ms;
   if (screen.screen === "today") setClockSize(screen.prefs.clock_size);
+  // A fresh answer from Rust may change the numbers; fetch them after this paint, never before it.
+  if (screen !== current && screen.screen === "today") loadStats();
   current = screen;
   const body =
     screen.screen === "setup" ? setupView(screen.suggested)
     : screen.screen === "missing" ? missingView(screen.vault, screen.reason)
-    : page === "today" ? todayView(screen)
-    : page === "habits" ? habitsView(!screen.read_only)
-    : page === "stats" ? statsView(statsData!)
-    : habitForm(page.form);
+    : todayView(screen);
   app.replaceChildren(...(notice ? [el("p", { class: "notice", role: "alert" }, notice)] : []), body);
 }
 
@@ -207,25 +214,32 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     "header",
     {},
     el("div", {}, el("h1", {}, longDay.format(day)), el("p", { class: "muted" }, longDate.format(day))),
-    el("div", { class: "row tight" },
-      el("button", { onclick: () => openStats() }, "Stats"),
-      el("button", { onclick: () => openHabits() }, "Habits"),
-    ),
   );
-  const lists = [
-    el(
-      "section",
-      { ariaLabel: "Habits" },
-      el("h2", {}, "Habits"),
-      today.habits.length === 0
-        ? el(
-            "p",
-            { class: "muted empty" },
-            "Nothing scheduled today. ",
-            writable && el("button", { class: "link", onclick: () => openForm(null) }, "Add a habit"),
-          )
-        : el("ul", { class: "list" }, ...today.habits.map((h) => habitRow(h, today.date, writable))),
-    ),
+  const habits =
+    habitPanel === "form" ? el("section", { class: "panel", ariaLabel: "Habits" }, formNode)
+    : habitPanel === "list" ? habitsView(writable)
+    : el(
+        "section",
+        { class: "panel", ariaLabel: "Habits" },
+        el(
+          "div",
+          { class: "panel-head" },
+          el("h2", {}, "Habits"),
+          el("div", { class: "row tight" },
+            writable && el("button", { onclick: () => openForm(null) }, "New"),
+            el("button", { onclick: () => openHabits() }, "All habits"),
+          ),
+        ),
+        today.habits.length === 0
+          ? el(
+              "p",
+              { class: "muted empty" },
+              "Nothing scheduled today. ",
+              writable && el("button", { class: "link", onclick: () => openForm(null) }, "Add a habit"),
+            )
+          : el("ul", { class: "list" }, ...today.habits.map((h) => habitRow(h, today.date, writable))),
+      );
+  const tasks =
     el(
       "section",
       { ariaLabel: "Tasks" },
@@ -237,27 +251,42 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       done.length > 0 &&
         el(
           "details",
-          { class: "done" },
+          { class: "done", ...keepOpen("done") },
           el("summary", {}, `Done (${done.length})`),
           el("ul", { class: "list" }, ...done.map((t) => taskRow(t, today.date, writable))),
         ),
-    ),
-  ];
+    );
+  // Wide: Habits | Now + Tasks | Stats. Narrow: the same three, stacked in that order.
+  const panels = (now: HTMLElement | null) =>
+    el("div", { class: "panels" }, habits, el("div", { class: "panel" }, now, tasks), statsView(statsData));
 
   // Popped out: the big clock lives in its own window, so nothing here is folded away.
   if (s.focus && poppedOut) {
-    return el("main", {}, header, healthBanner(s), focusStrip(s.focus, writable), ...lists, settings(s));
+    return el("main", { class: "board" }, header, healthBanner(s), panels(focusStrip(s.focus, writable)), settings(s));
   }
   // Focus Mode: only the active task and its clock; everything else waits, folded away.
   if (s.focus) {
     return el(
       "main",
-      { class: "focus-mode" },
+      { class: "board focus-mode" },
       focusPanel(s.focus, writable),
-      el("details", { class: "rest" }, el("summary", {}, "Everything else"), ...lists),
+      el("details", { class: "rest", ...keepOpen("rest") }, el("summary", {}, "Everything else"), panels(null)),
     );
   }
-  return el("main", {}, header, healthBanner(s), nowCard(s), ...lists, settings(s));
+  openFolds.delete("rest"); // each lock-in starts folded again
+  return el("main", { class: "board" }, header, healthBanner(s), panels(nowCard(s)), settings(s));
+}
+
+/** Every render builds new <details>, closed; these props keep each one as the user left it. */
+const openFolds = new Set<string>();
+function keepOpen(key: string): Partial<HTMLDetailsElement> {
+  return {
+    open: openFolds.has(key),
+    ontoggle: (e: Event) => {
+      if ((e.target as HTMLDetailsElement).open) openFolds.add(key);
+      else openFolds.delete(key);
+    },
+  };
 }
 
 function healthBanner(s: Extract<Screen, { screen: "today" }>): HTMLElement | null {
@@ -305,8 +334,8 @@ function habitRow(h: HabitToday, date: IsoDate, writable: boolean): HTMLElement 
   );
 }
 
-/** Tasks whose steps are open, and steps the model suggested that the user has not accepted yet.
- *  Keyed by task text, which survives a re-render. */
+/** Step-less tasks the user opened to add steps to, and steps the model suggested that the user
+ *  has not accepted yet. Keyed by task text, which survives a re-render. */
 const openSteps = new Set<string>();
 const drafts = new Map<string, { loading: boolean; steps: string[]; error: string | null }>();
 
@@ -331,9 +360,11 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
   });
   const due = t.due ? dueLabel(t.due, today) : null;
   const done = t.steps.filter((s) => s.done).length;
-  const isOpen = openSteps.has(t.raw_text);
+  // Steps always show inline; only a task with none yet needs a button to start adding them.
+  const adding = openSteps.has(t.raw_text);
+  const showSteps = t.steps.length > 0 || adding || drafts.has(t.raw_text);
   const toggle = () => {
-    if (isOpen) openSteps.delete(t.raw_text);
+    if (adding) openSteps.delete(t.raw_text);
     else openSteps.add(t.raw_text);
     show(current!);
   };
@@ -351,15 +382,12 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
         due && el("span", { class: `due ${due.tone}` }, due.text),
       ),
     ),
-    (writable || t.steps.length > 0) &&
-      el(
-        "button",
-        { class: "steps-toggle", ariaExpanded: String(isOpen), onclick: toggle },
-        t.steps.length ? `${done}/${t.steps.length} steps` : "Steps",
-      ),
+    t.steps.length > 0
+      ? el("span", { class: "steps-count" }, `${done}/${t.steps.length} steps`)
+      : writable && el("button", { class: "steps-toggle", ariaExpanded: String(showSteps), onclick: toggle }, "Steps"),
     writable && el("button", { class: "icon", ariaLabel: `Edit "${t.text}"`, title: "Edit", onclick: () => edit() }, "✎"),
   );
-  const row = el("li", { class: t.done ? "item task done" : "item task" }, line, isOpen && stepsBlock(t, writable));
+  const row = el("li", { class: t.done ? "item task done" : "item task" }, line, showSteps && stepsBlock(t, writable));
   function edit(): void {
     const input = el("input", { type: "text", value: t.raw_text, ariaLabel: "Task text", class: "grow" });
     input.addEventListener("keydown", (e) => {
@@ -442,9 +470,46 @@ function stepsBlock(t: Task, writable: boolean): HTMLElement {
   );
 }
 
+/** The calendar day `days` after `iso`. Pure date math, never the browser clock. */
+function addDays(iso: IsoDate, days: number): IsoDate {
+  const d = new Date(`${iso}T00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** One-click due dates from the vault's today. Weeks start Monday, so "This week" is its Sunday. */
+function quickDates(today: IsoDate): [string, IsoDate | ""][] {
+  const toSunday = (7 - new Date(`${today}T00:00Z`).getUTCDay()) % 7;
+  return [["Today", today], ["Tomorrow", addDays(today, 1)], ["This week", addDays(today, toSunday)], ["No date", ""]];
+}
+
 function addTaskForm(): HTMLElement {
+  const s = current?.screen === "today" ? current : null;
+  const today = s?.today.date ?? "";
   const text = el("input", { type: "text", placeholder: "Add a task", ariaLabel: "New task", class: "grow", required: true });
-  const due = el("input", { type: "date", ariaLabel: "Due date (optional)" });
+  const due = el("input", { type: "date", ariaLabel: "Other due date" });
+  const other = el("label", { class: "chip other" }, "Other… ", due);
+  // The picked date lives in the date input, so it always shows the exact day that will be saved.
+  const pick = (chip: HTMLButtonElement | null, date: string) => {
+    due.value = date;
+    for (const c of chips) c.ariaPressed = String(c === chip);
+    other.classList.toggle("picked", !chip);
+  };
+  const chips = quickDates(today).map(([label, date]) =>
+    el("button", {
+      type: "button",
+      class: "chip",
+      title: date ? longDate.format(parseDate(date)) : "No due date",
+      onclick: (e: MouseEvent) => {
+        pick(e.currentTarget as HTMLButtonElement, date);
+        text.focus(); // so Enter adds the task
+      },
+    }, label),
+  );
+  due.onchange = () => (due.value ? pick(null, due.value) : pick(chips[3]!, ""));
+  // A fresh form is built after every add, so a picked chip counts for one task only.
+  if (s?.prefs.default_due === "today") pick(chips[0]!, today);
+  else pick(chips[3]!, "");
   return el(
     "form",
     {
@@ -462,8 +527,8 @@ function addTaskForm(): HTMLElement {
       },
     },
     text,
-    due,
     el("button", { type: "submit" }, "Add"),
+    el("div", { class: "chips", role: "group", ariaLabel: "Due date" }, ...chips, other),
   );
 }
 
@@ -498,9 +563,16 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       el("span", { class: "meta" }, hint),
     );
   const autoSteps = el("input", { type: "checkbox", checked: p.auto_steps, onchange: () => set("auto_steps", autoSteps.checked) });
+  const defaultDue = el(
+    "select",
+    { onchange: () => set("default_due", defaultDue.value) },
+    el("option", { value: "none", selected: p.default_due === "none" }, "No date"),
+    el("option", { value: "today", selected: p.default_due === "today" }, "Today"),
+  );
+  const pauseOnDrift = el("input", { type: "checkbox", checked: p.pause_on_drift, onchange: () => set("pause_on_drift", pauseOnDrift.checked) });
   return el(
     "details",
-    { class: "settings" },
+    { class: "settings", ...keepOpen("settings") },
     el("summary", {}, "Settings"),
     el("div", { class: "field" }, el("span", { class: "label" }, "Folder"), el("code", { class: "path" }, s.vault)),
     el(
@@ -515,7 +587,16 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     number("idle_minutes", "Ask \"still working?\" after this many idle minutes", 240, "Counts input anywhere on the PC. 0 turns it off."),
     number("pause_minutes", "Ask to resume after a pause of this many minutes", 120, "0 turns it off."),
     number("drift_seconds", "Pull me back after this many seconds in a distraction", 600, "0 pulls you back the moment it opens."),
+    el("label", { class: "check" }, pauseOnDrift, " Pause the timer while drifted"),
     text("distractions", "Distractions (words in a window title)", "Only these words are checked, only during a lock-in, and nothing is saved."),
+    el("h2", {}, "New tasks"),
+    el(
+      "label",
+      { class: "field" },
+      el("span", { class: "label" }, "Due date a new task starts with"),
+      defaultDue,
+      el("span", { class: "meta" }, "The date buttons under the task box change it for one task."),
+    ),
     el("h2", {}, "Breaking tasks down"),
     el("label", { class: "check" }, autoSteps, " Suggest first steps when I add a task"),
     text("model", "Local model", "Runs on this PC through Ollama. Smaller answers faster."),
@@ -543,7 +624,7 @@ function setClockSize(size: number): void {
 async function openHabits(): Promise<void> {
   try {
     habitList = await invoke<HabitItem[]>("habits");
-    page = "habits";
+    habitPanel = "list";
   } catch (error) {
     notice = String(error);
   }
@@ -551,9 +632,19 @@ async function openHabits(): Promise<void> {
 }
 
 function openForm(habit: HabitItem | null): void {
-  page = { form: habit };
+  formFrom = habitPanel === "list" ? "list" : "today";
+  formNode = habitForm(habit);
+  habitPanel = "form";
   show(current!);
   app.querySelector<HTMLInputElement>("#habit-name")?.focus();
+}
+
+/** Back to whichever Habits view opened the form. */
+async function closeForm(): Promise<void> {
+  formNode = null;
+  habitPanel = "today"; // stays here if the list fails to load
+  if (formFrom === "list") return openHabits();
+  show(current!);
 }
 
 function habitsView(writable: boolean): HTMLElement {
@@ -572,13 +663,13 @@ function habitsView(writable: boolean): HTMLElement {
       writable && !h.archived && el("button", { onclick: () => openForm(h) }, "Edit"),
     );
   return el(
-    "main",
-    {},
+    "section",
+    { class: "panel", ariaLabel: "Habits" },
     el(
-      "header",
-      {},
-      el("h1", {}, "Habits"),
-      el("button", { onclick: () => { page = "today"; act("screen"); } }, "Done"),
+      "div",
+      { class: "panel-head" },
+      el("h2", {}, "All habits"),
+      el("button", { onclick: () => { habitPanel = "today"; show(current!); } }, "Done"),
     ),
     el("p", { class: "muted" }, "Small things, done often, by the person you are becoming."),
     writable && el("div", { class: "row" }, el("button", { class: "primary", onclick: () => openForm(null) }, "New habit")),
@@ -618,9 +709,9 @@ function habitForm(habit: HabitItem | null): HTMLElement {
   const value = (id: string) => app.querySelector<HTMLInputElement>(`#${id}`)?.value ?? "";
 
   return el(
-    "main",
-    {},
-    el("h1", {}, habit ? `Edit ${habit.name}` : "New habit"),
+    "div",
+    { class: "habit-form" },
+    el("h2", {}, habit ? `Edit ${habit.name}` : "New habit"),
     el(
       "form",
       {
@@ -636,7 +727,7 @@ function habitForm(habit: HabitItem | null): HTMLElement {
             cue: habit ? null : value("habit-cue") || null,
             days: daily || chosen.length === 0 ? null : chosen,
           });
-          if (!notice) await openHabits();
+          if (!notice) await closeForm();
         },
       },
       !habit && templates(),
@@ -656,13 +747,13 @@ function habitForm(habit: HabitItem | null): HTMLElement {
         "div",
         { class: "row" },
         el("button", { type: "submit", class: "primary" }, "Save"),
-        el("button", { type: "button", onclick: () => openHabits() }, "Cancel"),
+        el("button", { type: "button", onclick: () => closeForm() }, "Cancel"),
         habit &&
           el("button", {
             type: "button",
             onclick: async () => {
               await act("archive_habit", { slug: habit.slug });
-              if (!notice) await openHabits();
+              if (!notice) await closeForm();
             },
           }, "Archive"),
       ),
@@ -672,7 +763,8 @@ function habitForm(habit: HabitItem | null): HTMLElement {
 
 /** Re-read the files, unless that would throw away something the user is typing. */
 function refresh(): void {
-  if (page !== "today") return;
+  // The open form survives a re-render, but moving it would drop the cursor out of its fields.
+  if (habitPanel === "form") return;
   const active = document.activeElement;
   if (active instanceof HTMLInputElement && active.type === "text" && active.value) return;
   invoke<Screen>("screen").then(show);
@@ -708,14 +800,18 @@ interface Stats {
   open_tasks: number;
 }
 
-async function openStats(): Promise<void> {
-  try {
-    statsData = await invoke<Stats>("get_stats");
-    page = "stats";
-  } catch (error) {
-    notice = String(error);
-  }
-  show(current!);
+let statsAsked = 0;
+
+/** Refill only the Stats panel when the numbers arrive, so nothing being typed elsewhere is lost. */
+function loadStats(): void {
+  const asked = ++statsAsked;
+  invoke<Stats>("get_stats")
+    .then((s) => s, (e) => String(e))
+    .then((answer) => {
+      if (asked !== statsAsked) return; // a newer answer is on its way
+      statsData = answer;
+      document.getElementById("stats")?.replaceWith(statsView(statsData));
+    });
 }
 
 function hours(minutes: number): string {
@@ -723,7 +819,11 @@ function hours(minutes: number): string {
 }
 
 /** The last 30 days. Rates over scheduled days only, and deliberately no streaks. */
-function statsView(s: Stats): HTMLElement {
+function statsView(s: Stats | string | null): HTMLElement {
+  const panel = (...children: Child[]) =>
+    el("section", { class: "panel stats", id: "stats", ariaLabel: "Last 30 days" }, el("h2", {}, "Last 30 days"), ...children);
+  if (s === null) return panel(el("p", { class: "muted empty" }, "Counting…"));
+  if (typeof s === "string") return panel(el("p", { class: "meta warn", role: "alert" }, s));
   const today = s.focus_days[s.focus_days.length - 1]!;
   const peak = Math.max(1, ...s.focus_days.map((d) => d.minutes));
   const bars = el(
@@ -750,24 +850,21 @@ function statsView(s: Stats): HTMLElement {
       el("div", { class: "grid", role: "img", ariaLabel: `${h.name}: done on ${completed} of ${scheduled} scheduled days` }, ...days.map(cell)),
     );
   };
-  return el(
-    "main",
-    {},
-    el("header", {}, el("h1", {}, "Last 30 days"), el("button", { onclick: () => { page = "today"; act("screen"); } }, "Done")),
+  return panel(
     el("section", { ariaLabel: "Lock-in time" },
-      el("h2", {}, "Lock in"),
+      el("h3", {}, "Lock in"),
       el("div", { class: "figures" },
         el("p", {}, el("strong", {}, hours(today.minutes)), " today"),
         el("p", {}, el("strong", {}, hours(s.week_minutes)), " this week"),
         el("p", {}, el("strong", {}, String(s.sessions)), " sessions")),
       bars),
     el("section", { ariaLabel: "Habit consistency" },
-      el("h2", {}, "Habits"),
+      el("h3", {}, "Habits"),
       s.habits.length === 0 ? el("p", { class: "muted empty" }, "No habits yet.") : el("ul", { class: "list" }, ...s.habits.map(habitRow)),
       s.habits.length > 0 && el("p", { class: "muted legend" },
         el("span", { class: "cell done" }), " done ", el("span", { class: "cell missed" }), " not done ",
         el("span", { class: "cell off" }), " not scheduled")),
-    el("section", { ariaLabel: "Tasks" }, el("h2", {}, "Tasks"), el("p", {}, `${s.open_tasks} open`)),
+    el("section", { ariaLabel: "Open tasks" }, el("h3", {}, "Tasks"), el("p", {}, `${s.open_tasks} open`)),
   );
 }
 
@@ -852,7 +949,8 @@ function clock(ms: number): string {
 }
 
 function focusPanel(f: Focus, writable: boolean): HTMLElement {
-  const time = el("p", { class: "clock", id: "clock", role: "timer" }, clock(f.paused ? f.remaining_ms : endsAt - Date.now()));
+  const stopped = f.paused || f.drift_paused;
+  const time = el("p", { class: "clock", id: "clock", role: "timer" }, clock(stopped ? f.remaining_ms : endsAt - Date.now()));
   const pin = el("input", {
     type: "checkbox",
     checked: pinned,
@@ -876,7 +974,7 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     : el(
         "div",
         { class: "row" },
-        f.paused
+        stopped
           ? el("button", { class: "primary", onclick: () => act("focus_resume") }, "Resume")
           : el("button", { onclick: () => act("focus_pause") }, "Pause"),
         el("button", { onclick: () => rerender(true) }, "Stop"),
@@ -892,7 +990,11 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     el(
       "p",
       { class: "meta" },
-      f.paused ? "Paused. Pauses do not count toward your time." : `${f.planned_minutes} minute lock-in`,
+      f.paused
+        ? "Paused. Pauses do not count toward your time."
+        : f.drift_paused
+          ? "Paused while you drifted. Time on a distraction does not count."
+          : `${f.planned_minutes} minute lock-in`,
     ),
     nudgeBox(f, writable),
     // The pause prompt carries its own Resume and Finish; one set of buttons is enough.
@@ -996,7 +1098,7 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
 setInterval(() => {
   const time = document.getElementById("clock");
   const s = current?.screen === "today" ? current : null;
-  if (time && s?.focus && !s.focus.paused) time.textContent = clock(endsAt - Date.now());
+  if (time && s?.focus && !s.focus.paused && !s.focus.drift_paused) time.textContent = clock(endsAt - Date.now());
 }, 250);
 
 const TEMPLATES: { name: string; cue: string; minimum: string; identity: string }[] = [
