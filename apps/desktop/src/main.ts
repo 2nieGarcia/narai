@@ -26,10 +26,12 @@ interface Prefs {
   idle_minutes: number;
   pause_minutes: number;
   drift_seconds: number;
+  pause_on_drift: boolean;
   clock_size: number;
   auto_steps: boolean;
   model: string;
   ollama_url: string;
+  default_due: "none" | "today";
 }
 
 interface TodayView {
@@ -63,6 +65,8 @@ interface Focus {
   planned_minutes: number;
   remaining_ms: number;
   paused: boolean;
+  /** Stopped by Keel while a distraction is in front, not by the user. */
+  drift_paused: boolean;
   nudge: Nudge | null;
   drifts: number;
 }
@@ -247,7 +251,7 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       done.length > 0 &&
         el(
           "details",
-          { class: "done" },
+          { class: "done", ...keepOpen("done") },
           el("summary", {}, `Done (${done.length})`),
           el("ul", { class: "list" }, ...done.map((t) => taskRow(t, today.date, writable))),
         ),
@@ -262,10 +266,23 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       "main",
       { class: "board focus-mode" },
       focusPanel(s.focus, writable),
-      el("details", { class: "rest" }, el("summary", {}, "Everything else"), panels(null)),
+      el("details", { class: "rest", ...keepOpen("rest") }, el("summary", {}, "Everything else"), panels(null)),
     );
   }
+  openFolds.delete("rest"); // each lock-in starts folded again
   return el("main", { class: "board" }, header, healthBanner(s), panels(nowCard(s)), settings(s));
+}
+
+/** Every render builds new <details>, closed; these props keep each one as the user left it. */
+const openFolds = new Set<string>();
+function keepOpen(key: string): Partial<HTMLDetailsElement> {
+  return {
+    open: openFolds.has(key),
+    ontoggle: (e: Event) => {
+      if ((e.target as HTMLDetailsElement).open) openFolds.add(key);
+      else openFolds.delete(key);
+    },
+  };
 }
 
 function healthBanner(s: Extract<Screen, { screen: "today" }>): HTMLElement | null {
@@ -313,8 +330,8 @@ function habitRow(h: HabitToday, date: IsoDate, writable: boolean): HTMLElement 
   );
 }
 
-/** Tasks whose steps are open, and steps the model suggested that the user has not accepted yet.
- *  Keyed by task text, which survives a re-render. */
+/** Step-less tasks the user opened to add steps to, and steps the model suggested that the user
+ *  has not accepted yet. Keyed by task text, which survives a re-render. */
 const openSteps = new Set<string>();
 const drafts = new Map<string, { loading: boolean; steps: string[]; error: string | null }>();
 
@@ -339,9 +356,11 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
   });
   const due = t.due ? dueLabel(t.due, today) : null;
   const done = t.steps.filter((s) => s.done).length;
-  const isOpen = openSteps.has(t.raw_text);
+  // Steps always show inline; only a task with none yet needs a button to start adding them.
+  const adding = openSteps.has(t.raw_text);
+  const showSteps = t.steps.length > 0 || adding || drafts.has(t.raw_text);
   const toggle = () => {
-    if (isOpen) openSteps.delete(t.raw_text);
+    if (adding) openSteps.delete(t.raw_text);
     else openSteps.add(t.raw_text);
     show(current!);
   };
@@ -359,15 +378,12 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
         due && el("span", { class: `due ${due.tone}` }, due.text),
       ),
     ),
-    (writable || t.steps.length > 0) &&
-      el(
-        "button",
-        { class: "steps-toggle", ariaExpanded: String(isOpen), onclick: toggle },
-        t.steps.length ? `${done}/${t.steps.length} steps` : "Steps",
-      ),
+    t.steps.length > 0
+      ? el("span", { class: "steps-count" }, `${done}/${t.steps.length} steps`)
+      : writable && el("button", { class: "steps-toggle", ariaExpanded: String(showSteps), onclick: toggle }, "Steps"),
     writable && el("button", { class: "icon", ariaLabel: `Edit "${t.text}"`, title: "Edit", onclick: () => edit() }, "✎"),
   );
-  const row = el("li", { class: t.done ? "item task done" : "item task" }, line, isOpen && stepsBlock(t, writable));
+  const row = el("li", { class: t.done ? "item task done" : "item task" }, line, showSteps && stepsBlock(t, writable));
   function edit(): void {
     const input = el("input", { type: "text", value: t.raw_text, ariaLabel: "Task text", class: "grow" });
     input.addEventListener("keydown", (e) => {
@@ -450,9 +466,46 @@ function stepsBlock(t: Task, writable: boolean): HTMLElement {
   );
 }
 
+/** The calendar day `days` after `iso`. Pure date math, never the browser clock. */
+function addDays(iso: IsoDate, days: number): IsoDate {
+  const d = new Date(`${iso}T00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** One-click due dates from the vault's today. Weeks start Monday, so "This week" is its Sunday. */
+function quickDates(today: IsoDate): [string, IsoDate | ""][] {
+  const toSunday = (7 - new Date(`${today}T00:00Z`).getUTCDay()) % 7;
+  return [["Today", today], ["Tomorrow", addDays(today, 1)], ["This week", addDays(today, toSunday)], ["No date", ""]];
+}
+
 function addTaskForm(): HTMLElement {
+  const s = current?.screen === "today" ? current : null;
+  const today = s?.today.date ?? "";
   const text = el("input", { type: "text", placeholder: "Add a task", ariaLabel: "New task", class: "grow", required: true });
-  const due = el("input", { type: "date", ariaLabel: "Due date (optional)" });
+  const due = el("input", { type: "date", ariaLabel: "Other due date" });
+  const other = el("label", { class: "chip other" }, "Other… ", due);
+  // The picked date lives in the date input, so it always shows the exact day that will be saved.
+  const pick = (chip: HTMLButtonElement | null, date: string) => {
+    due.value = date;
+    for (const c of chips) c.ariaPressed = String(c === chip);
+    other.classList.toggle("picked", !chip);
+  };
+  const chips = quickDates(today).map(([label, date]) =>
+    el("button", {
+      type: "button",
+      class: "chip",
+      title: date ? longDate.format(parseDate(date)) : "No due date",
+      onclick: (e: MouseEvent) => {
+        pick(e.currentTarget as HTMLButtonElement, date);
+        text.focus(); // so Enter adds the task
+      },
+    }, label),
+  );
+  due.onchange = () => (due.value ? pick(null, due.value) : pick(chips[3]!, ""));
+  // A fresh form is built after every add, so a picked chip counts for one task only.
+  if (s?.prefs.default_due === "today") pick(chips[0]!, today);
+  else pick(chips[3]!, "");
   return el(
     "form",
     {
@@ -470,8 +523,8 @@ function addTaskForm(): HTMLElement {
       },
     },
     text,
-    due,
     el("button", { type: "submit" }, "Add"),
+    el("div", { class: "chips", role: "group", ariaLabel: "Due date" }, ...chips, other),
   );
 }
 
@@ -506,9 +559,16 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       el("span", { class: "meta" }, hint),
     );
   const autoSteps = el("input", { type: "checkbox", checked: p.auto_steps, onchange: () => set("auto_steps", autoSteps.checked) });
+  const defaultDue = el(
+    "select",
+    { onchange: () => set("default_due", defaultDue.value) },
+    el("option", { value: "none", selected: p.default_due === "none" }, "No date"),
+    el("option", { value: "today", selected: p.default_due === "today" }, "Today"),
+  );
+  const pauseOnDrift = el("input", { type: "checkbox", checked: p.pause_on_drift, onchange: () => set("pause_on_drift", pauseOnDrift.checked) });
   return el(
     "details",
-    { class: "settings" },
+    { class: "settings", ...keepOpen("settings") },
     el("summary", {}, "Settings"),
     el("div", { class: "field" }, el("span", { class: "label" }, "Folder"), el("code", { class: "path" }, s.vault)),
     el(
@@ -523,7 +583,16 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     number("idle_minutes", "Ask \"still working?\" after this many idle minutes", 240, "Counts input anywhere on the PC. 0 turns it off."),
     number("pause_minutes", "Ask to resume after a pause of this many minutes", 120, "0 turns it off."),
     number("drift_seconds", "Pull me back after this many seconds in a distraction", 600, "0 pulls you back the moment it opens."),
+    el("label", { class: "check" }, pauseOnDrift, " Pause the timer while drifted"),
     text("distractions", "Distractions (words in a window title)", "Only these words are checked, only during a lock-in, and nothing is saved."),
+    el("h2", {}, "New tasks"),
+    el(
+      "label",
+      { class: "field" },
+      el("span", { class: "label" }, "Due date a new task starts with"),
+      defaultDue,
+      el("span", { class: "meta" }, "The date buttons under the task box change it for one task."),
+    ),
     el("h2", {}, "Breaking tasks down"),
     el("label", { class: "check" }, autoSteps, " Suggest first steps when I add a task"),
     text("model", "Local model", "Runs on this PC through Ollama. Smaller answers faster."),
@@ -873,7 +942,8 @@ function clock(ms: number): string {
 }
 
 function focusPanel(f: Focus, writable: boolean): HTMLElement {
-  const time = el("p", { class: "clock", id: "clock", role: "timer" }, clock(f.paused ? f.remaining_ms : endsAt - Date.now()));
+  const stopped = f.paused || f.drift_paused;
+  const time = el("p", { class: "clock", id: "clock", role: "timer" }, clock(stopped ? f.remaining_ms : endsAt - Date.now()));
   const pin = el("input", {
     type: "checkbox",
     checked: pinned,
@@ -897,7 +967,7 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     : el(
         "div",
         { class: "row" },
-        f.paused
+        stopped
           ? el("button", { class: "primary", onclick: () => act("focus_resume") }, "Resume")
           : el("button", { onclick: () => act("focus_pause") }, "Pause"),
         el("button", { onclick: () => rerender(true) }, "Stop"),
@@ -912,7 +982,11 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     el(
       "p",
       { class: "meta" },
-      f.paused ? "Paused. Pauses do not count toward your time." : `${f.planned_minutes} minute lock-in`,
+      f.paused
+        ? "Paused. Pauses do not count toward your time."
+        : f.drift_paused
+          ? "Paused while you drifted. Time on a distraction does not count."
+          : `${f.planned_minutes} minute lock-in`,
     ),
     nudgeBox(f, writable),
     // The pause prompt carries its own Resume and Finish; one set of buttons is enough.
@@ -988,7 +1062,7 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
 setInterval(() => {
   const time = document.getElementById("clock");
   const s = current?.screen === "today" ? current : null;
-  if (time && s?.focus && !s.focus.paused) time.textContent = clock(endsAt - Date.now());
+  if (time && s?.focus && !s.focus.paused && !s.focus.drift_paused) time.textContent = clock(endsAt - Date.now());
 }, 250);
 
 const TEMPLATES: { name: string; cue: string; minimum: string; identity: string }[] = [

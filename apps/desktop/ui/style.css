@@ -190,6 +190,15 @@ body.focus { margin: 0; height: 100vh; display: grid; place-items: center; text-
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chip { border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.88rem; }
 
+/* One-click due dates under the task box. */
+.add { flex-wrap: wrap; }
+.add .chips { flex-basis: 100%; align-items: center; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.chip.other { display: inline-flex; align-items: center; gap: 0.4rem; padding-right: 0.25rem; border: 1px solid var(--line); color: var(--muted); }
+.chip.other.picked { border-color: var(--accent); color: var(--text); }
+.chip.other input { padding: 0.1rem 0.4rem; font-size: 0.85rem; }
+.settings select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; align-self: flex-start; }
+
 /* Clock size: --clock-size is 0.1-1.0 of the largest clock that fits the window. */
 :root { --clock-size: 0.4; }
 .clock { font-size: max(2.5rem, calc(min(34vw, 50vh) * var(--clock-size))); }
@@ -200,7 +209,7 @@ input[type="number"] { font: inherit; color: inherit; border: 1px solid var(--li
 .item.task { flex-direction: column; align-items: stretch; gap: 0.35rem; }
 .task-line { display: flex; align-items: flex-start; gap: 0.5rem; }
 .task-line label { display: flex; gap: 0.75rem; flex: 1; cursor: pointer; }
-.steps-toggle { border: none; background: none; color: var(--muted); font-size: 0.8rem; padding: 0.15rem 0.35rem; }
+.steps-toggle, .steps-count { border: none; background: none; color: var(--muted); font-size: 0.8rem; padding: 0.15rem 0.35rem; }
 .steps { margin-left: 1.9rem; display: flex; flex-direction: column; gap: 0.35rem; }
 .step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
 .step label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92rem; cursor: pointer; }
@@ -227,4 +236,19 @@ h3 { font-size: 0.9rem; font-weight: 600; margin: 1.25rem 0 0.4rem; }
   }
   .panels > .panel > :first-child,
   .panels > .panel > :first-child > h2:first-child { margin-top: 0; }
+  /* Dashboard: each column is its own card. */
+  .panels { gap: 1.25rem; }
+  .panels > * {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 1.1rem 1.25rem 1.25rem;
+    min-height: calc(100vh - 11rem);
+    box-sizing: border-box;
+  }
+  .panels > * > :first-child { margin-top: 0; }
 }
+
+/* The drift card: a small window on top of a distraction. */
+body.drift-card { margin: 0; padding: 1.1rem 1.3rem; border: 2px solid var(--accent); border-radius: 12px; box-sizing: border-box; height: 100vh; background: var(--surface); user-select: none; }
+.drift-text { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.3rem; }

@@ -32,7 +32,9 @@ delete the app, you still have a readable, hand-editable record of what you did 
 ## What it does
 
 - **Today.** The habits due today, each showing its two-minute version and the identity it builds,
-  plus your open tasks, with overdue and due-today ones first.
+  plus your open tasks, with overdue and due-today ones first. Adding a task takes one click for
+  the date: **Today**, **Tomorrow**, **This week** (this Sunday), **No date**, or **Other…** to
+  pick one, then Enter.
 - **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
   and when you will do it. Rename one and its history still counts; archive one and nothing is
   deleted.
@@ -46,11 +48,16 @@ delete the app, you still have a readable, hand-editable record of what you did 
   day's file.
 - **Pull me back.** During a lock-in, Keel checks the title of the window in front against a short
   list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
-  icon; after 20 seconds it comes back on top with "You drifted to Instagram. Back to work?"
+  icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
+  on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Keel's
+  own window stays where it is. From then on the lock-in clock is paused, counting from the
+  moment you switched, until you click **Back to work** or **Resume**, so time on a distraction
+  is never logged as focus.
   Nothing is blocked, closed, saved or sent anywhere, and nothing is checked outside a lock-in.
 - **Your settings.** Every threshold is yours to change in Settings: the idle check (default 5
   minutes, 0 = off), the pause limit (5 minutes), the pull-back delay (20 seconds, 0 = at once),
-  the distraction words, the clock size, and which local model suggests steps.
+  whether the timer pauses while you drift (on), the distraction words, the clock size, the date a
+  new task starts with (No date or Today), and which local model suggests steps.
 - **First steps.** Add a task and a small language model on your own PC (through
   [Ollama](https://ollama.com)) suggests 3–5 tiny first steps under it. You edit, remove or add
   your own before anything is saved; they become indented checkboxes in `tasks.md`. Optional:
