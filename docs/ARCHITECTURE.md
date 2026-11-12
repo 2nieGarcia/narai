@@ -100,8 +100,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **Tasks are addressed by line and text.** The screen sends back the line number and text it
   showed; `locate_task` finds that task again if lines moved, and refuses to guess if it is gone or
   ambiguous. Ticking the wrong task is worse than asking the user to try again.
-- **One window.** Tasks, habits, the timer and stats all live in the main window; Focus Mode
-  folds the rest away instead of opening anything new. The one exception is the drift card, a
+- **One window, one screen.** Tasks, habits, the timer and stats all live in the main window,
+  on one screen with no page switching: a three-column grid from 60rem wide, stacked below it.
+  Stats load with a second `get_stats` call after the screen paints, so first paint stays fast.
+  Focus Mode folds the rest away instead of opening anything new. The one exception is the drift card, a
   small always-on-top window (`ui/drift.html`) built by the watcher thread and destroyed when
   the drift is answered. Building a window from a sync command deadlocks on Windows, so no
   command ever builds one.
