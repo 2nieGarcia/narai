@@ -190,6 +190,15 @@ body.focus { margin: 0; height: 100vh; display: grid; place-items: center; text-
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chip { border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.88rem; }
 
+/* One-click due dates under the task box. */
+.add { flex-wrap: wrap; }
+.add .chips { flex-basis: 100%; align-items: center; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.chip.other { display: inline-flex; align-items: center; gap: 0.4rem; padding-right: 0.25rem; border: 1px solid var(--line); color: var(--muted); }
+.chip.other.picked { border-color: var(--accent); color: var(--text); }
+.chip.other input { padding: 0.1rem 0.4rem; font-size: 0.85rem; }
+.settings select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; align-self: flex-start; }
+
 /* Clock size: --clock-size is 0.1-1.0 of the largest clock that fits the window. */
 :root { --clock-size: 0.4; }
 .clock { font-size: max(2.5rem, calc(min(34vw, 50vh) * var(--clock-size))); }
