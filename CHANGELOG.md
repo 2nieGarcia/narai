@@ -7,8 +7,14 @@
 - One-click due dates when adding a task: Today, Tomorrow, This week, No date, or Other… for any
   date. A setting picks the date a new task starts with (No date or Today).
   ([#6](https://github.com/2nieGarcia/keel/issues/6))
+- One screen for everything: Habits, Now and Tasks, and the last 30 days sit side by side as
+  cards on a wide window and stack on a narrow one. The Habits and Stats pages are gone; habits
+  are created and edited inside their card. The window opens at 1280×680.
+  ([#4](https://github.com/2nieGarcia/keel/issues/4))
 
 ### Fixed
+
+- The Settings section folded shut after every change. It now stays open.
 
 - The lock-in timer kept running after "You drifted". It now pauses from the moment you switched
   to the distraction until you click Back to work or Resume, and that time is not logged. A new

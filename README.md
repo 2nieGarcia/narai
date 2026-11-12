@@ -31,13 +31,16 @@ delete the app, you still have a readable, hand-editable record of what you did 
 
 ## What it does
 
+Everything is on one screen. On a wide window it reads as three cards side by side: Habits,
+then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
+
 - **Today.** The habits due today, each showing its two-minute version and the identity it builds,
   plus your open tasks, with overdue and due-today ones first. Adding a task takes one click for
   the date: **Today**, **Tomorrow**, **This week** (this Sunday), **No date**, or **Other…** to
   pick one, then Enter.
 - **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
-  and when you will do it. Rename one and its history still counts; archive one and nothing is
-  deleted.
+  and when you will do it, right in the Habits card. Rename one and its history still counts;
+  archive one and nothing is deleted.
 - **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,
   then anything due, then the next open item. Everything else stays quietly below.
 - **Lock in.** 25, 50 or 90 minutes, in the same window. Focus Mode folds everything away except
@@ -62,7 +65,7 @@ delete the app, you still have a readable, hand-editable record of what you did 
   [Ollama](https://ollama.com)) suggests 3–5 tiny first steps under it. You edit, remove or add
   your own before anything is saved; they become indented checkboxes in `tasks.md`. Optional:
   install Ollama, then run `ollama pull llama3.2:1b`.
-- **Stats.** The last 30 days: each habit's completion rate over the days it was scheduled, a
+- **Stats.** Always in view in their own card. The last 30 days: each habit's completion rate over the days it was scheduled, a
   day-by-day grid, and your focus time per day.
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
