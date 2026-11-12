@@ -11,6 +11,9 @@
 - Drifting only flashed the taskbar, which was easy to miss. A drift now opens a small card on top
   of the distracting app with **Back to work**, and shows a Windows notification. Keel's main
   window no longer jumps over your screen. ([#1](https://github.com/2nieGarcia/keel/issues/1))
+- Task steps folded away after every click. They now always show under their task, and the
+  "Done" and "Everything else" sections stay open or closed the way you left them.
+  ([#3](https://github.com/2nieGarcia/keel/issues/3))
 
 ## 0.1.0 beta — November 2026
 

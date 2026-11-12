@@ -240,7 +240,7 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       done.length > 0 &&
         el(
           "details",
-          { class: "done" },
+          { class: "done", ...keepOpen("done") },
           el("summary", {}, `Done (${done.length})`),
           el("ul", { class: "list" }, ...done.map((t) => taskRow(t, today.date, writable))),
         ),
@@ -253,10 +253,23 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       "main",
       { class: "focus-mode" },
       focusPanel(s.focus, writable),
-      el("details", { class: "rest" }, el("summary", {}, "Everything else"), ...lists),
+      el("details", { class: "rest", ...keepOpen("rest") }, el("summary", {}, "Everything else"), ...lists),
     );
   }
+  openFolds.delete("rest"); // each lock-in starts folded again
   return el("main", {}, header, healthBanner(s), nowCard(s), ...lists, settings(s));
+}
+
+/** Every render builds new <details>, closed; these props keep each one as the user left it. */
+const openFolds = new Set<string>();
+function keepOpen(key: string): Partial<HTMLDetailsElement> {
+  return {
+    open: openFolds.has(key),
+    ontoggle: (e: Event) => {
+      if ((e.target as HTMLDetailsElement).open) openFolds.add(key);
+      else openFolds.delete(key);
+    },
+  };
 }
 
 function healthBanner(s: Extract<Screen, { screen: "today" }>): HTMLElement | null {
@@ -304,8 +317,8 @@ function habitRow(h: HabitToday, date: IsoDate, writable: boolean): HTMLElement 
   );
 }
 
-/** Tasks whose steps are open, and steps the model suggested that the user has not accepted yet.
- *  Keyed by task text, which survives a re-render. */
+/** Step-less tasks the user opened to add steps to, and steps the model suggested that the user
+ *  has not accepted yet. Keyed by task text, which survives a re-render. */
 const openSteps = new Set<string>();
 const drafts = new Map<string, { loading: boolean; steps: string[]; error: string | null }>();
 
@@ -330,9 +343,11 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
   });
   const due = t.due ? dueLabel(t.due, today) : null;
   const done = t.steps.filter((s) => s.done).length;
-  const isOpen = openSteps.has(t.raw_text);
+  // Steps always show inline; only a task with none yet needs a button to start adding them.
+  const adding = openSteps.has(t.raw_text);
+  const showSteps = t.steps.length > 0 || adding || drafts.has(t.raw_text);
   const toggle = () => {
-    if (isOpen) openSteps.delete(t.raw_text);
+    if (adding) openSteps.delete(t.raw_text);
     else openSteps.add(t.raw_text);
     show(current!);
   };
@@ -350,15 +365,12 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
         due && el("span", { class: `due ${due.tone}` }, due.text),
       ),
     ),
-    (writable || t.steps.length > 0) &&
-      el(
-        "button",
-        { class: "steps-toggle", ariaExpanded: String(isOpen), onclick: toggle },
-        t.steps.length ? `${done}/${t.steps.length} steps` : "Steps",
-      ),
+    t.steps.length > 0
+      ? el("span", { class: "steps-count" }, `${done}/${t.steps.length} steps`)
+      : writable && el("button", { class: "steps-toggle", ariaExpanded: String(showSteps), onclick: toggle }, "Steps"),
     writable && el("button", { class: "icon", ariaLabel: `Edit "${t.text}"`, title: "Edit", onclick: () => edit() }, "✎"),
   );
-  const row = el("li", { class: t.done ? "item task done" : "item task" }, line, isOpen && stepsBlock(t, writable));
+  const row = el("li", { class: t.done ? "item task done" : "item task" }, line, showSteps && stepsBlock(t, writable));
   function edit(): void {
     const input = el("input", { type: "text", value: t.raw_text, ariaLabel: "Task text", class: "grow" });
     input.addEventListener("keydown", (e) => {
