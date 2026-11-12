@@ -103,10 +103,18 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **One window, one screen.** Tasks, habits, the timer and stats all live in the main window,
   on one screen with no page switching: a three-column grid from 60rem wide, stacked below it.
   Stats load with a second `get_stats` call after the screen paints, so first paint stays fast.
-  Focus Mode folds the rest away instead of opening anything new. The one exception is the drift card, a
-  small always-on-top window (`ui/drift.html`) built by the watcher thread and destroyed when
-  the drift is answered. Building a window from a sync command deadlocks on Windows, so no
-  command ever builds one.
+  Focus Mode folds the rest away instead of opening anything new. Two small windows are the
+  exceptions:
+  - the **drift card** (`ui/drift.html`), always on top, built by the watcher thread and
+    destroyed when the drift is answered;
+  - the optional **pop-out timer** (label `timer`, `ui/timer.html`), a frameless big clock for a
+    second monitor, built by the async `timer_open` command. It is another view of the one
+    `Keel.session` in Rust, kept in step with the main window by `focus-changed`; only the main
+    window plays the chime. Its size and spot are kept as `timer_window` in settings.json and
+    clamped back onto a live monitor (`popout::place`) when that monitor is gone.
+
+  Building a window from a sync command deadlocks on Windows, so only the watcher thread and
+  async commands build them.
 - **The lock-in session runs in Rust**, on a monotonic clock, so a closed or hidden window cannot
   lose it. Pauses are excluded from its time. It writes once, at the end, to the day it ended,
   and never more minutes than planned (a laptop asleep through the end must not inflate the

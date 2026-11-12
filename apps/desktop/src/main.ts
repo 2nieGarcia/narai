@@ -260,6 +260,10 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
   const panels = (now: HTMLElement | null) =>
     el("div", { class: "panels" }, habits, el("div", { class: "panel" }, now, tasks), statsView(statsData));
 
+  // Popped out: the big clock lives in its own window, so nothing here is folded away.
+  if (s.focus && poppedOut) {
+    return el("main", { class: "board" }, header, healthBanner(s), panels(focusStrip(s.focus, writable)), settings(s));
+  }
   // Focus Mode: only the active task and its clock; everything else waits, folded away.
   if (s.focus) {
     return el(
@@ -775,6 +779,7 @@ window.__TAURI__.event.listen<{ minutes: number; error: string | null }>("focus-
   invoke<Screen>("screen").then(show);
 });
 window.__TAURI__.event.listen("focus-changed", () => invoke<Screen>("screen").then(show));
+window.__TAURI__.event.listen("timer-closed", () => { poppedOut = false; invoke<Screen>("screen").then(show); });
 window.__TAURI__.event.listen<string>("focus-error", (e) => { notice = e.payload; invoke<Screen>("screen").then(show); });
 // shortcut: no file watcher; the view can be up to 60 s stale, writes stay correct regardless.
 setInterval(() => document.visibilityState === "visible" && refresh(), 60_000);
@@ -874,6 +879,8 @@ type Today = Extract<Screen, { screen: "today" }>;
 let pinned = false;
 let confirmingStop = false;
 let breakingDown = false;
+/** The clock is in its own window (`timer_open`) until that window says it closed. */
+let poppedOut = false;
 /** When the running clock hits zero, in this page's clock; set on every render. */
 let endsAt = 0;
 
@@ -971,6 +978,7 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
           ? el("button", { class: "primary", onclick: () => act("focus_resume") }, "Resume")
           : el("button", { onclick: () => act("focus_pause") }, "Pause"),
         el("button", { onclick: () => rerender(true) }, "Stop"),
+        el("button", { title: "Open the clock in its own window", onclick: popOut }, "Pop out"),
         el("label", { class: "check" }, pin, " Keep on top"),
         el("label", { class: "check size" }, "Size ", clockSlider(Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--clock-size") || "0.4") * 100))),
       );
@@ -992,6 +1000,34 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     // The pause prompt carries its own Resume and Finish; one set of buttons is enough.
     f.nudge?.kind === "paused" ? null : controls,
     f.drifts > 0 && el("p", { class: "meta" }, `Drifted ${f.drifts} ${f.drifts === 1 ? "time" : "times"} this session.`),
+  );
+}
+
+function popOut(): void {
+  invoke("timer_open")
+    .then(() => { poppedOut = true; })
+    .catch((e) => { notice = String(e); })
+    .finally(() => show(current!));
+}
+
+/** While the clock is popped out: a small line here, so the rest of the day stays in reach. */
+function focusStrip(f: Focus, writable: boolean): HTMLElement {
+  return el(
+    "section",
+    { class: "now focus-strip", ariaLabel: "Locked in" },
+    el("h2", {}, "Locked in"),
+    el("p", { class: "now-name" }, f.label ?? "Locked in"),
+    el("p", { class: "clock", id: "clock", role: "timer" }, clock(f.paused ? f.remaining_ms : endsAt - Date.now())),
+    f.paused && el("p", { class: "meta" }, "Paused. Pauses do not count toward your time."),
+    nudgeBox(f, writable),
+    el(
+      "div",
+      { class: "row" },
+      f.paused
+        ? el("button", { class: "primary", onclick: () => act("focus_resume") }, "Resume")
+        : el("button", { onclick: () => act("focus_pause") }, "Pause"),
+      el("button", { onclick: () => invoke("timer_close") }, "Bring the clock back"),
+    ),
   );
 }
 

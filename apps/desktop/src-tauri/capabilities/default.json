@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What Keel's own windows may do. Keel's commands are its own; plugins are used from Rust only.",
-  "windows": ["main", "drift"],
+  "description": "What Keel's own windows may do. Keel's commands are its own; plugins are used from Rust only. The drift card and the pop-out timer have no title bar, so they are dragged by their body.",
+  "windows": ["main", "drift", "timer"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

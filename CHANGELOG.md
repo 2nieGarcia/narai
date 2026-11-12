@@ -11,6 +11,9 @@
   cards on a wide window and stack on a narrow one. The Habits and Stats pages are gone; habits
   are created and edited inside their card. The window opens at 1280×680.
   ([#4](https://github.com/2nieGarcia/keel/issues/4))
+- Pop-out lock-in timer: a frameless window with a big clock, pause, resume and stop, for a second
+  monitor. It remembers its size and spot, and comes back onto the main screen if that monitor is
+  unplugged. ([#5](https://github.com/2nieGarcia/keel/issues/5))
 
 ### Fixed
 
