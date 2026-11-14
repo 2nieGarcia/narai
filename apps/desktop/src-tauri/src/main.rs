@@ -159,6 +159,8 @@ enum Screen {
         autostart: bool,
         focus: Option<FocusStatus>,
         prefs: Box<Settings>,
+        /// False on Wayland, which never shows Keel the window in front.
+        drift_available: bool,
     },
 }
 
@@ -194,6 +196,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                 .as_ref()
                 .map(|s| s.status(Instant::now())),
             prefs: Box::new(keel.settings.lock().unwrap().clone()),
+            drift_available: focus::drift_available(),
         },
     }
 }
