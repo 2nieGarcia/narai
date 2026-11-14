@@ -20,11 +20,15 @@ delete the app, you still have a readable, hand-editable record of what you did 
 1. Run the downloaded `Keel_x64-setup.exe`. It installs for your user only and needs no admin rights.
    Windows SmartScreen will warn that the publisher is unknown, because the installer is not
    code-signed yet: choose **More info → Run anyway**.
-2. Pick a folder. Keel suggests `OneDrive\Keel` when OneDrive is set up, so your files sync to
-   your other devices with nothing else to configure. Any folder works, including one inside an
-   Obsidian vault.
+2. A short welcome walks you through the first run, one step at a time, with **Back** on every
+   step. Pick a folder: Keel suggests `OneDrive\Keel` when OneDrive is set up, so your files sync
+   to your other devices with nothing else to configure. Any folder works, including one inside
+   an Obsidian vault. Already use Keel on another PC? Pick the same synced folder and Keel opens
+   it as it is.
 3. Leave **Open Keel when I sign in** ticked, and Keel is the first thing you see each morning.
-   Closing the window keeps it in the tray, so reopening is instant.
+   Closing the window keeps it in the tray, so reopening is instant. In a new folder, tick a few
+   starter habits (Drink water, Read, Walk, Journal, Stretch, Meditate) or **Skip**, and you land
+   on today's dashboard.
 
 ## What it does
 

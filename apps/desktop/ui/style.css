@@ -134,6 +134,11 @@ summary { cursor: pointer; color: var(--muted); }
 
 .setup h1 { margin-top: 2rem; }
 .lead { font-size: 1.1rem; }
+/* The welcome: one step per card, like the dashboard's cards. */
+.setup .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.25rem 0.25rem; margin-top: 2rem; }
+.setup .card h1 { margin: 0.25rem 0 0.75rem; }
+.points { margin: 0 0 0.75rem; padding-left: 1.1rem; }
+.points li { margin: 0.3rem 0; }
 
 @media (prefers-reduced-motion: no-preference) {
   .item { transition: opacity 120ms ease; }
