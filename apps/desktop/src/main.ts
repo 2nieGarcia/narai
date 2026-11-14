@@ -1,5 +1,6 @@
 // Keel's screen. All logic lives in Rust; this file renders what the `screen` command returns and
 // sends the user's intent back. Every command answers with a fresh screen.
+import "./theme.js";
 
 type IsoDate = string;
 
@@ -32,7 +33,22 @@ interface Prefs {
   model: string;
   ollama_url: string;
   default_due: "none" | "today";
+  theme: string;
 }
+
+/** The themes style.css defines, as Rust's `THEMES` lists them. */
+const THEMES: [string, string][] = [
+  ["system", "System (follows Windows light or dark)"],
+  ["keel-light", "Keel light"],
+  ["keel-dark", "Keel dark"],
+  ["paper", "Paper"],
+  ["midnight", "Midnight (dark)"],
+  ["forest", "Forest"],
+  ["ocean", "Ocean"],
+  ["sunset", "Sunset"],
+  ["high-contrast", "High contrast"],
+  ["mono", "Mono"],
+];
 
 interface TodayView {
   date: IsoDate;
@@ -56,6 +72,7 @@ type Screen =
       autostart: boolean;
       focus: Focus | null;
       prefs: Omit<Prefs, "distractions"> & { distractions: string[] };
+      drift_available: boolean;
     };
 
 type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "drift"; app: string };
@@ -691,6 +708,11 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     el("option", { value: "today", selected: p.default_due === "today" }, "Today"),
   );
   const pauseOnDrift = el("input", { type: "checkbox", checked: p.pause_on_drift, onchange: () => set("pause_on_drift", pauseOnDrift.checked) });
+  const theme = el(
+    "select",
+    { onchange: () => set("theme", theme.value) },
+    ...THEMES.map(([value, label]) => el("option", { value, selected: p.theme === value }, label)),
+  );
   return el(
     "details",
     { class: "settings", ...keepOpen("settings") },
@@ -703,13 +725,26 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       el("button", { onclick: () => chooseFolder(s.autostart) }, "Use another folder…"),
     ),
     el("label", { class: "check" }, autostart, " Open Keel when I sign in"),
+    el(
+      "label",
+      { class: "field" },
+      el("span", { class: "label" }, "Theme"),
+      theme,
+      el("span", { class: "meta" }, "Applies at once to every Keel window."),
+    ),
     el("h2", {}, "Lock in"),
     el("label", { class: "field" }, el("span", { class: "label" }, "Clock size"), clockSlider(p.clock_size)),
     number("idle_minutes", "Ask \"still working?\" after this many idle minutes", 240, "Counts input anywhere on the PC. 0 turns it off."),
     number("pause_minutes", "Ask to resume after a pause of this many minutes", 120, "0 turns it off."),
     number("drift_seconds", "Pull me back after this many seconds in a distraction", 600, "0 pulls you back the moment it opens."),
     el("label", { class: "check" }, pauseOnDrift, " Pause the timer while drifted"),
-    text("distractions", "Distractions (words in a window title)", "Only these words are checked, only during a lock-in, and nothing is saved."),
+    text(
+      "distractions",
+      "Distractions (words in a window title)",
+      s.drift_available
+        ? "Only these words are checked, only during a lock-in, and nothing is saved."
+        : "Drift detection isn't available on Wayland: it doesn't let apps read other windows' titles.",
+    ),
     el("h2", {}, "New tasks"),
     el(
       "label",
@@ -722,6 +757,49 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     el("label", { class: "check" }, autoSteps, " Suggest first steps when I add a task"),
     text("model", "Local model", "Runs on this PC through Ollama. Smaller answers faster."),
     text("ollama_url", "Ollama address", "Only addresses on this PC are allowed."),
+    el("h2", {}, "Updates"),
+    updatesView(),
+  );
+}
+
+type Update = { status: "current" } | { status: "available"; version: string } | { status: "failed" };
+let installed = "";
+let update: Update | "checking" | null = null;
+window.__TAURI__.app.getVersion().then((v) => { installed = v; redrawUpdates(); });
+
+/** Asked only when the button is clicked; never at startup or in the background. */
+function checkUpdates(): void {
+  update = "checking";
+  redrawUpdates();
+  invoke<Update>("check_updates")
+    .catch((): Update => ({ status: "failed" }))
+    .then((answer) => { update = answer; redrawUpdates(); });
+}
+
+/** Redraw only this part of Settings, so nothing being typed elsewhere is lost. */
+function redrawUpdates(): void {
+  document.getElementById("updates")?.replaceWith(updatesView());
+}
+
+function updatesView(): HTMLElement {
+  const answer =
+    update === "checking" ? "Checking…"
+    : update?.status === "current" ? "You're up to date."
+    : update?.status === "available" ? `${update.version} is available.`
+    : update?.status === "failed" ? "Couldn't check for updates."
+    : "";
+  const available = typeof update === "object" && update?.status === "available";
+  return el(
+    "div",
+    { id: "updates" },
+    el("p", { class: "meta", role: "status" }, installed && `You have Keel ${installed}. `, answer),
+    el(
+      "div",
+      { class: "row" },
+      el("button", { disabled: update === "checking", onclick: checkUpdates }, "Check for updates"),
+      available && el("button", { onclick: () => invoke("download_update") }, "Download"),
+    ),
+    el("span", { class: "meta" }, "Only when you click: asks GitHub for the latest version number. Nothing about you or your vault is sent."),
   );
 }
 

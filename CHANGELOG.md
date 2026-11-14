@@ -4,6 +4,22 @@
 
 ### New
 
+- Linux packages: `.deb` (Ubuntu, Debian, Mint), `.rpm` (Fedora, openSUSE) and `.AppImage` (any
+  distro), attached to each release next to the Windows installer under fixed names. The idle
+  check works on GNOME and KDE Plasma. Drift detection works on X11 only: Wayland does not let
+  apps read other apps' window titles, and Settings says so on a Wayland session.
+  ([#13](https://github.com/2nieGarcia/keel/issues/13))
+- Every push is tested on Ubuntu and Windows in GitHub Actions, and every release is built there.
+- **Check for updates** in Settings: shows the installed version and, when you click it, asks
+  GitHub for the latest release and says "You're up to date", "0.3.0 is available" with a
+  **Download** button, or "Couldn't check for updates". It sends one request and only on click:
+  nothing at startup or in the background, and nothing about you or your vault.
+  ([#8](https://github.com/2nieGarcia/keel/issues/8))
+- Theme selection in Settings: System (the default, light or dark following Windows), Keel light,
+  Keel dark, Paper, Midnight, Forest, Ocean, Sunset, High contrast and Mono. Paper, Forest,
+  Ocean, Sunset, High contrast and Mono also follow Windows light or dark. A theme applies at once
+  to the main window, the pop-out timer and the drift card, and is kept in `settings.json`; an
+  unknown name there falls back to System. ([#9](https://github.com/2nieGarcia/keel/issues/9))
 - A step-by-step welcome on first run: what Keel is, picking the folder, opening at sign-in, and
   optional starter habits, landing on today's dashboard. Opening a folder that already has habits
   (Keel on another PC) skips the habit step. ([#10](https://github.com/2nieGarcia/keel/issues/10))

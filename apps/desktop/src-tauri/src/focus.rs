@@ -289,9 +289,57 @@ pub fn idle_for() -> Option<Duration> {
     Some(Duration::from_millis(ms as u64))
 }
 
-#[cfg(not(windows))]
+/// Linux has no one call for this: ask the desktop over D-Bus. GNOME answers on Mutter's
+/// IdleMonitor; KDE and most others on org.freedesktop.ScreenSaver. Both reply in milliseconds.
+#[cfg(target_os = "linux")]
+pub fn idle_for() -> Option<Duration> {
+    use std::sync::OnceLock;
+    use zbus::blocking::Connection;
+
+    static BUS: OnceLock<Option<Connection>> = OnceLock::new();
+    let bus = BUS.get_or_init(|| Connection::session().ok()).as_ref()?;
+    let ask = |service, path, interface, method| {
+        bus.call_method(Some(service), path, Some(interface), method, &())
+            .ok()
+    };
+    if let Some(reply) = ask(
+        "org.gnome.Mutter.IdleMonitor",
+        "/org/gnome/Mutter/IdleMonitor/Core",
+        "org.gnome.Mutter.IdleMonitor",
+        "GetIdletime",
+    ) && let Ok(ms) = reply.body().deserialize::<u64>()
+    {
+        return Some(Duration::from_millis(ms));
+    }
+    let reply = ask(
+        "org.freedesktop.ScreenSaver",
+        "/org/freedesktop/ScreenSaver",
+        "org.freedesktop.ScreenSaver",
+        "GetSessionIdleTime",
+    )?;
+    let ms = reply.body().deserialize::<u32>().ok()?;
+    Some(Duration::from_millis(ms.into()))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn idle_for() -> Option<Duration> {
     None
+}
+
+/// Whether Keel can see the front window's title here. Wayland deliberately hides other apps'
+/// windows, and XWayland's DISPLAY only shows X11 apps, so X11 counts only without Wayland.
+pub fn drift_available() -> bool {
+    cfg!(windows)
+        || (cfg!(target_os = "linux")
+            && x11_session(
+                std::env::var_os("DISPLAY").as_deref(),
+                std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+            ))
+}
+
+/// A plain X11 session: DISPLAY set and WAYLAND_DISPLAY not.
+fn x11_session(display: Option<&std::ffi::OsStr>, wayland: Option<&std::ffi::OsStr>) -> bool {
+    display.is_some_and(|d| !d.is_empty()) && wayland.is_none_or(|w| w.is_empty())
 }
 
 /// The title of the window in front, read only during a lock-in and never stored.
@@ -305,7 +353,60 @@ pub fn foreground_title() -> Option<String> {
     (len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
 }
 
-#[cfg(not(windows))]
+/// X11 only: the root window's `_NET_ACTIVE_WINDOW`, then that window's `_NET_WM_NAME`.
+#[cfg(target_os = "linux")]
+pub fn foreground_title() -> Option<String> {
+    use std::sync::OnceLock;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
+    use x11rb::rust_connection::RustConnection;
+
+    struct X {
+        conn: RustConnection,
+        root: Window,
+        active: u32,
+        name: u32,
+        utf8: u32,
+    }
+    fn connect() -> Option<X> {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        let atom = |name: &[u8]| Some(conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let (active, name, utf8) = (
+            atom(b"_NET_ACTIVE_WINDOW")?,
+            atom(b"_NET_WM_NAME")?,
+            atom(b"UTF8_STRING")?,
+        );
+        Some(X {
+            conn,
+            root,
+            active,
+            name,
+            utf8,
+        })
+    }
+
+    static DISPLAY: OnceLock<Option<X>> = OnceLock::new();
+    if !drift_available() {
+        return None;
+    }
+    let x = DISPLAY.get_or_init(connect).as_ref()?;
+    let prop = |window, property, kind, len| {
+        x.conn
+            .get_property(false, window, property, kind, 0, len)
+            .ok()?
+            .reply()
+            .ok()
+    };
+    let front = prop(x.root, x.active, AtomEnum::WINDOW.into(), 1)?
+        .value32()?
+        .next()
+        .filter(|&w| w != 0)?;
+    let title = prop(front, x.name, x.utf8, 1024)?.value;
+    (!title.is_empty()).then(|| String::from_utf8_lossy(&title).into_owned())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn foreground_title() -> Option<String> {
     None
 }
@@ -665,5 +766,17 @@ mod tests {
             None
         );
         assert_eq!(distraction("Keel", &list), None);
+    }
+
+    #[test]
+    fn window_titles_are_read_only_in_a_plain_x11_session() {
+        let os = |s: &'static str| Some(std::ffi::OsStr::new(s));
+        assert!(x11_session(os(":0"), None));
+        assert!(x11_session(os(":0"), os("")));
+        // XWayland sets DISPLAY too, but it only sees X11 apps, not the window in front.
+        assert!(!x11_session(os(":0"), os("wayland-0")));
+        assert!(!x11_session(None, os("wayland-0")));
+        assert!(!x11_session(os(""), None));
+        assert!(!x11_session(None, None));
     }
 }

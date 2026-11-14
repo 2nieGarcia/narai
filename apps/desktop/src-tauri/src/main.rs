@@ -7,6 +7,7 @@
 mod breakdown;
 mod focus;
 mod popout;
+mod update;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,38 @@ struct Settings {
     default_due: DefaultDue,
     /// Where the pop-out timer window was last left, in physical pixels.
     timer_window: Option<popout::Rect>,
+    /// The look of every Keel window: one of `THEMES`. "system" follows Windows light or dark.
+    #[serde(deserialize_with = "theme_or_system")]
+    theme: String,
+}
+
+/// The themes `ui/style.css` defines, in the order Settings lists them.
+const THEMES: [&str; 10] = [
+    "system",
+    "keel-light",
+    "keel-dark",
+    "paper",
+    "midnight",
+    "forest",
+    "ocean",
+    "sunset",
+    "high-contrast",
+    "mono",
+];
+
+/// A theme name from the page: only the names Keel ships.
+fn parse_theme(value: &serde_json::Value) -> Result<String, String> {
+    value
+        .as_str()
+        .filter(|name| THEMES.contains(name))
+        .map(str::to_string)
+        .ok_or_else(|| format!("Unknown theme {value}. Use one of: {}.", THEMES.join(", ")))
+}
+
+/// An unknown theme in an old or hand-edited settings.json means System, not lost settings.
+fn theme_or_system<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(parse_theme(&value).unwrap_or_else(|_| "system".into()))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -94,6 +127,7 @@ impl Default for Settings {
             ollama_url: "http://127.0.0.1:11434".into(),
             default_due: DefaultDue::None,
             timer_window: None,
+            theme: "system".into(),
         }
     }
 }
@@ -158,6 +192,8 @@ enum Screen {
         autostart: bool,
         focus: Option<FocusStatus>,
         prefs: Box<Settings>,
+        /// False on Wayland, which never shows Keel the window in front.
+        drift_available: bool,
     },
 }
 
@@ -193,6 +229,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                 .as_ref()
                 .map(|s| s.status(Instant::now())),
             prefs: Box::new(keel.settings.lock().unwrap().clone()),
+            drift_available: focus::drift_available(),
         },
     }
 }
@@ -223,6 +260,12 @@ fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
 #[tauri::command]
 fn screen(app: AppHandle, keel: State<Keel>) -> Screen {
     build_screen(&app, &keel)
+}
+
+/// The saved theme, read by every window as it loads (`theme.ts`).
+#[tauri::command]
+fn theme(keel: State<Keel>) -> String {
+    keel.settings.lock().unwrap().theme.clone()
 }
 
 /// Show the window once the page has painted, so it never flashes white.
@@ -370,6 +413,22 @@ fn open_vault(app: AppHandle, keel: State<Keel>) -> Result<(), String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     app.opener()
         .open_path(shown(&vault), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Only ever run by the "Check for updates" button: one request to GitHub, off the main thread.
+#[tauri::command]
+async fn check_updates(app: AppHandle) -> Result<update::Update, String> {
+    let installed = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || update::check(&installed))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn download_update(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(update::DOWNLOAD, None::<&str>)
         .map_err(|e| e.to_string())
 }
 
@@ -868,6 +927,12 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.pause_on_drift = on)?
         }
+        "theme" => {
+            let theme = parse_theme(&value)?;
+            keel.update(|s| s.theme = theme.clone())?;
+            // Every open window repaints now: main, the pop-out timer, the drift card.
+            let _ = app.emit("theme-changed", theme);
+        }
         "distractions" => {
             let words: Vec<String> = text()
                 .split(',')
@@ -1119,6 +1184,7 @@ fn main() {
         // up to ~1.5 s; make them async behind a write lock if that is ever felt.
         .invoke_handler(tauri::generate_handler![
             screen,
+            theme,
             ready,
             pick_folder,
             use_vault,
@@ -1144,7 +1210,9 @@ fn main() {
             suggest_steps,
             add_steps,
             set_step,
-            get_stats
+            get_stats,
+            check_updates,
+            download_update
         ])
         .run(tauri::generate_context!())
         .expect("Keel failed to start");
@@ -1184,5 +1252,52 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(serde_json::to_value(s).unwrap()["default_due"], "today");
+    }
+
+    #[test]
+    fn theme_takes_only_the_names_keel_ships() {
+        for name in THEMES {
+            assert_eq!(parse_theme(&json!(name)), Ok(name.to_string()));
+        }
+        for bad in [
+            json!("neon"),
+            json!("Ocean"),
+            json!(""),
+            json!(true),
+            json!(null),
+        ] {
+            let err = parse_theme(&bad).unwrap_err();
+            assert!(err.contains("high-contrast"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn settings_saved_before_themes_existed_follow_the_system() {
+        let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
+        assert_eq!(s.theme, "system");
+    }
+
+    #[test]
+    fn an_unknown_stored_theme_falls_back_to_system_and_keeps_the_rest() {
+        // The bytes path is the one `Keel::load` takes; a non-string must not derail the parser.
+        for stored in [
+            &br#"{"theme":"neon","idle_minutes":7}"#[..],
+            br#"{"theme":7,"idle_minutes":7}"#,
+        ] {
+            let s: Settings = serde_json::from_slice(stored).unwrap();
+            assert_eq!(s.theme, "system");
+            assert_eq!(s.idle_minutes, 7);
+        }
+    }
+
+    #[test]
+    fn a_chosen_theme_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("keel-theme-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let keel = Keel::load(path.clone());
+        keel.update(|s| s.theme = "ocean".into()).unwrap();
+        let theme = Keel::load(path).settings.lock().unwrap().theme.clone();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(theme, "ocean");
     }
 }
