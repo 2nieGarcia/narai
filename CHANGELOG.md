@@ -24,6 +24,11 @@
   optional starter habits, landing on today's dashboard. Opening a folder that already has habits
   (Keel on another PC) skips the habit step. ([#10](https://github.com/2nieGarcia/keel/issues/10))
 
+### Fixed
+
+- An unknown "date a new task starts with" in a hand-edited `settings.json` no longer makes Keel
+  forget all its settings, including the folder: it falls back to No date.
+
 ## 0.2.0 beta — November 2026
 
 Everything on one screen, a pop-out timer, faster task entry, and a drift warning you can't miss.

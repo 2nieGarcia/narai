@@ -61,6 +61,7 @@ struct Settings {
     /// Where Ollama listens. Loopback only, so nothing leaves this PC.
     ollama_url: String,
     /// The due date a new task starts with; one click on the task form changes it for one task.
+    #[serde(deserialize_with = "due_or_none")]
     default_due: DefaultDue,
     /// Where the pop-out timer window was last left, in physical pixels.
     timer_window: Option<popout::Rect>,
@@ -110,6 +111,12 @@ impl DefaultDue {
     fn parse(value: &serde_json::Value) -> Result<Self, String> {
         Self::deserialize(value).map_err(|_| "Use today or none.".into())
     }
+}
+
+/// An unknown default_due in an old or hand-edited settings.json means No date, not lost settings.
+fn due_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<DefaultDue, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(DefaultDue::parse(&value).unwrap_or_default())
 }
 
 impl Default for Settings {
@@ -1243,6 +1250,20 @@ mod tests {
         ] {
             assert!(DefaultDue::parse(&bad).is_err(), "{bad} was accepted");
         }
+    }
+
+    #[test]
+    fn an_unknown_stored_default_due_falls_back_to_no_date_and_keeps_the_rest() {
+        for stored in [
+            &br#"{"default_due":"tomorrow","idle_minutes":7}"#[..],
+            br#"{"default_due":3,"idle_minutes":7}"#,
+        ] {
+            let s: Settings = serde_json::from_slice(stored).unwrap();
+            assert_eq!(s.default_due, DefaultDue::None);
+            assert_eq!(s.idle_minutes, 7);
+        }
+        let s: Settings = serde_json::from_slice(br#"{"default_due":"today"}"#).unwrap();
+        assert_eq!(s.default_due, DefaultDue::Today);
     }
 
     #[test]
