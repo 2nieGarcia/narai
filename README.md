@@ -84,7 +84,10 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
 - **Your settings.** Every threshold is yours to change in Settings: the idle check (default 5
   minutes, 0 = off), the pause limit (5 minutes), the pull-back delay (20 seconds, 0 = at once),
   whether the timer pauses while you drift (on), the distraction words, the clock size, the date a
-  new task starts with (No date or Today), and which local model suggests steps.
+  new task starts with (No date or Today), and which local model suggests steps. A **Theme**
+  setting changes the look of every Keel window at once: System (the default, light or dark
+  following Windows), Keel light, Keel dark, Paper, Midnight, Forest, Ocean, Sunset, High
+  contrast or Mono.
 - **First steps.** Add a task and a small language model on your own PC (through
   [Ollama](https://ollama.com)) suggests 3–5 tiny first steps under it. You edit, remove or add
   your own before anything is saved; they become indented checkboxes in `tasks.md`. Optional:

@@ -15,6 +15,11 @@
   **Download** button, or "Couldn't check for updates". It sends one request and only on click:
   nothing at startup or in the background, and nothing about you or your vault.
   ([#8](https://github.com/2nieGarcia/keel/issues/8))
+- Theme selection in Settings: System (the default, light or dark following Windows), Keel light,
+  Keel dark, Paper, Midnight, Forest, Ocean, Sunset, High contrast and Mono. Paper, Forest,
+  Ocean, Sunset, High contrast and Mono also follow Windows light or dark. A theme applies at once
+  to the main window, the pop-out timer and the drift card, and is kept in `settings.json`; an
+  unknown name there falls back to System. ([#9](https://github.com/2nieGarcia/keel/issues/9))
 
 ## 0.2.0 beta — November 2026
 

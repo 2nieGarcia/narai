@@ -24,6 +24,75 @@
   }
 }
 
+/* Themes, picked in Settings and set as data-theme on <html>; none means System (the palette
+   above). Each sets every token. Text, muted, warn and accent on bg/surface stay at 4.5:1 or more. */
+:root[data-theme="keel-light"] {
+  color-scheme: light;
+  --bg: #f7f5f0; --surface: #ffffff; --text: #1d2622; --muted: #6b726d;
+  --line: #e4e0d6; --accent: #2f6b55; --warn: #a4462f; --soft: #eef3ef;
+}
+:root[data-theme="keel-dark"] {
+  color-scheme: dark;
+  --bg: #161b19; --surface: #1e2522; --text: #e8e4da; --muted: #9aa29c;
+  --line: #2d3531; --accent: #7cc3a5; --warn: #e59478; --soft: #1f2d27;
+}
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg: #0f1424; --surface: #171d31; --text: #e3e7f3; --muted: #9aa3bd;
+  --line: #262e47; --accent: #8fa8ff; --warn: #ff9a8a; --soft: #1b2340;
+}
+:root[data-theme="paper"] {
+  --bg: #f4efe4; --surface: #fbf8f1; --text: #2b2620; --muted: #6b6257;
+  --line: #e0d8c8; --accent: #8a4b2a; --warn: #a3341f; --soft: #ece4d4;
+}
+:root[data-theme="forest"] {
+  --bg: #f1f4ee; --surface: #fbfcf9; --text: #1a2418; --muted: #5d6a58;
+  --line: #d9e0d2; --accent: #2e5e2a; --warn: #9c3d22; --soft: #e4ecdf;
+}
+:root[data-theme="ocean"] {
+  --bg: #f0f5f8; --surface: #ffffff; --text: #13232e; --muted: #57697a;
+  --line: #d6e2ea; --accent: #1d5f8a; --warn: #a83d2e; --soft: #e3eef5;
+}
+:root[data-theme="sunset"] {
+  --bg: #fbf3ee; --surface: #ffffff; --text: #2a1d1a; --muted: #75605a;
+  --line: #efdcd2; --accent: #a8432a; --warn: #8f2a4a; --soft: #f8e7de;
+}
+:root[data-theme="high-contrast"] {
+  --bg: #ffffff; --surface: #ffffff; --text: #000000; --muted: #333333;
+  --line: #000000; --accent: #0000b3; --warn: #9e0000; --soft: #f0f0f0;
+}
+:root[data-theme="mono"] {
+  --bg: #f5f5f5; --surface: #ffffff; --text: #1a1a1a; --muted: #616161;
+  --line: #dedede; --accent: #222222; --warn: #9a2d2d; --soft: #ececec;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="paper"] {
+    --bg: #1f1b16; --surface: #29241d; --text: #ece4d4; --muted: #a89d8c;
+    --line: #3a3329; --accent: #d9a57a; --warn: #e8907a; --soft: #2e281f;
+  }
+  :root[data-theme="forest"] {
+    --bg: #121a12; --surface: #1a241a; --text: #e2ead9; --muted: #9aab92;
+    --line: #2a3729; --accent: #8fcf84; --warn: #e89a7a; --soft: #1d2b1c;
+  }
+  :root[data-theme="ocean"] {
+    --bg: #0d1a22; --surface: #13232e; --text: #dde9f0; --muted: #8fa6b5;
+    --line: #213744; --accent: #6fc0e8; --warn: #f0937f; --soft: #142a38;
+  }
+  :root[data-theme="sunset"] {
+    --bg: #1e1416; --surface: #281b1d; --text: #f2e2da; --muted: #b5998f;
+    --line: #3d2a2b; --accent: #f4a07a; --warn: #f08aa8; --soft: #2f1f20;
+  }
+  :root[data-theme="high-contrast"] {
+    --bg: #000000; --surface: #000000; --text: #ffffff; --muted: #d6d6d6;
+    --line: #ffffff; --accent: #ffd60a; --warn: #ff8a80; --soft: #1a1a1a;
+  }
+  :root[data-theme="mono"] {
+    --bg: #121212; --surface: #1c1c1c; --text: #ececec; --muted: #a3a3a3;
+    --line: #2e2e2e; --accent: #e0e0e0; --warn: #ef9a9a; --soft: #242424;
+  }
+}
+
 * { box-sizing: border-box; }
 
 body {
