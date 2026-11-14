@@ -172,30 +172,151 @@ function show(screen: Screen): void {
   app.replaceChildren(...(notice ? [el("p", { class: "notice", role: "alert" }, notice)] : []), body);
 }
 
+type WelcomeStep = "intro" | "folder" | "signin" | "habits";
+const WELCOME_STEPS: WelcomeStep[] = ["intro", "folder", "signin", "habits"];
+
+/** The first-run walk-through. Kept outside the view so a re-render never sends it back to step one. */
+let welcome: {
+  step: WelcomeStep;
+  folder: string;
+  autostart: boolean;
+  picked: Set<string>;
+  /** The Today screen `use_vault` answered with, shown once the habit step is done. */
+  landed: Screen | null;
+} | null = null;
+
+function goWelcome(step: WelcomeStep): void {
+  welcome!.step = step;
+  notice = "";
+  show(current!);
+  app.querySelector<HTMLElement>(".setup h1")?.focus();
+}
+
 function setupView(suggested: string): HTMLElement {
-  let folder = suggested;
-  const path = el("code", { class: "path" }, folder);
-  const autostart = el("input", { type: "checkbox", checked: true, id: "autostart" });
-  return el(
-    "main",
-    { class: "setup" },
-    el("h1", {}, "Keel"),
-    el("p", { class: "lead" }, "Your habits and tasks, kept as plain Markdown files in a folder you own."),
-    el("p", {}, "Put the folder somewhere that syncs, like OneDrive, and every device sees it. No account, no server."),
-    el("div", { class: "field" }, el("span", { class: "label" }, "Folder"), path),
+  welcome ??= { step: "intro", folder: suggested, autostart: true, picked: new Set(), landed: null };
+  const w = welcome;
+  const back = (to: WelcomeStep) => el("button", { onclick: () => goWelcome(to) }, "Back");
+  const step = (title: string, ...body: Child[]) =>
+    el(
+      "main",
+      { class: "setup" },
+      el(
+        "section",
+        { class: "card" },
+        el("p", { class: "meta" }, `Step ${WELCOME_STEPS.indexOf(w.step) + 1} of ${WELCOME_STEPS.length}`),
+        el("h1", { tabIndex: -1 }, title),
+        ...body,
+      ),
+    );
+
+  if (w.step === "intro") {
+    return step(
+      "Welcome to Keel",
+      el("p", { class: "lead" }, "Habits, tasks and lock-in focus time, on one screen."),
+      el(
+        "ul",
+        { class: "points" },
+        el("li", {}, "Everything is kept as plain Markdown files in a folder you own."),
+        el("li", {}, "No account to make."),
+        el("li", {}, "Keel sends nothing anywhere."),
+      ),
+      el("div", { class: "row" }, el("button", { class: "primary", onclick: () => goWelcome("folder") }, "Get started")),
+    );
+  }
+
+  if (w.step === "folder") {
+    const path = el("code", { class: "path" }, w.folder);
+    return step(
+      "Pick a folder",
+      el("p", {}, "Keel keeps your files here. Pick one that syncs, like OneDrive, and your other PCs see the same habits and tasks, with no server in between."),
+      el("div", { class: "field" }, el("span", { class: "label" }, "Folder"), path),
+      el("div", { class: "row" }, el("button", {
+        onclick: async () => {
+          const picked = await invoke<string | null>("pick_folder");
+          if (picked) path.textContent = w.folder = picked;
+        },
+      }, "Choose another folder…")),
+      el("p", { class: "muted" }, "Already use Keel on another PC? Pick the same synced folder and your habits come with it."),
+      el("div", { class: "row" }, back("intro"), el("button", { class: "primary", onclick: () => goWelcome("signin") }, "Next")),
+    );
+  }
+
+  if (w.step === "signin") {
+    const box = el("input", { type: "checkbox", id: "autostart", checked: w.autostart, onchange: () => (w.autostart = box.checked) });
+    return step(
+      "Open at sign-in",
+      el("p", {}, "Keel can open when you sign in to Windows, so today's habits and tasks are the first thing you see. Closing the window keeps it in the tray."),
+      el("label", { class: "check" }, box, " Open Keel when I sign in"),
+      el("div", { class: "row" }, back("folder"), el("button", { class: "primary", onclick: openVault }, "Use this folder")),
+    );
+  }
+
+  const add = el("button", { class: "primary", disabled: w.picked.size === 0, onclick: () => addHabits(false) }, "Add and open Today");
+  const pick = (t: (typeof TEMPLATES)[number]) =>
+    el(
+      "li",
+      { class: "item" },
+      el(
+        "label",
+        {},
+        el("input", {
+          type: "checkbox",
+          checked: w.picked.has(t.name),
+          onchange: (e: Event) => {
+            if ((e.target as HTMLInputElement).checked) w.picked.add(t.name);
+            else w.picked.delete(t.name);
+            add.disabled = w.picked.size === 0;
+          },
+        }),
+        el("span", { class: "text" }, el("span", { class: "name" }, t.name), el("span", { class: "meta" }, `${t.minimum} · ${t.cue}`)),
+      ),
+    );
+  return step(
+    "First habits",
+    el("p", {}, "Optional. Tick one or two to start with; each begins as the smallest version that still counts. You can change them any time."),
+    el("ul", { class: "list" }, ...TEMPLATES.map(pick)),
     el(
       "div",
       { class: "row" },
-      el("button", { class: "primary", onclick: () => act("use_vault", { path: folder, autostart: autostart.checked }) }, "Start here"),
-      el("button", {
-        onclick: async () => {
-          const picked = await invoke<string | null>("pick_folder");
-          if (picked) path.textContent = folder = picked;
-        },
-      }, "Choose another folder…"),
+      back("signin"),
+      add,
+      el("button", { onclick: () => addHabits(true) }, "Skip"),
     ),
-    el("label", { class: "check" }, autostart, " Open Keel when I sign in"),
   );
+}
+
+/** Make the chosen folder the vault; one that already has habits is a vault from another PC, so it opens as it is. */
+async function openVault(): Promise<void> {
+  const w = welcome!;
+  try {
+    const landed = await invoke<Screen>("use_vault", { path: w.folder, autostart: w.autostart });
+    const fresh = landed.screen === "today" && !landed.read_only && (await invoke<HabitItem[]>("habits")).length === 0;
+    if (!fresh) {
+      welcome = null;
+      return show(landed);
+    }
+    w.landed = landed;
+    goWelcome("habits");
+  } catch (error) {
+    notice = String(error);
+    show(current!);
+  }
+}
+
+/** Create the ticked templates as normal habit files, then land on Today. */
+async function addHabits(skip: boolean): Promise<void> {
+  const w = welcome!;
+  let screen = w.landed!;
+  app.querySelectorAll("button").forEach((b) => (b.disabled = true)); // a second click would try to create them twice
+  try {
+    for (const t of skip ? [] : TEMPLATES.filter((t) => w.picked.has(t.name))) {
+      screen = await invoke<Screen>("save_habit", { slug: null, name: t.name, identity: t.identity, minimum: t.minimum, cue: t.cue, days: null });
+    }
+  } catch (error) {
+    notice = String(error);
+  }
+  welcome = null;
+  show(screen);
 }
 
 function missingView(vault: string, reason: string): HTMLElement {
@@ -841,6 +962,8 @@ function habitForm(habit: HabitItem | null): HTMLElement {
 
 /** Re-read the files, unless that would throw away something the user is typing. */
 function refresh(): void {
+  // The welcome is not file-backed yet, and a refresh would leave it, e.g. after the folder picker closes.
+  if (welcome) return;
   // The open form survives a re-render, but moving it would drop the cursor out of its fields.
   if (habitPanel === "form") return;
   const active = document.activeElement;
