@@ -20,8 +20,9 @@ tauri-plugin-dialog = "=2.8.3"
 tauri-plugin-notification = "=2.8.0"
 tauri-plugin-opener = "=2.7.2"
 tauri-plugin-single-instance = "=2.5.4"
-# Talks only to a local model server (Ollama on 127.0.0.1); no TLS needed.
-ureq = { version = "=3.4.3", default-features = false }
+# Talks to a local model server (Ollama on 127.0.0.1), and over HTTPS (rustls with ring) only
+# to GitHub when the user clicks "Check for updates".
+ureq = { version = "=3.4.3", default-features = false, features = ["rustls"] }
 
 # Read-only probes for lock-ins: whole-PC idle time and the front window's title.
 [target.'cfg(windows)'.dependencies]

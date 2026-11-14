@@ -7,6 +7,7 @@
 mod breakdown;
 mod focus;
 mod popout;
+mod update;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -370,6 +371,22 @@ fn open_vault(app: AppHandle, keel: State<Keel>) -> Result<(), String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     app.opener()
         .open_path(shown(&vault), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Only ever run by the "Check for updates" button: one request to GitHub, off the main thread.
+#[tauri::command]
+async fn check_updates(app: AppHandle) -> Result<update::Update, String> {
+    let installed = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || update::check(&installed))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn download_update(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(update::DOWNLOAD, None::<&str>)
         .map_err(|e| e.to_string())
 }
 
@@ -1144,7 +1161,9 @@ fn main() {
             suggest_steps,
             add_steps,
             set_step,
-            get_stats
+            get_stats,
+            check_updates,
+            download_update
         ])
         .run(tauri::generate_context!())
         .expect("Keel failed to start");
