@@ -218,7 +218,7 @@ function setupView(suggested: string): HTMLElement {
         { class: "points" },
         el("li", {}, "Everything is kept as plain Markdown files in a folder you own."),
         el("li", {}, "No account to make."),
-        el("li", {}, "Keel sends nothing anywhere."),
+        el("li", {}, "Nothing about you or your files is sent anywhere."),
       ),
       el("div", { class: "row" }, el("button", { class: "primary", onclick: () => goWelcome("folder") }, "Get started")),
     );
