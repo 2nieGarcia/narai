@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Linux packages: `.deb` (Ubuntu, Debian, Mint), `.rpm` (Fedora, openSUSE) and `.AppImage` (any
+  distro), attached to each release next to the Windows installer under fixed names. The idle
+  check works on GNOME and KDE Plasma. Drift detection works on X11 only: Wayland does not let
+  apps read other apps' window titles, and Settings says so on a Wayland session.
+  ([#13](https://github.com/2nieGarcia/keel/issues/13))
+- Every push is tested on Ubuntu and Windows in GitHub Actions, and every release is built there.
+
 ## 0.2.0 beta — November 2026
 
 Everything on one screen, a pop-out timer, faster task entry, and a drift warning you can't miss.
