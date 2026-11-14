@@ -1,6 +1,7 @@
 // The pop-out lock-in timer: a big clock with pause, resume and stop. The session lives in Rust;
 // this page only shows it, and follows `focus-changed` so it matches the main window.
 // The finish chime plays in the main window only, so it sounds once.
+import "./theme.js";
 
 interface Focus {
   label: string | null;

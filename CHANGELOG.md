@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Theme selection in Settings: System (the default, light or dark following Windows), Keel light,
+  Keel dark, Paper, Midnight, Forest, Ocean, Sunset, High contrast and Mono. Paper, Forest,
+  Ocean, Sunset, High contrast and Mono also follow Windows light or dark. A theme applies at once
+  to the main window, the pop-out timer and the drift card, and is kept in `settings.json`; an
+  unknown name there falls back to System. ([#9](https://github.com/2nieGarcia/keel/issues/9))
+
 ## 0.2.0 beta — November 2026
 
 Everything on one screen, a pop-out timer, faster task entry, and a drift warning you can't miss.

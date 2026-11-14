@@ -1,5 +1,6 @@
 // Keel's screen. All logic lives in Rust; this file renders what the `screen` command returns and
 // sends the user's intent back. Every command answers with a fresh screen.
+import "./theme.js";
 
 type IsoDate = string;
 
@@ -32,7 +33,22 @@ interface Prefs {
   model: string;
   ollama_url: string;
   default_due: "none" | "today";
+  theme: string;
 }
+
+/** The themes style.css defines, as Rust's `THEMES` lists them. */
+const THEMES: [string, string][] = [
+  ["system", "System (follows Windows light or dark)"],
+  ["keel-light", "Keel light"],
+  ["keel-dark", "Keel dark"],
+  ["paper", "Paper"],
+  ["midnight", "Midnight (dark)"],
+  ["forest", "Forest"],
+  ["ocean", "Ocean"],
+  ["sunset", "Sunset"],
+  ["high-contrast", "High contrast"],
+  ["mono", "Mono"],
+];
 
 interface TodayView {
   date: IsoDate;
@@ -570,6 +586,11 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     el("option", { value: "today", selected: p.default_due === "today" }, "Today"),
   );
   const pauseOnDrift = el("input", { type: "checkbox", checked: p.pause_on_drift, onchange: () => set("pause_on_drift", pauseOnDrift.checked) });
+  const theme = el(
+    "select",
+    { onchange: () => set("theme", theme.value) },
+    ...THEMES.map(([value, label]) => el("option", { value, selected: p.theme === value }, label)),
+  );
   return el(
     "details",
     { class: "settings", ...keepOpen("settings") },
@@ -582,6 +603,13 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
       el("button", { onclick: () => chooseFolder(s.autostart) }, "Use another folder…"),
     ),
     el("label", { class: "check" }, autostart, " Open Keel when I sign in"),
+    el(
+      "label",
+      { class: "field" },
+      el("span", { class: "label" }, "Theme"),
+      theme,
+      el("span", { class: "meta" }, "Applies at once to every Keel window."),
+    ),
     el("h2", {}, "Lock in"),
     el("label", { class: "field" }, el("span", { class: "label" }, "Clock size"), clockSlider(p.clock_size)),
     number("idle_minutes", "Ask \"still working?\" after this many idle minutes", 240, "Counts input anywhere on the PC. 0 turns it off."),
