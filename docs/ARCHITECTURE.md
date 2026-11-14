@@ -154,7 +154,16 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
   sign-in; the window is shown only after first paint, and closing hides it to the tray, so every
   later open is instant.
-- **Nothing goes over the network.** No telemetry, no update check. Updates are a new installer.
+- **One request goes over the network, and only on click.** No telemetry, no background or
+  startup check. The **Check for updates** button in Settings sends one HTTPS
+  `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with
+  `User-Agent: Keel/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
+  ring, a 10 s timeout, no cookies, no identifiers beyond what any HTTPS request carries), reads
+  `tag_name` and compares it as numbers (0.10.0 > 0.9.0). Any failure (no network, a timeout, a
+  404 while the repository is private) shows "Couldn't check for updates".
+  **Download** opens `releases/latest/download/Keel_x64-setup.exe` in the browser; updates are
+  still a new installer run by the user (no in-place updater, which would need a signing key and
+  a `latest.json` per release). The Ollama client stays loopback-only.
 
 ## Roadmap
 

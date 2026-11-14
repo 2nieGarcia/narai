@@ -2,9 +2,12 @@
 
 Habits, tasks and focus time, kept as plain Markdown files in a folder you own.
 
-No account. No subscription. No server. No telemetry: nothing ever leaves your PC. (The optional
-task breakdown talks to a model running on this PC, never to the internet.) If you
-delete the app, you still have a readable, hand-editable record of what you did every day.
+No account. No subscription. No server. No telemetry: nothing about you, your vault or
+your use ever leaves your PC. (The optional task breakdown talks to a model running on this PC,
+never to the internet. The one request Keel makes to the internet is the **Check for updates**
+button in Settings, only when you click it: one HTTPS `GET` asking GitHub for the latest version
+number.) If you delete the app, you still have a readable, hand-editable record of what you did
+every day.
 
 > **Status: 0.2.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
 > folder synced or backed up. Not yet code-signed. "Keel" is a working title.
@@ -88,6 +91,13 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   install Ollama, then run `ollama pull llama3.2:1b`.
 - **Stats.** Always in view in their own card. The last 30 days: each habit's completion rate over the days it was scheduled, a
   day-by-day grid, and your focus time per day.
+- **Updates.** Settings shows the installed version. **Check for updates** sends one
+  `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with the header
+  `User-Agent: Keel/<version>` and nothing else about you, your vault or your use. It runs only
+  when you click it, never at startup or in the background. If a newer version exists,
+  **Download** opens its installer in your browser; running it installs over Keel and keeps your
+  folder and settings. While the repository is private the check always says "Couldn't check for
+  updates".
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and

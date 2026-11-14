@@ -10,6 +10,11 @@
   apps read other apps' window titles, and Settings says so on a Wayland session.
   ([#13](https://github.com/2nieGarcia/keel/issues/13))
 - Every push is tested on Ubuntu and Windows in GitHub Actions, and every release is built there.
+- **Check for updates** in Settings: shows the installed version and, when you click it, asks
+  GitHub for the latest release and says "You're up to date", "0.3.0 is available" with a
+  **Download** button, or "Couldn't check for updates". It sends one request and only on click:
+  nothing at startup or in the background, and nothing about you or your vault.
+  ([#8](https://github.com/2nieGarcia/keel/issues/8))
 
 ## 0.2.0 beta — November 2026
 
