@@ -56,6 +56,7 @@ type Screen =
       autostart: boolean;
       focus: Focus | null;
       prefs: Omit<Prefs, "distractions"> & { distractions: string[] };
+      drift_available: boolean;
     };
 
 type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "drift"; app: string };
@@ -588,7 +589,13 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     number("pause_minutes", "Ask to resume after a pause of this many minutes", 120, "0 turns it off."),
     number("drift_seconds", "Pull me back after this many seconds in a distraction", 600, "0 pulls you back the moment it opens."),
     el("label", { class: "check" }, pauseOnDrift, " Pause the timer while drifted"),
-    text("distractions", "Distractions (words in a window title)", "Only these words are checked, only during a lock-in, and nothing is saved."),
+    text(
+      "distractions",
+      "Distractions (words in a window title)",
+      s.drift_available
+        ? "Only these words are checked, only during a lock-in, and nothing is saved."
+        : "Drift detection isn't available on Wayland: it doesn't let apps read other windows' titles.",
+    ),
     el("h2", {}, "New tasks"),
     el(
       "label",
