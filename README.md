@@ -2,16 +2,23 @@
 
 Habits, tasks and focus time, kept as plain Markdown files in a folder you own.
 
-No account. No subscription. No server. No telemetry: nothing ever leaves your PC. (The optional
-task breakdown talks to a model running on this PC, never to the internet.) If you
-delete the app, you still have a readable, hand-editable record of what you did every day.
+No account. No subscription. No server. No telemetry: nothing about you, your vault or
+your use ever leaves your PC. (The optional task breakdown talks to a model running on this PC,
+never to the internet. The one request Keel makes to the internet is the **Check for updates**
+button in Settings, only when you click it: one HTTPS `GET` asking GitHub for the latest version
+number.) If you delete the app, you still have a readable, hand-editable record of what you did
+every day.
 
-> **Status: 0.2.0 beta, Windows only.** Usable every day, but expect rough edges and keep your
+> **Status: 0.2.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
 > folder synced or backed up. Not yet code-signed. "Keel" is a working title.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
 **[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x64-setup.exe)**
-(about 3 MB). Older versions and notes: [Releases](https://github.com/2nieGarcia/keel/releases).
+(about 3 MB). Linux:
+[.deb](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_amd64.deb) (Ubuntu, Debian,
+Mint), [.rpm](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x86_64.rpm) (Fedora,
+openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_amd64.AppImage)
+(any distro). Older versions and notes: [Releases](https://github.com/2nieGarcia/keel/releases).
 
 ---
 
@@ -25,6 +32,25 @@ delete the app, you still have a readable, hand-editable record of what you did 
    Obsidian vault.
 3. Leave **Open Keel when I sign in** ticked, and Keel is the first thing you see each morning.
    Closing the window keeps it in the tray, so reopening is instant.
+
+### Linux
+
+- **Ubuntu, Debian, Mint:** `sudo apt install ./Keel_amd64.deb`
+- **Fedora, openSUSE:** `sudo dnf install ./Keel_x86_64.rpm` (or `sudo zypper install`)
+- **Any distro:** `chmod +x Keel_amd64.AppImage`, then run it.
+
+Then pick a folder as above. What works depends on the desktop:
+
+- **Idle check:** works on GNOME and KDE Plasma (it asks the desktop over D-Bus). On other
+  desktops it may never fire.
+- **Pull me back (drift):** works on X11 only. **Wayland does not let apps read other apps'
+  window titles**, so on a Wayland session Keel cannot see that you switched to a distraction and
+  says so in Settings. Choose an "on Xorg" session at the login screen if you want it.
+- **Drift card and pop-out timer:** some Wayland compositors ignore "always on top" and window
+  positions, so the card may open behind other windows and the pop-out may not reopen where you
+  left it.
+- The tray icon needs `libayatana-appindicator`, which the .deb and .rpm pull in. GNOME hides tray
+  icons unless the AppIndicator extension is on (Ubuntu ships it on).
 
 ## What it does
 
@@ -68,6 +94,13 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   install Ollama, then run `ollama pull llama3.2:1b`.
 - **Stats.** Always in view in their own card. The last 30 days: each habit's completion rate over the days it was scheduled, a
   day-by-day grid, and your focus time per day.
+- **Updates.** Settings shows the installed version. **Check for updates** sends one
+  `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with the header
+  `User-Agent: Keel/<version>` and nothing else about you, your vault or your use. It runs only
+  when you click it, never at startup or in the background. If a newer version exists,
+  **Download** opens its installer in your browser; running it installs over Keel and keeps your
+  folder and settings. While the repository is private the check always says "Couldn't check for
+  updates".
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
@@ -75,7 +108,8 @@ disappears the moment you're back.
 
 ## Known limits in this beta
 
-- Windows only. The installer is not code-signed, so SmartScreen warns on first run.
+- Windows and Linux only. The Windows installer is not code-signed, so SmartScreen warns on
+  first run. On Linux, drift detection needs an X11 session (see [Linux](#linux)).
 - No calendar or events yet, no recurring tasks, and no way to delete a task from the app (edit
   `tasks.md` by hand).
 - Past days are read-only in the app. To fix a forgotten tick, edit that day's file.
@@ -131,7 +165,13 @@ disagree, the spec is right and the code is a bug.
 
 ## Development
 
-Needs Rust (stable, MSVC) with the Visual Studio C++ Build Tools, and Node.js.
+Needs Rust (stable, MSVC) with the Visual Studio C++ Build Tools, and Node.js. On Linux, Rust
+and Node.js plus `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+libssl-dev build-essential` (Debian/Ubuntu names).
+
+CI (`.github/workflows/ci.yml`) runs the tests, clippy, rustfmt and tsc on Ubuntu and Windows
+for every push. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the Windows
+installer and the Linux packages and attaches them to that release under fixed names.
 
 ```bash
 cargo test --workspace               # format, file and app logic

@@ -3,5 +3,6 @@ interface Window {
   __TAURI__: {
     core: { invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> };
     event: { listen<T>(event: string, handler: (e: { payload: T }) => void): Promise<() => void> };
+    app: { getVersion(): Promise<string> };
   };
 }

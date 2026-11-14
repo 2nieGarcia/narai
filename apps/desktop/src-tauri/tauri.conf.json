@@ -31,9 +31,15 @@
     "targets": ["nsis"],
     "publisher": "Antonio B. Garcia Jr.",
     "shortDescription": "Habits and tasks in plain Markdown files.",
+    "longDescription": "Keel keeps your habits, tasks and focus time as plain Markdown files in a folder you own. No account, no server, no telemetry.",
+    "category": "Productivity",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "windows": {
       "nsis": { "installMode": "currentUser" }
+    },
+    "linux": {
+      "deb": { "depends": ["libayatana-appindicator3-1"] },
+      "rpm": { "depends": ["libayatana-appindicator3.so.1()(64bit)"] }
     }
   }
 }

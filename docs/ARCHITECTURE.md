@@ -133,10 +133,37 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   because Keel itself comes to the front when the user looks at it.
   Nothing is ever blocked or closed: that would need admin rights or a browser extension, and
   would break "easy to install for everyone".
+- **The same probes on Linux**, in `focus.rs` behind `cfg(target_os = "linux")`, both pure Rust
+  (no C libraries to link). Idle asks the desktop over the session D-Bus (`zbus`, already pulled
+  in by the plugins): GNOME's `org.gnome.Mutter.IdleMonitor.GetIdletime` first, then
+  `org.freedesktop.ScreenSaver.GetSessionIdleTime` (KDE and others); no answer means no idle
+  check. The front window's title is X11's `_NET_ACTIVE_WINDOW`, then its `_NET_WM_NAME`
+  (`x11rb`), read only when `DISPLAY` is set and `WAYLAND_DISPLAY` is not. Wayland deliberately
+  hides other apps' windows, and XWayland only sees X11 apps, so a Wayland session has no drift
+  detection; the screen gets `drift_available: false` and says so next to the distraction list
+  instead of silently never firing. Wayland compositors may also ignore always-on-top and window
+  positions, which affects the drift card and the pop-out timer.
+- **Builds run on GitHub Actions.** Tauri cannot cross-compile Linux packages from Windows.
+  `ci.yml` runs fmt, clippy, the tests and tsc on Ubuntu and Windows for every push and pull
+  request. `release.yml` runs on a `v*` tag: it builds the NSIS installer on Windows and the
+  .deb, .rpm and AppImage on Ubuntu 22.04 (the oldest supported, for the widest glibc reach),
+  renames them to fixed names (`Keel_x64-setup.exe`, `Keel_amd64.deb`, `Keel_x86_64.rpm`,
+  `Keel_amd64.AppImage`) so `releases/latest/download/...` links never change, and uploads them
+  to the tag's release, creating it only if it is missing so hand-written notes survive. Run by
+  hand with `dry_run`, it only keeps the files as workflow artifacts.
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
   sign-in; the window is shown only after first paint, and closing hides it to the tray, so every
   later open is instant.
-- **Nothing goes over the network.** No telemetry, no update check. Updates are a new installer.
+- **One request goes over the network, and only on click.** No telemetry, no background or
+  startup check. The **Check for updates** button in Settings sends one HTTPS
+  `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with
+  `User-Agent: Keel/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
+  ring, a 10 s timeout, no cookies, no identifiers beyond what any HTTPS request carries), reads
+  `tag_name` and compares it as numbers (0.10.0 > 0.9.0). Any failure (no network, a timeout, a
+  404 while the repository is private) shows "Couldn't check for updates".
+  **Download** opens `releases/latest/download/Keel_x64-setup.exe` in the browser; updates are
+  still a new installer run by the user (no in-place updater, which would need a signing key and
+  a `latest.json` per release). The Ollama client stays loopback-only.
 
 ## Roadmap
 
@@ -146,8 +173,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   installer. ✅
 - **Next — a month of real use**, then only what was actually missed. Candidates: editing a past
   day's ticks, task delete with undo, recurring tasks, reminders.
-- **Release.** Code signing (SignPath Foundation is free for open source), a GitHub release
-  workflow, and macOS/Linux builds of the same code.
+- **Release.** A GitHub release workflow and Linux builds of the same code. ✅ Next: code
+  signing (SignPath Foundation is free for open source) and macOS.
 - **Later — Phone.** Only after the format has survived months of real use; until then, any
   Markdown editor on the synced folder works.
 
