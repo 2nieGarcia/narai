@@ -242,6 +242,17 @@ fn rename_moves_file_and_folder_together() {
 }
 
 #[test]
+fn rename_can_change_only_the_capitalisation() {
+    let dir = TempDir::new();
+    dir.write("tasks/school.md", "# school\n");
+    dir.write("tasks/school/math.md", "- [ ] hw\n");
+    rename_bucket(&dir.path("tasks"), "school", "School").unwrap();
+    let s = snapshot(&dir);
+    assert_eq!(s.vault.buckets, ["School", "School/math"]);
+    assert_eq!(dir.read("tasks/School/math.md"), "- [ ] hw\n");
+}
+
+#[test]
 fn rename_refuses_an_existing_target() {
     let dir = TempDir::new();
     dir.write("tasks/A.md", "# A\n");

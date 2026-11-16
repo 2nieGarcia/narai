@@ -72,8 +72,10 @@ pub fn rename_bucket(tasks_dir: &Path, from: &str, to: &str) -> Result<(), Error
         tasks_dir.join(format!("{from}.md")),
         tasks_dir.join(format!("{to}.md")),
     );
+    // Windows paths ignore case, so "school" -> "School" finds its own source as the target.
+    let case_only = from.to_lowercase() == to.to_lowercase();
     for target in [&to_dir, &to_file] {
-        if target.exists() {
+        if !case_only && target.exists() {
             return Err(Error::Exists(target.clone()));
         }
     }
@@ -142,6 +144,10 @@ pub fn delete_bucket(
         })?;
     }
     if bytes.is_some() {
+        // A sync may have added a task since it was read: keep the file rather than lose it.
+        if read_bytes(bucket_file)? != bytes {
+            return Err(Error::KeptChanging(bucket_file.into()));
+        }
         with_retry(|| fs::remove_file(bucket_file)).map_err(|e| io_error(bucket_file, e))?;
     }
     if has_folder {
