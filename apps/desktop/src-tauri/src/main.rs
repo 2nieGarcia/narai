@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use focus::{Alert, FocusStatus, Limits, Session};
 
+use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_weekday};
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
@@ -331,16 +332,128 @@ fn add_task(
     keel: State<Keel>,
     text: String,
     due: Option<String>,
+    bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, snapshot) = writable_vault(&keel)?;
     let due = match due.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
         Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
         None => None,
     };
-    keel_fs::edit(&vault.join("tasks.md"), Some(TASKS_FILE), |file| {
+    let (path, initial) = bucket_target(&vault, bucket.as_deref())?;
+    keel_fs::edit(&path, Some(&initial), |file| {
         edits::append_task(file, &text, due, snapshot.config.due_format)
     })
     .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// The file of a bucket (`None` or "" = `tasks.md`) and what a new one starts with.
+fn bucket_target(vault: &Path, bucket: Option<&str>) -> Result<(PathBuf, String), String> {
+    let segs = parse_bucket(bucket.unwrap_or(""))?;
+    let initial = if segs.is_empty() {
+        TASKS_FILE.to_string()
+    } else {
+        new_bucket_file(&segs)
+    };
+    Ok((vault.join(bucket_file(&segs)), initial))
+}
+
+/// True when bucket `to` sits below bucket `from`.
+fn inside(from: &str, to: &str) -> bool {
+    to.starts_with(&format!("{from}/"))
+}
+
+#[tauri::command]
+fn create_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    if parse_bucket(&path)?.is_empty() {
+        return Err("Name the bucket first.".into());
+    }
+    let (file, initial) = bucket_target(&vault, Some(&path))?;
+    if !keel_fs::create_file(&file, &initial).map_err(|e| e.to_string())? {
+        return Err(format!("There's already a bucket called {}.", path.trim()));
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn rename_bucket(
+    app: AppHandle,
+    keel: State<Keel>,
+    from: String,
+    to: String,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let from = parse_bucket(&from)?.join("/");
+    let to = parse_bucket(&to)?.join("/");
+    if from.is_empty() || to.is_empty() {
+        return Err("Name the bucket first.".into());
+    }
+    if inside(&from, &to) {
+        return Err("A bucket can't go inside itself.".into());
+    }
+    if from != to {
+        keel_fs::rename_bucket(&vault.join("tasks"), &from, &to).map_err(|e| match e {
+            keel_fs::Error::Exists(_) => format!("There's already a bucket called {to}."),
+            e => e.to_string(),
+        })?;
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let mut segs = parse_bucket(&path)?;
+    if segs.is_empty() {
+        return Err("Name the bucket first.".into());
+    }
+    let dir = vault.join("tasks").join(segs.join("/"));
+    let file = vault.join(bucket_file(&segs));
+    segs.pop();
+    let (parent, initial) = bucket_target(&vault, Some(&segs.join("/")))?;
+    keel_fs::delete_bucket(&file, &dir, &parent, &initial).map_err(|e| match e {
+        keel_fs::Error::NotEmpty(p) if p == dir => {
+            format!("Move or delete the buckets inside {path} first.")
+        }
+        keel_fs::Error::NotEmpty(p) => {
+            format!(
+                "{} has notes Keel can't move. Edit the file first.",
+                p.display()
+            )
+        }
+        keel_fs::Error::KeptChanging(p) => format!(
+            "{} changed while deleting it; its tasks were copied up, so check for doubles.",
+            p.display()
+        ),
+        e => e.to_string(),
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn move_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    bucket: Option<String>,
+    line: usize,
+    raw_text: String,
+    to: Option<String>,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let (source, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (target, initial) = bucket_target(&vault, to.as_deref())?;
+    if source != target {
+        keel_fs::move_task(&source, line, &raw_text, &target, &initial).map_err(|e| match e {
+            keel_fs::MoveError::Gone => TASK_MOVED.to_string(),
+            keel_fs::MoveError::Failed(e) => e.to_string(),
+            keel_fs::MoveError::Copied(e) => format!(
+                "Copied the task to {} but couldn't remove it from {}: {e}",
+                to.as_deref().unwrap_or("Tasks"),
+                bucket.as_deref().unwrap_or("Tasks")
+            ),
+        })?;
+    }
     Ok(build_screen(&app, &keel))
 }
 
@@ -351,8 +464,9 @@ fn set_task(
     line: usize,
     raw_text: String,
     done: bool,
+    bucket: Option<String>,
 ) -> Result<Screen, String> {
-    edit_task(&keel, line, &raw_text, |file, i| {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
         edits::set_task_done(file, i, done)
     })?;
     Ok(build_screen(&app, &keel))
@@ -365,8 +479,9 @@ fn rename_task(
     line: usize,
     raw_text: String,
     text: String,
+    bucket: Option<String>,
 ) -> Result<Screen, String> {
-    edit_task(&keel, line, &raw_text, |file, i| {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
         edits::set_task_text(file, i, &text)
     })?;
     Ok(build_screen(&app, &keel))
@@ -375,16 +490,16 @@ fn rename_task(
 /// Apply `change` to the task the view showed, wherever it is now (see `locate_task`).
 fn edit_task(
     keel: &Keel,
+    bucket: Option<&str>,
     line: usize,
     raw_text: &str,
     change: impl Fn(&str, usize) -> EditResult,
 ) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
+    let (path, _) = bucket_target(&vault, bucket)?;
     let mut gone = false;
-    keel_fs::edit(
-        &vault.join("tasks.md"),
-        None,
-        |file| match edits::locate_task(file, line, raw_text) {
+    keel_fs::edit(&path, None, |file| {
+        match edits::locate_task(file, line, raw_text) {
             Some(i) => change(file, i),
             None => {
                 gone = true;
@@ -393,8 +508,8 @@ fn edit_task(
                     changed: false,
                 }
             }
-        },
-    )
+        }
+    })
     .map_err(|e| e.to_string())?;
     if gone { Err(TASK_MOVED.into()) } else { Ok(()) }
 }
@@ -1054,8 +1169,9 @@ fn add_steps(
     line: usize,
     raw_text: String,
     steps: Vec<String>,
+    bucket: Option<String>,
 ) -> Result<Screen, String> {
-    edit_task(&keel, line, &raw_text, |file, i| {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
         edits::add_steps(file, i, &steps)
     })?;
     Ok(build_screen(&app, &keel))
@@ -1069,13 +1185,13 @@ fn set_step(
     raw_text: String,
     step: String,
     done: bool,
+    bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
+    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
     let mut gone = false;
-    keel_fs::edit(
-        &vault.join("tasks.md"),
-        None,
-        |file| match edits::locate_step(file, line, &raw_text, &step) {
+    keel_fs::edit(&path, None, |file| {
+        match edits::locate_step(file, line, &raw_text, &step) {
             Some(i) => edits::set_line_done(file, i, done),
             None => {
                 gone = true;
@@ -1084,8 +1200,8 @@ fn set_step(
                     changed: false,
                 }
             }
-        },
-    )
+        }
+    })
     .map_err(|e| e.to_string())?;
     if gone {
         return Err(TASK_MOVED.into());
@@ -1199,6 +1315,10 @@ fn main() {
             add_task,
             set_task,
             rename_task,
+            create_bucket,
+            rename_bucket,
+            delete_bucket,
+            move_task,
             set_autostart,
             open_vault,
             habits,
@@ -1229,6 +1349,32 @@ fn main() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn bucket_target_maps_root_and_nested() {
+        let v = Path::new("V");
+        assert_eq!(
+            bucket_target(v, None).unwrap(),
+            (v.join("tasks.md"), TASKS_FILE.to_string())
+        );
+        assert_eq!(bucket_target(v, Some("")).unwrap().0, v.join("tasks.md"));
+        let (p, init) = bucket_target(v, Some("School/Math")).unwrap();
+        assert_eq!(p, v.join("tasks/School/Math.md"));
+        assert_eq!(
+            init,
+            "# Math
+"
+        );
+        assert!(bucket_target(v, Some("a/..")).is_err());
+    }
+
+    #[test]
+    fn inside_means_strictly_below() {
+        assert!(inside("a", "a/b"));
+        assert!(!inside("a", "ab"));
+        assert!(!inside("a", "a"));
+        assert!(!inside("a/b", "a"));
+    }
 
     #[test]
     fn settings_saved_before_default_due_existed_keep_no_date() {

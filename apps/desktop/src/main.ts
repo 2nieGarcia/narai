@@ -18,6 +18,7 @@ interface Task {
   raw_text: string;
   done: boolean;
   due: IsoDate | null;
+  bucket: string;
   line_index: number;
   steps: { text: string; done: boolean; line_index: number }[];
 }
@@ -55,6 +56,7 @@ interface TodayView {
   habits: HabitToday[];
   tasks: Task[];
   orphans: { date: IsoDate; text: string }[];
+  buckets: string[];
   focus_minutes: number;
   duplicate_names: string[];
 }
@@ -381,11 +383,12 @@ function todayView(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     el(
       "section",
       { ariaLabel: "Tasks" },
-      el("h2", {}, "Tasks"),
+      el("div", { class: "panel-head" }, el("h2", {}, "Tasks"), writable && newBucketButton()),
       writable && addTaskForm(),
       open.length === 0
         ? el("p", { class: "muted empty" }, "Nothing open.")
-        : el("ul", { class: "list" }, ...open.map((t) => taskRow(t, today.date, writable))),
+        : open.some((t) => t.bucket === "") && el("ul", { class: "list" }, ...open.filter((t) => t.bucket === "").map((t) => taskRow(t, today.date, writable))),
+      ...today.buckets.filter((b) => !b.includes("/")).map((b) => bucketNode(b, open, today, writable)),
       done.length > 0 &&
         el(
           "details",
@@ -425,6 +428,70 @@ function keepOpen(key: string): Partial<HTMLDetailsElement> {
       else openFolds.delete(key);
     },
   };
+}
+
+/** The bucket picked in the add form; a module variable so it survives re-renders. */
+let addBucket = "";
+
+const bucketLabel = (path: string) => path.replaceAll("/", " › ");
+
+/** "New bucket" button that turns into an inline name field. */
+function newBucketButton(): HTMLElement {
+  const button = el("button", { onclick: () => {
+    const input = el("input", { type: "text", placeholder: "School/Math", ariaLabel: "New bucket name" });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") act("create_bucket", { path: input.value });
+      if (e.key === "Escape") show(current!);
+    });
+    button.replaceWith(input);
+    input.focus();
+  } }, "New bucket");
+  return button;
+}
+
+/** One bucket: its open tasks, then the buckets inside it. Rename and Delete sit in the summary. */
+function bucketNode(path: string, open: Task[], today: TodayView, writable: boolean): HTMLElement {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  const count = open.filter((t) => t.bucket === path || t.bucket.startsWith(`${path}/`)).length;
+  const own = open.filter((t) => t.bucket === path);
+  const kids = today.buckets.filter((b) => b.startsWith(`${path}/`) && !b.slice(path.length + 1).includes("/"));
+  const label = el("span", { class: "bucket-name" }, `${name} (${count})`);
+  const tools = el("span", { class: "bucket-tools" });
+  const stop = (fn: () => void) => (e: Event) => { e.preventDefault(); e.stopPropagation(); fn(); };
+  if (writable) {
+    const rename = () => {
+      const input = el("input", { type: "text", value: path, ariaLabel: `Rename ${name}` });
+      input.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation(); // keep Space from toggling the <details>
+        if (e.key === "Enter") act("rename_bucket", { from: path, to: input.value });
+        if (e.key === "Escape") show(current!);
+      });
+      label.replaceWith(input);
+      tools.hidden = true;
+      input.focus();
+    };
+    const remove = () => {
+      const sure = el("span", { class: "bucket-confirm", role: "alert" },
+        `Delete ${name}? Its tasks move up to ${parent ? parent.slice(parent.lastIndexOf("/") + 1) : "Tasks"}. `,
+        el("button", { onclick: stop(() => act("delete_bucket", { path })) }, "Delete"),
+        el("button", { onclick: stop(() => show(current!)) }, "Keep"),
+      );
+      tools.replaceWith(sure);
+    };
+    tools.append(
+      el("button", { class: "link", onclick: stop(rename) }, "Rename"),
+      el("button", { class: "link", onclick: stop(remove) }, "Delete"),
+    );
+  }
+  return el(
+    "details",
+    { class: "bucket", ...keepOpen(`bucket:${path}`) },
+    el("summary", {}, label, tools),
+    own.length > 0 && el("ul", { class: "list" }, ...own.map((t) => taskRow(t, today.date, writable))),
+    ...kids.map((b) => bucketNode(b, open, today, writable)),
+  );
 }
 
 function healthBanner(s: Extract<Screen, { screen: "today" }>): HTMLElement | null {
@@ -489,7 +556,7 @@ function suggestSteps(t: Pick<Task, "raw_text" | "text">): void {
 }
 
 function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
-  const target = { line: t.line_index, rawText: t.raw_text };
+  const target = { line: t.line_index, rawText: t.raw_text, bucket: t.bucket };
   const box = el("input", {
     type: "checkbox",
     checked: t.done,
@@ -518,11 +585,13 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
         { class: "text" },
         el("span", { class: "name" }, t.text),
         due && el("span", { class: `due ${due.tone}` }, due.text),
+        t.done && t.bucket && el("span", { class: "meta" }, bucketLabel(t.bucket)),
       ),
     ),
     t.steps.length > 0
       ? el("span", { class: "steps-count" }, `${done}/${t.steps.length} steps`)
       : writable && el("button", { class: "steps-toggle", ariaExpanded: String(showSteps), onclick: toggle }, "Steps"),
+    writable && moveSelect(t, target),
     writable && el("button", { class: "icon", ariaLabel: `Edit "${t.text}"`, title: "Edit", onclick: () => edit() }, "✎"),
   );
   const row = el("li", { class: t.done ? "item task done" : "item task" }, line, showSteps && stepsBlock(t, writable));
@@ -539,10 +608,24 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
   return row;
 }
 
+/** "Move to…" menu: Tasks plus every other bucket. Absent when the vault has no buckets. */
+function moveSelect(t: Task, target: { line: number; rawText: string; bucket: string }): HTMLElement | null {
+  const buckets = current?.screen === "today" ? current.today.buckets : [];
+  if (buckets.length === 0) return null;
+  const dests: [string, string][] = [["", "Tasks"], ...buckets.map((b): [string, string] => [b, bucketLabel(b)])];
+  const select = el(
+    "select",
+    { class: "move", ariaLabel: `Move "${t.text}"`, onchange: () => act("move_task", { ...target, to: select.value || null }) },
+    el("option", { value: "__", textContent: "Move to…", selected: true, disabled: true }),
+    ...dests.filter(([b]) => b !== t.bucket).map(([b, l]) => el("option", { value: b, textContent: l })),
+  );
+  return select;
+}
+
 /** A task's steps, inline: tick the real ones, and review suggested ones before they are saved.
  *  Suggestions are editable and removable, and you can always add your own. */
 function stepsBlock(t: Task, writable: boolean): HTMLElement {
-  const target = { line: t.line_index, rawText: t.raw_text };
+  const target = { line: t.line_index, rawText: t.raw_text, bucket: t.bucket };
   const draft = drafts.get(t.raw_text);
   const saved = t.steps.map((s) => {
     const box = el("input", {
@@ -625,6 +708,15 @@ function addTaskForm(): HTMLElement {
   const s = current?.screen === "today" ? current : null;
   const today = s?.today.date ?? "";
   const text = el("input", { type: "text", placeholder: "Add a task", ariaLabel: "New task", class: "grow", required: true });
+  const known = s?.today.buckets ?? [];
+  if (!known.includes(addBucket)) addBucket = "";
+  const bucketPick = el(
+    "select",
+    { ariaLabel: "Bucket", class: "bucket-pick", onchange: () => { addBucket = bucketPick.value; } },
+    el("option", { value: "", textContent: "No bucket" }),
+    ...known.map((b) => el("option", { value: b, textContent: bucketLabel(b) })),
+  );
+  bucketPick.value = addBucket;
   const due = el("input", { type: "date", ariaLabel: "Other due date" });
   const other = el("label", { class: "chip other" }, "Other… ", due);
   // The picked date lives in the date input, so it always shows the exact day that will be saved.
@@ -656,7 +748,7 @@ function addTaskForm(): HTMLElement {
         e.preventDefault();
         const entered = text.value.trim();
         if (!entered) return;
-        act("add_task", { text: entered, due: due.value || null }).then(() => {
+        act("add_task", { text: entered, due: due.value || null, bucket: bucketPick.value || null }).then(() => {
           // Suggest first steps for the new task right away; they wait for approval inline.
           const s = current?.screen === "today" ? current : null;
           const added = s?.today.tasks.filter((x) => !x.done && x.text === entered).at(-1);
@@ -665,6 +757,7 @@ function addTaskForm(): HTMLElement {
       },
     },
     text,
+    s && s.today.buckets.length > 0 && bucketPick,
     el("button", { type: "submit" }, "Add"),
     el("div", { class: "chips", role: "group", ariaLabel: "Due date" }, ...chips, other),
   );
@@ -1099,7 +1192,7 @@ function nowItem(t: TodayView): { name: string; detail: string; tick: () => void
   const asTask = (x: Task) => ({
     name: x.text,
     detail: x.due ? dueLabel(x.due, t.date).text : "Task",
-    tick: () => act("set_task", { line: x.line_index, rawText: x.raw_text, done: true }),
+    tick: () => act("set_task", { line: x.line_index, rawText: x.raw_text, bucket: x.bucket, done: true }),
   });
   if (habit) return asHabit(habit);
   if (due) return asTask(due);
