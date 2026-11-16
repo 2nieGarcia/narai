@@ -7,6 +7,7 @@
 //! The normative description of everything here is spec/FORMAT.md. If the two disagree, the spec
 //! is correct and this is a bug.
 
+pub mod buckets;
 pub mod checkbox;
 pub mod conflicts;
 pub mod daily;

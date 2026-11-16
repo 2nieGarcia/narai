@@ -65,6 +65,8 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   plus your open tasks, with overdue and due-today ones first. Adding a task takes one click for
   the date: **Today**, **Tomorrow**, **This week** (this Sunday), **No date**, or **Other…** to
   pick one, then Enter.
+  Group tasks into **buckets** (School, School/Math) with **New bucket**; each is a file under
+  `tasks/`. Pick a bucket when adding a task, or move one later with **Move to…**.
 - **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
   and when you will do it, right in the Habits card. Rename one and its history still counts;
   archive one and nothing is deleted.

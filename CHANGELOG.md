@@ -4,6 +4,10 @@
 
 ### New
 
+- Task buckets: group tasks into nested buckets such as School and School/Math. Each bucket is a
+  Markdown file under `tasks/`, so a vault without them is unchanged. Create, rename and delete
+  buckets, add a task straight into one, and move tasks between them from the Tasks card.
+  ([#16](https://github.com/2nieGarcia/keel/issues/16))
 - Linux packages: `.deb` (Ubuntu, Debian, Mint), `.rpm` (Fedora, openSUSE) and `.AppImage` (any
   distro), attached to each release next to the Windows installer under fixed names. The idle
   check works on GNOME and KDE Plasma. Drift detection works on X11 only: Wayland does not let

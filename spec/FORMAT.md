@@ -43,6 +43,7 @@ Vault/
 ├── daily/
 │   └── 2026-09-08.md           Record of one day. Canonical completion record.
 ├── tasks.md                    Flat task list, open and done.
+├── tasks/                      Optional buckets: one Markdown file per bucket, nested in folders.
 ├── archive/                    Files moved here by explicit user action only.
 └── habits.config.md            Vault-level settings. Optional.
 ```
@@ -203,6 +204,21 @@ Readers **must** accept all three of these forms:
 Writers **must** emit exactly one, selected by `task_date_format` in `habits.config.md`
 (`plain` by default, or `emoji` for Obsidian Tasks interoperability).
 
+### 5.1 Buckets
+
+Buckets group tasks, like projects. They are optional: a vault with no `tasks/` folder is exactly
+a version-1 vault.
+
+- `tasks.md` is the root bucket. Its bucket path is the empty string.
+- Every other bucket is a Markdown file under `tasks/`. The bucket `School` is `tasks/School.md`
+  and `School/Math` is `tasks/School/Math.md`. Bucket paths use `/` as separator.
+- A folder under `tasks/` is a bucket even with no file of the same name. Every ancestor of a
+  bucket is a bucket: `tasks/School/Math.md` alone yields `School` and `School/Math`.
+- A new bucket file starts as `# <last segment>`.
+- Each bucket file uses the task grammar of this section, steps included.
+- Readers **must** ignore files under `tasks/` that do not end in `.md`. Sync conflict copies
+  under `tasks/` are surfaced and never parsed (section 10).
+
 ---
 
 ## 6. Dates
@@ -322,6 +338,6 @@ migration.
 
 ## 12. Deliberately absent from version 1
 
-Recurring tasks, projects, tags, priorities, reminders, quantities as structured numbers,
+Recurring tasks, tags, priorities, reminders, quantities as structured numbers,
 routines, and journal entries. Each is a plausible addition; none is needed to
 answer "what should I do today, and am I becoming who I said I wanted to be?"

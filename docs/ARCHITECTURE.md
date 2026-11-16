@@ -60,6 +60,12 @@ adds an alias, and an unmatched line becomes an orphan that is surfaced and neve
 different timezones or with skewed clocks cannot disagree about which day a completion belongs to.
 This removes a whole category of sync bug by construction rather than by careful handling.
 
+### Buckets are files, and a move copies before it removes
+
+A bucket is a Markdown file under `tasks/` (`School/Math` is `tasks/School/Math.md`); `tasks.md`
+stays the root. Moving a task writes it to the target file first, then removes it from the source,
+so a crash or a sync conflict can leave a double but never lose the task.
+
 ### Sync is a filesystem problem, not a server problem
 
 The app ships no sync code and knows about no provider. It runs on top of Syncthing, iCloud Drive,

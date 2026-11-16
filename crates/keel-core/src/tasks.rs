@@ -31,6 +31,8 @@ pub struct Task {
     pub due: Option<NaiveDate>,
     pub line_index: usize,
     pub steps: Vec<Step>,
+    /// Bucket path ("" for tasks.md). Set by the loader; parse_tasks leaves it empty.
+    pub bucket: String,
 }
 
 /// One small step of a task: an indented checkbox directly under it.
@@ -107,6 +109,7 @@ pub fn parse_tasks(text: &str) -> Vec<Task> {
                     due,
                     line_index: i,
                     steps: Vec::new(),
+                    bucket: String::new(),
                 });
                 in_task = true;
             }

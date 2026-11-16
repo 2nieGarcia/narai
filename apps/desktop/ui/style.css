@@ -330,3 +330,11 @@ h3 { font-size: 0.9rem; font-weight: 600; margin: 1.25rem 0 0.4rem; }
 /* The drift card: a small window on top of a distraction. */
 body.drift-card { margin: 0; padding: 1.1rem 1.3rem; border: 2px solid var(--accent); border-radius: 12px; box-sizing: border-box; height: 100vh; background: var(--surface); user-select: none; }
 .drift-text { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.3rem; }
+
+/* Buckets: nested folds of tasks; colours come from the theme tokens. */
+details.bucket { margin: 0.5rem 0 0.25rem; }
+details.bucket details.bucket { margin-left: 0.75rem; }
+details.bucket > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; color: var(--text); }
+details.bucket .bucket-tools { margin-left: auto; display: inline-flex; gap: 0.5rem; }
+details.bucket .bucket-confirm { margin-left: auto; color: var(--warn); }
+select.move, select.bucket-pick { max-width: 9rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 0.25rem; }

@@ -15,7 +15,9 @@ use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
 use crate::habit::normalise_key;
 use crate::habit::{Schedule, parse_habit};
 use crate::tasks::{DueFormat, format_task_line};
-use crate::text::{Doc, insert_lines, is_continuation, join_lines, one_line, split_lines};
+use crate::text::{
+    Doc, insert_lines, is_continuation, join_lines, one_line, remove_lines, split_lines,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditResult {
@@ -104,6 +106,47 @@ pub fn append_task(
     let len = doc.lines.len();
     let at = last_top_level_checkbox(&doc, 0, len).map_or(len, |i| end_of_entry(&doc, i, len));
     insert_lines(&mut doc, at, &[format_task_line(trimmed, due, format)]);
+    changed(&doc)
+}
+
+/// The lines of the task entry at `line_index`: the task line plus its steps and continuation lines
+/// (the same span `end_of_entry` uses). Empty when that line is not a top-level task.
+pub fn task_entry(text: &str, line_index: usize) -> Vec<String> {
+    let doc = split_lines(text);
+    entry_span(&doc, line_index).map_or_else(Vec::new, |r| {
+        doc.lines[r].iter().map(|l| l.text.clone()).collect()
+    })
+}
+
+/// The line range of the top-level task entry starting at `index`.
+fn entry_span(doc: &Doc, index: usize) -> Option<std::ops::Range<usize>> {
+    let line = doc.lines.get(index)?;
+    parse_checkbox(&line.text)
+        .filter(|b| b.is_top_level())
+        .map(|_| index..end_of_entry(doc, index, doc.lines.len()))
+}
+
+/// Remove the task entry at `line_index` (task line + its steps/continuation). Unchanged when that
+/// line is not a top-level task. Every other line, and every line ending, stays byte-identical.
+pub fn remove_task(text: &str, line_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(span) = entry_span(&doc, line_index) else {
+        return unchanged(text);
+    };
+    remove_lines(&mut doc, span.start, span.end);
+    changed(&doc)
+}
+
+/// Append an entry (as returned by `task_entry`) after the last task in the file, exactly where
+/// `append_task` would put a new task line.
+pub fn append_entry(text: &str, entry: &[String]) -> EditResult {
+    if entry.is_empty() {
+        return unchanged(text);
+    }
+    let mut doc = split_lines(text);
+    let len = doc.lines.len();
+    let at = last_top_level_checkbox(&doc, 0, len).map_or(len, |i| end_of_entry(&doc, i, len));
+    insert_lines(&mut doc, at, entry);
     changed(&doc)
 }
 
