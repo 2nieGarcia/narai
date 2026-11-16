@@ -416,15 +416,11 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
         keel_fs::Error::NotEmpty(p) if p == dir => {
             format!("Move or delete the buckets inside {path} first.")
         }
-        keel_fs::Error::NotEmpty(p) => {
-            format!(
-                "{} has notes Keel can't move. Edit the file first.",
-                p.display()
-            )
+        keel_fs::Error::NotEmpty(_) => {
+            format!("{path} has notes Keel can't move. Edit its file first.")
         }
-        keel_fs::Error::KeptChanging(p) => format!(
-            "{} changed while deleting it; its tasks were copied up, so check for doubles.",
-            p.display()
+        keel_fs::Error::KeptChanging(_) => format!(
+            "{path} changed while deleting it; its tasks were copied up, so check for doubles."
         ),
         e => e.to_string(),
     })?;
