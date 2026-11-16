@@ -25,6 +25,8 @@ pub struct Vault {
     pub days: Vec<DailyLog>,
     /// Every task in tasks.md, in file order.
     pub tasks: Vec<Task>,
+    /// Every bucket path, sorted, implicit parents included.
+    pub buckets: Vec<String>,
 }
 
 /// Vault-level settings from habits.config.md. Absence of the file or of a key means the default.
@@ -94,6 +96,8 @@ pub struct TodayView {
     pub focus_minutes: u32,
     pub habits: Vec<HabitToday>,
     pub tasks: Vec<Task>,
+    /// Every bucket path, sorted, implicit parents included.
+    pub buckets: Vec<String>,
     pub orphans: Vec<OrphanLine>,
     pub duplicate_names: Vec<String>,
 }
@@ -196,6 +200,7 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
             .sum(),
         habits,
         tasks,
+        buckets: vault.buckets.clone(),
         orphans,
         duplicate_names: find_duplicate_keys(&vault.habits),
     }

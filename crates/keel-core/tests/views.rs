@@ -49,6 +49,7 @@ fn vault() -> Vault {
         tasks: parse_tasks(
             "# Tasks\n- [ ] Someday thing\n- [x] Done thing (due 2026-09-01)\n- [ ] Later (due 2026-09-20)\n- [ ] Overdue (due 2026-09-05)\n- [ ] Due today (due 2026-09-09)\n",
         ),
+        ..Vault::default()
     }
 }
 

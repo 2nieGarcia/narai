@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 
 use keel_core::checkbox::parse_checkbox;
-use keel_core::edits::{EditResult, append_task, set_habit_done, set_line_done, set_task_text};
+use keel_core::edits::{
+    EditResult, append_task, remove_task, set_habit_done, set_line_done, set_task_text, task_entry,
+};
 use keel_core::tasks::DueFormat;
 use keel_core::text::{join_lines, split_lines};
 use proptest::prelude::*;
@@ -273,4 +275,27 @@ fn set_line_done_leaves_a_custom_status_alone_when_asked_to_mark_not_done() {
         }
     );
     assert_eq!(set_line_done(text, 0, true).text, "- [x] Half finished\n");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn remove_task_drops_exactly_the_entry_span(text in document(), raw_index in any::<usize>()) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+        let entry = task_entry(&text, target);
+        let result = remove_task(&text, target);
+        if entry.is_empty() {
+            prop_assert!(!result.changed);
+            prop_assert_eq!(result.text, text);
+            return Ok(());
+        }
+        let after = split_lines(&result.text);
+        let mut expected = before.lines.clone();
+        expected.drain(target..target + entry.len());
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines, expected);
+    }
 }

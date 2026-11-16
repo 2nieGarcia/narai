@@ -129,3 +129,12 @@ pub(crate) fn one_line(text: &str) -> String {
 pub(crate) fn is_continuation(line: &str) -> bool {
     line.starts_with(char::is_whitespace) && !line.trim().is_empty()
 }
+
+/// Remove lines `start..end`. Every remaining line keeps its own ending, so removing the final
+/// line of "a\n- [ ] x" leaves "a\n".
+pub fn remove_lines(doc: &mut Doc, start: usize, end: usize) {
+    let end = end.min(doc.lines.len());
+    if start < end {
+        doc.lines.drain(start..end);
+    }
+}

@@ -5,6 +5,11 @@
 //! retries for Windows' transient locks, unreadable files quarantined and never written, conflict
 //! copies surfaced and never touched, and no file held open longer than one read or write.
 
+mod bucket_ops;
+
+pub use bucket_ops::{MoveError, create_file, delete_bucket, move_task, rename_bucket};
+
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
@@ -45,6 +50,10 @@ pub enum Error {
     KeptChanging(PathBuf),
     /// Another program kept the file locked (or it is read-only) past the retry budget.
     Locked(PathBuf),
+    /// A move or rename would land on something that is already there.
+    Exists(PathBuf),
+    /// A bucket cannot be deleted while this file or folder holds anything but tasks.
+    NotEmpty(PathBuf),
     Io(PathBuf, io::Error),
 }
 
@@ -67,6 +76,8 @@ impl fmt::Display for Error {
                 "{} is locked by another program or read-only",
                 p.display()
             ),
+            Error::Exists(p) => write!(f, "{} already exists", p.display()),
+            Error::NotEmpty(p) => write!(f, "{} holds more than tasks", p.display()),
             Error::Io(p, e) => write!(f, "{}: {e}", p.display()),
         }
     }
@@ -158,6 +169,16 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
         Read::Text(text) => s.vault.tasks = parse_tasks(&text),
     }
 
+    let mut buckets = BTreeSet::new();
+    walk_buckets(&root.join("tasks"), "", 0, &mut s, &mut buckets);
+    // Every ancestor of a bucket is a bucket too.
+    let ancestors: Vec<String> = buckets
+        .iter()
+        .flat_map(|b| b.match_indices('/').map(|(i, _)| b[..i].to_string()))
+        .collect();
+    buckets.extend(ancestors);
+    s.vault.buckets = buckets.into_iter().collect();
+
     let config = match read_text(&root.join("habits.config.md")) {
         Read::Missing => Some(Config::default()),
         Read::Text(text) => parse_config(&text),
@@ -176,6 +197,62 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
     }
 
     Ok(s)
+}
+
+const MAX_BUCKET_DEPTH: usize = 32;
+
+/// Walk `tasks/` (spec section 5.1): folders are buckets, `.md` files are buckets whose tasks are
+/// loaded, conflict copies are only listed. Symlinks and other files are skipped. `rel` is the
+/// bucket path of `dir`, "" at the top.
+fn walk_buckets(
+    dir: &Path,
+    rel: &str,
+    depth: usize,
+    s: &mut Snapshot,
+    buckets: &mut BTreeSet<String>,
+) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| Some((e.file_name().into_string().ok()?, e)))
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, entry) in entries {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path_rel = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        if kind.is_dir() {
+            if depth < MAX_BUCKET_DEPTH {
+                buckets.insert(path_rel.clone());
+                walk_buckets(&entry.path(), &path_rel, depth + 1, s, buckets);
+            }
+        } else if kind.is_file() && name.ends_with(".md") {
+            let file_rel = format!("tasks/{path_rel}");
+            if detect_conflict(&name, false).is_some() {
+                s.conflicts.push(file_rel);
+                continue;
+            }
+            match read_text(&entry.path()) {
+                Read::Missing => {}
+                Read::Unreadable => s.unreadable.push(file_rel),
+                Read::Text(text) => {
+                    let bucket = path_rel.strip_suffix(".md").unwrap_or(&path_rel);
+                    buckets.insert(bucket.to_string());
+                    for mut task in parse_tasks(&text) {
+                        task.bucket = bucket.to_string();
+                        s.vault.tasks.push(task);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Apply `intent` to the file at `path` and save the result. Returns whether anything was written.
