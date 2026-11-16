@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 beta — November 2026
+
+Buckets for tasks, themes, a first-run welcome, Check for updates, and Linux packages. Your files and their format stay compatible: a vault without buckets is unchanged.
 
 ### New
 

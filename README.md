@@ -9,7 +9,7 @@ button in Settings, only when you click it: one HTTPS `GET` asking GitHub for th
 number.) If you delete the app, you still have a readable, hand-editable record of what you did
 every day.
 
-> **Status: 0.2.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
+> **Status: 0.3.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
 > folder synced or backed up. Not yet code-signed. "Keel" is a working title.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
