@@ -9,7 +9,7 @@
 //! replacing it atomically are the filesystem layer's job, not this module's.
 
 use crate::checkbox::{parse_checkbox, set_checkbox_done};
-use crate::daily::{Section, SectionName, entries_in, find_section, split_note};
+use crate::daily::{Section, SectionName, entries_in, find_section, focus_in, split_note};
 use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
 use crate::habit::normalise_key;
@@ -479,6 +479,50 @@ pub fn append_focus(text: &str, minutes: u32, label: Option<&str>) -> EditResult
             insert_lines(&mut doc, at, &[line]);
         }
     }
+    changed(&doc)
+}
+
+/// The line of the session the view showed, if it is still that session in `## Focus`.
+pub fn locate_focus(
+    text: &str,
+    line_index: usize,
+    minutes: u32,
+    label: Option<&str>,
+) -> Option<usize> {
+    let doc = split_lines(text);
+    let section = find_section(&doc, SectionName::Focus)?;
+    focus_in(&doc, Some(&section))
+        .iter()
+        .find(|e| e.line_index == line_index)
+        .filter(|e| e.minutes == minutes && e.label.as_deref() == label)
+        .map(|e| e.line_index)
+}
+
+/// Rewrite one session line in writer form, `- 25m` or `- 25m — label`.
+pub fn set_focus(text: &str, line_index: usize, minutes: u32, label: Option<&str>) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(line) = doc.lines.get_mut(line_index).filter(|_| minutes > 0) else {
+        return unchanged(text);
+    };
+    let label = label.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
+    let next = match label.filter(|l| !l.is_empty()) {
+        Some(label) => format!("- {minutes}m — {label}"),
+        None => format!("- {minutes}m"),
+    };
+    if next == line.text {
+        return unchanged(text);
+    }
+    line.text = next;
+    changed(&doc)
+}
+
+/// Remove one session line.
+pub fn remove_focus(text: &str, line_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    if line_index >= doc.lines.len() {
+        return unchanged(text);
+    }
+    remove_lines(&mut doc, line_index, line_index + 1);
     changed(&doc)
 }
 

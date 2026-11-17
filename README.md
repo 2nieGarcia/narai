@@ -81,7 +81,9 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   it over other apps). Pauses don't count toward your time, and a long pause gets a gentle
   "resume or finish?". If the PC sees no keyboard or mouse input for a while, Keel asks whether to
   break the task down smaller. When it ends (or you stop early), the minutes are written to that
-  day's file. **Pop out** moves the clock into its own window you can drag to a second monitor and
+  day's file. **Stop, don't log** throws a session away instead. Today's logged sessions are listed
+  under Last 30 days, where you can edit or delete them (today only: past days are read-only).
+  **Pop out** moves the clock into its own window you can drag to a second monitor and
   resize; it reopens where you left it, and the main screen stays fully usable meanwhile.
 - **Pull me back.** During a lock-in, Keel checks the title of the window in front against a short
   list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar

@@ -59,6 +59,7 @@ interface TodayView {
   orphans: { date: IsoDate; text: string }[];
   buckets: string[];
   focus_minutes: number;
+  focus_log: { minutes: number; label: string | null; line_index: number }[];
   duplicate_names: string[];
 }
 
@@ -1114,10 +1115,10 @@ function refresh(): void {
 }
 
 window.addEventListener("focus", refresh);
-window.__TAURI__.event.listen<{ minutes: number; error: string | null }>("focus-finished", (e) => {
-  const { minutes, error } = e.payload;
+window.__TAURI__.event.listen<{ minutes: number; discarded: boolean; error: string | null }>("focus-finished", (e) => {
+  const { minutes, discarded, error } = e.payload;
   if (minutes > 0 && !error) chime();
-  notice = error ? `Lock-in not logged: ${error}` : minutes > 0 ? `Locked in for ${minutes}m. Logged.` : "Stopped before a full minute, so nothing was logged.";
+  notice = discarded ? "Stopped. Nothing was logged." : error ? `Lock-in not logged: ${error}` : minutes > 0 ? `Locked in for ${minutes}m. Logged.` : "Stopped before a full minute, so nothing was logged.";
   pinned = false;
   invoke<Screen>("screen").then(show);
 });
@@ -1161,6 +1162,46 @@ function hours(minutes: number): string {
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+let editingFocus: number | null = null;
+let deletingFocus: number | null = null;
+
+/** Today's logged sessions, editable only while the day is today and the vault is writable. */
+function sessionsList(): Child {
+  const log = current?.screen === "today" ? current.today.focus_log : [];
+  if (log.length === 0) return null;
+  const writable = current?.screen === "today" && !current.read_only;
+  const row = (f: (typeof log)[number]) => {
+    const key = { line: f.line_index, minutes: f.minutes, label: f.label };
+    if (editingFocus === f.line_index) {
+      const mins = el("input", { type: "number", min: "1", max: "600", value: String(f.minutes), ariaLabel: "Minutes" });
+      const label = el("input", { type: "text", value: f.label ?? "", ariaLabel: "Label" });
+      const save = () => {
+        const n = Number(mins.value);
+        if (!Number.isInteger(n) || n < 1 || n > 600) {
+          notice = "A session lasts a whole number of minutes, from 1 to 600.";
+          show(current!);
+          return;
+        }
+        editingFocus = null;
+        act("edit_focus", { ...key, newMinutes: n, newLabel: label.value.trim() || null });
+      };
+      return el("li", { class: "item" }, mins, label,
+        el("button", { class: "primary", onclick: save }, "Save"),
+        el("button", { onclick: () => { editingFocus = null; show(current!); } }, "Cancel"));
+    }
+    if (deletingFocus === f.line_index) {
+      return el("li", { class: "item" }, el("span", { class: "meta grow" }, "Delete this session?"),
+        el("button", { onclick: () => { deletingFocus = null; act("delete_focus", key); } }, "Delete"),
+        el("button", { class: "primary", onclick: () => { deletingFocus = null; show(current!); } }, "Keep"));
+    }
+    return el("li", { class: "item" },
+      el("span", { class: "text grow" }, f.label ? `${f.minutes}m — ${f.label}` : `${f.minutes}m`),
+      writable && el("button", { class: "link", onclick: () => { editingFocus = f.line_index; deletingFocus = null; show(current!); } }, "Edit"),
+      writable && el("button", { class: "link", onclick: () => { deletingFocus = f.line_index; editingFocus = null; show(current!); } }, "Delete"));
+  };
+  return el("div", {}, el("h4", {}, "Today's sessions"), el("ul", { class: "list" }, ...log.map(row)));
+}
+
 /** The last 30 days. Rates over scheduled days only, and deliberately no streaks. */
 function statsView(s: Stats | string | null): HTMLElement {
   const panel = (...children: Child[]) =>
@@ -1200,7 +1241,8 @@ function statsView(s: Stats | string | null): HTMLElement {
         el("p", {}, el("strong", {}, hours(today.minutes)), " today"),
         el("p", {}, el("strong", {}, hours(s.week_minutes)), " this week"),
         el("p", {}, el("strong", {}, String(s.sessions)), " sessions")),
-      bars),
+      bars,
+      sessionsList()),
     el("section", { ariaLabel: "Habit consistency" },
       el("h3", {}, "Habits"),
       s.habits.length === 0 ? el("p", { class: "muted empty" }, "No habits yet.") : el("ul", { class: "list" }, ...s.habits.map(habitRow)),
@@ -1396,9 +1438,10 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
     ? el(
         "div",
         { class: "row" },
-        el("p", { class: "meta grow" }, "Stop now? The minutes you did still count."),
+        el("p", { class: "meta grow" }, "Stop now? Log the minutes you did, or throw this session away."),
         el("button", { class: "primary", onclick: () => rerender(false) }, "Keep going"),
         el("button", { onclick: () => { confirmingStop = false; act("focus_stop"); } }, "Stop and log"),
+        el("button", { onclick: () => { confirmingStop = false; act("focus_discard"); } }, "Stop, don't log"),
       )
     : el(
         "div",

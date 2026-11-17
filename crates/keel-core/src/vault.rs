@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::daily::DailyLog;
+use crate::daily::{DailyLog, FocusEntry};
 use crate::dates::{Datelike, NaiveDate, add_days, days_ending_at};
 use crate::frontmatter::{as_string, parse_frontmatter};
 use crate::habit::{Habit, find_duplicate_keys};
@@ -95,6 +95,8 @@ pub struct TodayView {
     pub date: NaiveDate,
     /// Minutes of lock-in logged today.
     pub focus_minutes: u32,
+    /// Today's sessions in file order, so the screen can edit or delete one.
+    pub focus_log: Vec<FocusEntry>,
     pub habits: Vec<HabitToday>,
     pub tasks: Vec<Task>,
     /// Every bucket path, sorted, implicit parents included.
@@ -207,6 +209,12 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
             .flat_map(|d| &d.focus)
             .map(|f| f.minutes)
             .sum(),
+        focus_log: vault
+            .days
+            .iter()
+            .filter(|d| d.date == today)
+            .flat_map(|d| d.focus.clone())
+            .collect(),
         habits,
         tasks,
         buckets: vault.buckets.clone(),

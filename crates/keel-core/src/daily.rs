@@ -62,6 +62,8 @@ pub struct DailyLog {
 /// One logged lock-in session: a duration, never a start time (spec section 6).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct FocusEntry {
+    /// Index of the line in the file, as `split_lines` counts.
+    pub line_index: usize,
     pub minutes: u32,
     pub label: Option<String>,
 }
@@ -157,19 +159,19 @@ static FOCUS_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Lock-in sessions in a `## Focus` section. Lines that do not read as a session are preserved
 /// and simply not counted.
-fn focus_in(doc: &Doc, section: Option<&Section>) -> Vec<FocusEntry> {
+pub(crate) fn focus_in(doc: &Doc, section: Option<&Section>) -> Vec<FocusEntry> {
     let Some(section) = section else {
         return Vec::new();
     };
-    doc.lines[section.start_index..section.end_index]
-        .iter()
-        .filter_map(|line| {
-            let m = FOCUS_RE.captures(&line.text)?;
+    (section.start_index..section.end_index)
+        .filter_map(|i| {
+            let m = FOCUS_RE.captures(&doc.lines[i].text)?;
             let label = m
                 .get(2)
                 .map(|l| l.as_str().trim())
                 .filter(|l| !l.is_empty());
             Some(FocusEntry {
+                line_index: i,
                 minutes: m[1].parse().ok()?,
                 label: label.map(String::from),
             })
