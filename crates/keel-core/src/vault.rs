@@ -77,6 +77,7 @@ pub struct HabitToday {
     pub name: String,
     pub identity: Option<String>,
     pub minimum: Option<String>,
+    pub time: Option<String>,
     pub done: bool,
     /// The never-miss-twice nudge (see `should_nudge`).
     pub nudge: bool,
@@ -148,7 +149,7 @@ fn completions(vault: &Vault) -> HashMap<&str, HashSet<NaiveDate>> {
 pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
     let done = completions(vault);
     let none = HashSet::new();
-    let habits = vault
+    let mut habits: Vec<HabitToday> = vault
         .habits
         .iter()
         .filter(|h| is_scheduled_on(h, today))
@@ -159,11 +160,19 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
                 name: h.name.clone(),
                 identity: h.identity.clone(),
                 minimum: h.minimum.clone(),
+                time: h.time.clone(),
                 done: completed.contains(&today),
                 nudge: should_nudge(h, completed, today),
             }
         })
         .collect();
+    // Timed habits first, earliest first; untimed keep their order (the sort is stable).
+    habits.sort_by(|a, b| match (&a.time, &b.time) {
+        (Some(x), Some(y)) => x.cmp(y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        _ => std::cmp::Ordering::Equal,
+    });
 
     // Open tasks due by today come first, soonest first; then other open tasks, then done ones.
     // The sort is stable, so everything else keeps its file order.

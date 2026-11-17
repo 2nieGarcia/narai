@@ -75,6 +75,7 @@ name: Read
 identity: Someone who reads every day
 frequency: daily
 minimum: 2 pages
+time: "07:30"
 created: 2026-09-08
 ---
 
@@ -92,6 +93,7 @@ Cue: after I put my phone on the charger.
 | `aliases` | no | Former names. Used to match historical completions after a rename. |
 | `identity` | no | Free text. The "who this makes me" statement. |
 | `minimum` | no | Free text. The smallest version that still counts, e.g. `2 pages`. |
+| `time` | no | Local wall-clock time of day, `HH:MM` 24-hour, quoted. A hint for ordering and display only: never an instant, never a reminder (sections 6 and 12). Readers ignore a value they can't parse. |
 | `created` | no | `YYYY-MM-DD`. |
 | `archived` | no | `true` hides the habit from today's list without deleting anything. |
 

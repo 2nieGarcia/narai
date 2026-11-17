@@ -71,6 +71,21 @@ fn today_lists_only_non_archived_habits_scheduled_today_with_done_and_nudge() {
 }
 
 #[test]
+fn today_orders_timed_habits_first_earliest_first_then_untimed_in_file_order() {
+    let mut vault = vault();
+    vault.habits = vec![
+        habit("---\ntype: habit\nname: A\n---\n", "a"),
+        habit("---\ntype: habit\nname: B\ntime: \"21:00\"\n---\n", "b"),
+        habit("---\ntype: habit\nname: C\n---\n", "c"),
+        habit("---\ntype: habit\nname: D\ntime: \"07:30\"\n---\n", "d"),
+    ];
+    let view = today_view(&vault, date("2026-09-09"));
+    let names: Vec<&str> = view.habits.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["D", "B", "A", "C"]);
+    assert_eq!(view.habits[0].time.as_deref(), Some("07:30"));
+}
+
+#[test]
 fn today_marks_a_habit_done_once_todays_file_ticks_it_and_the_nudge_disappears() {
     let mut vault = vault();
     vault.days.push(parse_daily(

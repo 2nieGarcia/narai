@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use focus::{Alert, FocusStatus, Limits, Session};
 
 use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
-use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_weekday};
+use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday};
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
 use keel_core::vault::{Stats, TodayView, history_start, stats, today_view};
@@ -566,6 +566,7 @@ struct HabitItem {
     name: String,
     identity: Option<String>,
     minimum: Option<String>,
+    time: Option<String>,
     /// `None` means every day.
     days: Option<Vec<&'static str>>,
     archived: bool,
@@ -595,6 +596,7 @@ fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
             name: h.name,
             identity: h.identity,
             minimum: h.minimum,
+            time: h.time,
             archived: h.archived,
         })
         .collect())
@@ -623,6 +625,7 @@ fn save_habit(
     name: String,
     identity: Option<String>,
     minimum: Option<String>,
+    time: Option<String>,
     cue: Option<String>,
     days: Option<Vec<String>>,
 ) -> Result<Screen, String> {
@@ -645,10 +648,17 @@ fn save_habit(
             "Another habit is already called \u{201c}{name}\u{201d}."
         ));
     }
+    let time = match time.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        None => None,
+        Some(t) => Some(
+            parse_time_of_day(t).ok_or("Write the time of day as HH:MM, from 00:00 to 23:59.")?,
+        ),
+    };
     let fields = edits::HabitFields {
         name,
         identity,
         minimum,
+        time,
         days: parse_days(days)?,
         created: keel_fs::today(),
         cue,

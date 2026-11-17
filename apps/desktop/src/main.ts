@@ -9,6 +9,7 @@ interface HabitToday {
   name: string;
   identity: string | null;
   minimum: string | null;
+  time: string | null;
   done: boolean;
   nudge: boolean;
 }
@@ -95,6 +96,7 @@ interface HabitItem {
   name: string;
   identity: string | null;
   minimum: string | null;
+  time: string | null;
   days: string[] | null;
   archived: boolean;
 }
@@ -329,7 +331,7 @@ async function addHabits(skip: boolean): Promise<void> {
   app.querySelectorAll("button").forEach((b) => (b.disabled = true)); // a second click would try to create them twice
   try {
     for (const t of skip ? [] : TEMPLATES.filter((t) => w.picked.has(t.name))) {
-      screen = await invoke<Screen>("save_habit", { slug: null, name: t.name, identity: t.identity, minimum: t.minimum, cue: t.cue, days: null });
+      screen = await invoke<Screen>("save_habit", { slug: null, name: t.name, identity: t.identity, minimum: t.minimum, cue: t.cue, days: null, time: null });
     }
   } catch (error) {
     notice = String(error);
@@ -548,6 +550,7 @@ function habitRow(h: HabitToday, date: IsoDate, writable: boolean): HTMLElement 
       el(
         "span",
         { class: "text" },
+        h.time && el("span", { class: "time" }, h.time),
         el("span", { class: "name" }, h.name),
         meta && el("span", { class: "meta" }, meta),
         h.identity && el("span", { class: "meta identity" }, h.identity),
@@ -976,7 +979,7 @@ function habitsView(writable: boolean): HTMLElement {
         "span",
         { class: "text grow" },
         el("span", { class: "name" }, h.name),
-        el("span", { class: "meta" }, h.days ? h.days.join(", ") : "Every day"),
+        el("span", { class: "meta" }, (h.days ? h.days.join(", ") : "Every day") + (h.time ? ` · ${h.time}` : "")),
       ),
       writable && !h.archived && el("button", { onclick: () => openForm(h) }, "Edit"),
     );
@@ -1049,6 +1052,7 @@ function habitForm(habit: HabitItem | null): HTMLElement {
               identity: value("habit-identity") || null,
               minimum: value("habit-minimum") || null,
               cue: habit ? null : value("habit-cue") || null,
+              time: value("habit-time") || null,
               days: daily ? null : chosen,
             });
             if (!notice) await closeForm();
@@ -1057,7 +1061,13 @@ function habitForm(habit: HabitItem | null): HTMLElement {
       },
       !habit && templates(),
       input("habit-name", "Habit", habit?.name ?? null, "Habit name (e.g., Drink water)"),
-      !habit && input("habit-cue", "When", null, "When: After waking up"),
+      !habit && input("habit-cue", "Cue (optional)", null, "After what? e.g., After waking up"),
+      el(
+        "label",
+        { class: "field" },
+        el("span", { class: "label" }, "Time of day (optional)"),
+        el("input", { type: "time", id: "habit-time", value: habit?.time ?? "" }),
+      ),
       input("habit-minimum", "Smallest version that still counts", habit?.minimum ?? null, "e.g., One glass"),
       el(
         "label",

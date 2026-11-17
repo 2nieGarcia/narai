@@ -343,3 +343,4 @@ select.move, select.bucket-pick { max-width: 9rem; font: inherit; color: var(--t
 .identity {
   font-style: italic;
 }
+.time { font-size: 0.85rem; font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 0.4rem; }

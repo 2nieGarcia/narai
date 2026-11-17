@@ -1,5 +1,5 @@
 use keel_core::daily::{SectionName, find_section, parse_daily, split_note};
-use keel_core::dates::{NaiveDate, Weekday, parse_iso_date};
+use keel_core::dates::{NaiveDate, Weekday, parse_iso_date, parse_time_of_day};
 use keel_core::frontmatter::{Value, parse_frontmatter};
 use keel_core::habit::{Habit, Schedule, find_duplicate_keys, parse_habit};
 use keel_core::resolve::resolve_entries;
@@ -39,6 +39,35 @@ fn parse_habit_reads_the_documented_fields() {
     assert_eq!(habit.created, Some(date("2026-09-01")));
     assert!(!habit.archived);
     assert_eq!(habit.schedule, Schedule::Daily);
+}
+
+#[test]
+fn parse_time_of_day_pads_valid_times_and_rejects_the_rest() {
+    for (input, want) in [
+        ("7:30", "07:30"),
+        (" 07:30 ", "07:30"),
+        ("23:59", "23:59"),
+        ("00:00", "00:00"),
+    ] {
+        assert_eq!(parse_time_of_day(input).as_deref(), Some(want), "{input}");
+    }
+    for bad in ["24:00", "12:60", "7:5", "", "noon", "07:30:00", "-1:30"] {
+        assert_eq!(parse_time_of_day(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn parse_habit_reads_time_quoted_or_bare_and_ignores_an_unreadable_one() {
+    let with = |v: &str| {
+        habit(
+            &format!("---\ntype: habit\nname: Run\ntime: {v}\n---\n"),
+            "run",
+        )
+    };
+    assert_eq!(with("\"07:30\"").time.as_deref(), Some("07:30"));
+    assert_eq!(with("7:30").time.as_deref(), Some("07:30"));
+    assert_eq!(with("banana").time, None);
+    assert_eq!(with("banana").name, "Run");
 }
 
 #[test]

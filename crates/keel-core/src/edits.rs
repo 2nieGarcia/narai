@@ -243,6 +243,8 @@ pub struct HabitFields {
     pub name: String,
     pub identity: Option<String>,
     pub minimum: Option<String>,
+    /// Already validated `HH:MM`, or `None`.
+    pub time: Option<String>,
     pub days: Option<Vec<crate::dates::Weekday>>,
     pub created: NaiveDate,
     pub cue: Option<String>,
@@ -257,6 +259,10 @@ pub fn new_habit_file(fields: &HabitFields) -> String {
         if let Some(v) = value.as_deref().filter(|v| !v.trim().is_empty()) {
             lines.push(format!("{key}: {}", yaml_scalar(v)));
         }
+    }
+    if let Some(t) = &fields.time {
+        // Quoted so a YAML 1.1 reader does not turn 07:30 into a number.
+        lines.push(format!("time: \"{t}\""));
     }
     match &fields.days {
         Some(days) if !days.is_empty() => lines.push(format!("days: {}", days_yaml(days))),
@@ -371,6 +377,9 @@ pub fn update_habit_file(text: &str, fields: &HabitFields) -> EditResult {
         if *now != wanted {
             changes.push((key, wanted.as_deref().map(yaml_scalar)));
         }
+    }
+    if current.time != fields.time {
+        changes.push(("time", fields.time.as_ref().map(|t| format!("\"{t}\""))));
     }
     let wanted = match &fields.days {
         Some(days) if !days.is_empty() => Schedule::Days(
