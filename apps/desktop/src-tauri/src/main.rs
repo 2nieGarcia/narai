@@ -722,9 +722,11 @@ fn restore_habit(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Scre
 fn delete_habit(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Screen, String> {
     let (vault, snapshot) = writable_vault(&keel)?;
     let path = habit_path(&vault.join("habits"), &slug)?;
-    let text = fs::read_to_string(&path).map_err(|_| "Unknown habit.".to_string())?;
-    if !keel_core::habit::parse_habit(&text, &slug).is_some_and(|h| h.archived) {
-        return Err("Archive the habit before deleting it.".into());
+    // The snapshot was loaded just now, so it is the file as it stands.
+    match snapshot.vault.habits.iter().find(|h| h.slug == slug) {
+        None => return Err("Unknown habit.".into()),
+        Some(h) if !h.archived => return Err("Archive the habit before deleting it.".into()),
+        Some(_) => {}
     }
     if habit_has_history(&snapshot.vault, &slug) {
         return Err(
