@@ -22,6 +22,9 @@
   ([#21](https://github.com/2nieGarcia/keel/issues/21))
 - Edit or delete today's logged lock-in sessions from the Last 30 days card. Past days stay
   read-only. ([#21](https://github.com/2nieGarcia/keel/issues/21))
+- Delete a task (with its steps) or a single step from the app, and restore or delete an archived
+  habit. A habit with ticks in the last 30 days can't be deleted: keep it archived so they still
+  count. ([#22](https://github.com/2nieGarcia/keel/issues/22))
 
 ## 0.3.0 beta — November 2026
 

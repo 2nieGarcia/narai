@@ -137,6 +137,16 @@ pub fn remove_task(text: &str, line_index: usize) -> EditResult {
     changed(&doc)
 }
 
+/// Remove the single line at `line_index`; every other line and line ending stays byte-identical.
+pub fn remove_line(text: &str, line_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    if line_index >= doc.lines.len() {
+        return unchanged(text);
+    }
+    remove_lines(&mut doc, line_index, line_index + 1);
+    changed(&doc)
+}
+
 /// Append an entry (as returned by `task_entry`) after the last task in the file, exactly where
 /// `append_task` would put a new task line.
 pub fn append_entry(text: &str, entry: &[String]) -> EditResult {

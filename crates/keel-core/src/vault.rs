@@ -148,6 +148,16 @@ fn completions(vault: &Vault) -> HashMap<&str, HashSet<NaiveDate>> {
     done
 }
 
+/// True when any habit line in the loaded days belongs to this habit, so deleting it would orphan them.
+pub fn habit_has_history(vault: &Vault, slug: &str) -> bool {
+    vault.days.iter().any(|day| {
+        resolve_entries(&day.habits, &vault.habits)
+            .matched
+            .iter()
+            .any(|m| m.habit.slug == slug)
+    })
+}
+
 pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
     let done = completions(vault);
     let none = HashSet::new();

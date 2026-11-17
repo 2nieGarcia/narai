@@ -20,7 +20,7 @@ use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday};
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
-use keel_core::vault::{Stats, TodayView, history_start, stats, today_view};
+use keel_core::vault::{Stats, TodayView, habit_has_history, history_start, stats, today_view};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -484,6 +484,20 @@ fn rename_task(
     Ok(build_screen(&app, &keel))
 }
 
+#[tauri::command]
+fn delete_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    bucket: Option<String>,
+) -> Result<Screen, String> {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edits::remove_task(file, i)
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
 /// Apply `change` to the task the view showed, wherever it is now (see `locate_task`).
 fn edit_task(
     keel: &Keel,
@@ -712,6 +726,39 @@ fn archive_habit(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Scre
         edits::set_frontmatter_field(t, "archived", Some("true"))
     })
     .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn restore_habit(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let path = habit_path(&vault.join("habits"), &slug)?;
+    keel_fs::edit(&path, None, |t| {
+        edits::set_frontmatter_field(t, "archived", None)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Only an archived habit with no lines in the loaded window can go; otherwise its ticks would
+/// turn into orphans.
+#[tauri::command]
+fn delete_habit(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Screen, String> {
+    let (vault, snapshot) = writable_vault(&keel)?;
+    let path = habit_path(&vault.join("habits"), &slug)?;
+    // The snapshot was loaded just now, so it is the file as it stands.
+    match snapshot.vault.habits.iter().find(|h| h.slug == slug) {
+        None => return Err("Unknown habit.".into()),
+        Some(h) if !h.archived => return Err("Archive the habit before deleting it.".into()),
+        Some(_) => {}
+    }
+    if habit_has_history(&snapshot.vault, &slug) {
+        return Err(
+            "This habit has ticks from the last 30 days. Keep it archived so they still count."
+                .into(),
+        );
+    }
+    keel_fs::delete_file(&path).map_err(|e| e.to_string())?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -1315,6 +1362,37 @@ fn set_step(
     Ok(build_screen(&app, &keel))
 }
 
+#[tauri::command]
+fn delete_step(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    step: String,
+    bucket: Option<String>,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let mut gone = false;
+    keel_fs::edit(&path, None, |file| {
+        match edits::locate_step(file, line, &raw_text, &step) {
+            Some(i) => edits::remove_line(file, i),
+            None => {
+                gone = true;
+                EditResult {
+                    text: file.to_string(),
+                    changed: false,
+                }
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    if gone {
+        return Err(TASK_MOVED.into());
+    }
+    Ok(build_screen(&app, &keel))
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -1430,6 +1508,10 @@ fn main() {
             habits,
             save_habit,
             archive_habit,
+            restore_habit,
+            delete_habit,
+            delete_task,
+            delete_step,
             focus_start,
             focus_pause,
             focus_resume,
