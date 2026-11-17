@@ -337,6 +337,70 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .daypick button { width: 38px; height: 32px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font: 600 11.5px var(--mono); }
 .daypick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
+/* ---------- Tasks: list rows, board cards, open task, drag and drop ---------- */
+.task-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dnd-list { list-style: none; margin: 0; padding: 0; border-radius: 6px; transition: background 120ms; }
+.trow { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px 7px 2px; margin: 0 -8px 0 -2px; border-radius: 6px; user-select: none; }
+.trow:hover { background: var(--hover); }
+.trow.open { background: var(--card-2); }
+.trow .body, .tcard .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.trow.done .tname, .tcard.done .tname { color: var(--faint); text-decoration: line-through; }
+.tname { border: 0; background: none; padding: 0; text-align: left; font-weight: 600; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+.tname:hover { color: var(--accent); }
+.trow .sub, .tcard .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.grip { width: 18px; height: 22px; flex: none; display: grid; place-items: center; border: 0; padding: 0; background: none; color: var(--faint); cursor: grab; border-radius: 4px; opacity: 0; transition: opacity 120ms; }
+.grip:hover { background: var(--line); color: var(--text); }
+.grip:focus-visible { opacity: 1; }
+.trow:hover > .grip, .tcard:hover > .grip, .srow:hover > .grip, .trow.open > .grip { opacity: 1; }
+@media (hover: none) { .grip { opacity: 0.7; } }
+.grip.sm { width: 14px; height: 18px; }
+.newrow { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; color: var(--faint); text-align: left; padding: 6px 8px 6px 22px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.newrow:hover { background: var(--hover); color: var(--text); }
+.newin { padding: 4px 0 6px 20px; }
+.group-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 4px 6px; border-radius: 5px; font: 600 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.group-head .count, .bcol-head .count { font: 12px var(--mono); color: var(--faint); letter-spacing: 0; }
+.bad-t { color: var(--bad) !important; }
+.dgroup:first-of-type .group-head { margin-top: 4px; }
+
+.peek { margin-top: 8px; padding: 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 10px; cursor: default; user-select: text; }
+.peek .title-in { font: 600 15px var(--sans); background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 2px 0 6px; color: var(--text); }
+.peek .title-in:focus { outline: none; border-bottom-color: var(--accent); }
+.peek-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.peek-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.srow { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 5px; font-size: 13px; user-select: none; }
+.srow:hover { background: var(--hover); }
+.srow .stext { flex: 1; min-width: 0; }
+.srow.done .stext { color: var(--faint); text-decoration: line-through; }
+
+.board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+.bcol { flex: 0 0 272px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--card-2); border: 1px solid var(--line); max-height: 620px; }
+.bcol-head { display: flex; align-items: center; gap: 8px; padding: 2px 4px; font-weight: 600; font-size: 13px; }
+.bcol .dnd-list { display: flex; flex-direction: column; gap: 6px; min-height: 44px; overflow-y: auto; padding: 2px; }
+.bcol .newrow { padding-left: 8px; }
+.done-col { opacity: 0.85; }
+.tcard { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 10px 10px 10px 4px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); cursor: grab; user-select: none; transition: border-color 120ms; }
+.tcard:hover { border-color: var(--line-2); }
+.tcard.done { cursor: default; }
+.tcard.open { cursor: default; border-color: var(--accent-line); }
+
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none !important; }
+.drag-src { opacity: 0.3; }
+.drag-ghost { position: fixed; z-index: 100; pointer-events: none; margin: 0; list-style: none; background: var(--card); border: 1px solid var(--accent-line); border-radius: 8px; box-shadow: var(--pop); transform: rotate(1.2deg) scale(1.02); opacity: 0.96; }
+.drag-ghost .grip { opacity: 1; }
+.drop-line { position: relative; height: 2px; margin: 2px 0 2px 18px; border-radius: 2px; background: var(--accent); list-style: none; pointer-events: none; }
+.drop-line::before { content: ""; position: absolute; left: -6px; top: -3px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--accent); background: var(--card); box-sizing: border-box; }
+.bcol .drop-line, .steps-dnd .drop-line { margin-left: 4px; }
+.bcol .dnd-list.over { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+body.dragging .bcol .dnd-list:empty { outline: 1px dashed var(--line-2); outline-offset: -2px; } /* no size change: a jump would move the target under the pointer */
+.drop-hot { background: var(--accent-soft) !important; color: var(--accent) !important; border-radius: 6px; }
+.fold > summary { border-radius: 6px; padding-left: 4px; }
+
+.grid.boardmode .col-habits { grid-column: span 7; }
+.grid.boardmode .col-cal { grid-column: span 5; }
+.grid.boardmode .col-tasks { grid-column: span 12; }
+@media (max-width: 760px) { .bcol { flex-basis: 236px; } .grid.boardmode > * { grid-column: span 12 !important; } }
+
 /* Demo bar: prototype only */
 .demo { position: fixed; z-index: 95; top: 12px; right: 12px; display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 11.5px; opacity: 0.9; }
 .demo button, .demo a { border: 0; background: transparent; color: inherit; padding: 5px 9px; border-radius: 6px; cursor: pointer; text-decoration: none; }
@@ -385,6 +449,7 @@ const P = {
   cal: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
   alert: '<path d="M8 4.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.8" r="1.1" fill="currentColor"/>',
   info: '<circle cx="8" cy="4.6" r="1.1" fill="currentColor"/><path d="M8 7.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  grip: '<g fill="currentColor"><circle cx="6" cy="3.5" r="1.25"/><circle cx="10" cy="3.5" r="1.25"/><circle cx="6" cy="8" r="1.25"/><circle cx="10" cy="8" r="1.25"/><circle cx="6" cy="12.5" r="1.25"/><circle cx="10" cy="12.5" r="1.25"/></g>',
   folder: '<path d="M2 4.5V12.5h12V5.5H7.5L6 4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
 };
 const ic = (name, size = 16) => h("span", { html: `<svg viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true">${P[name]}</svg>`, style: "display:inline-flex" });
@@ -411,6 +476,7 @@ const DEFAULTS = {
   toast: "pill", toastSecs: 5,
   idle: 20, pause: 15, drift: 30, pauseOnDrift: true, distractions: ["YouTube", "Reddit", "X.com", "Netflix"],
   defaultDue: "none", weekStart: 1, gridWeeks: 26, consView: "all", autoSteps: false, model: "qwen2.5:1.5b",
+  taskView: "list", taskGroup: "bucket",
 };
 let S = { ...DEFAULTS };
 try { S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("keel-d") || "{}") }; } catch {}
@@ -483,7 +549,7 @@ function dayHabits(k) {
 }
 
 // ---------- UI state ----------
-const ui = { folds: new Set(["School", "School/Thesis"]), editing: null, deleting: null, delSession: null, editSession: null,
+const ui = { folds: new Set(["School", "School/Thesis"]), open: null, newIn: null, focusStep: null, deleting: null, delSession: null, editSession: null,
   calMonth: new Date(NOW0.getFullYear(), NOW0.getMonth(), 1), calPick: TODAY, sessSort: "latest", drawer: false, habitDialog: false,
   add: { due: S.defaultDue === "today" ? TODAY : "", bucket: "" }, customLen: "" };
 
@@ -774,58 +840,192 @@ function setHabit(hb, v) {
   if (v) toast({ kind: "ok", title: `${hb.name} done`, body: hb.minimum ? `The minimum counts: ${hb.minimum.toLowerCase()}.` : "", undo: () => { hb.done = false; render(); } });
 }
 
+// ---------- tasks: list or board, grouped by bucket or by due date, drag and drop ----------
 function dueTag(due) {
   if (!due) return null;
   if (due < TODAY) return h("span", { class: "tag bad" }, `Overdue · ${fmtDue.format(parseIso(due))}`);
   if (due === TODAY) return h("span", { class: "tag accent" }, "Today");
   return h("span", { class: "tag" }, fmtDue.format(parseIso(due)));
 }
-function taskRow(t, showBucket) {
-  if (ui.editing === t.id) {
-    let due = t.due;
-    const input = h("input", { class: "input", value: t.text, "aria-label": "Task text", style: "flex:1 1 12rem" });
-    const save = () => { const v = input.value.trim(); if (v) t.text = v; t.due = due; ui.editing = null; render(); toast({ kind: "ok", title: "Task updated" }); };
-    const cancel = () => { ui.editing = null; render(); };
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") cancel(); });
-    queueMicrotask(() => input.focus());
-    const dp = h("span", {});
-    const paintDp = () => dp.replaceChildren(duePicker(due, (k) => { due = k || null; paintDp(); }));
-    paintDp();
-    return h("li", { class: "row", style: "flex-wrap:wrap;align-items:center" }, input, dp, h("button", { class: "btn accent sm", onclick: save }, "Save"), h("button", { class: "btn ghost sm", onclick: cancel }, "Cancel"));
-  }
-  const sd = t.steps.filter((s) => s.done).length;
-  return h("li", { class: `row ${t.done ? "done" : ""}` },
-    h("span", { class: "check" }, h("input", { type: "checkbox", checked: t.done, "aria-label": t.text, onchange: (e) => setTask(t, e.target.checked) }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` })),
-    h("div", { class: "body" },
-      h("span", { class: "name" }, t.text),
-      h("span", { class: "sub" }, !t.done && dueTag(t.due), showBucket && t.bucket && t.bucket.replaceAll("/", " › "),
-        t.steps.length > 0 && [h("span", { class: "bar-mini" }, h("i", { style: `width:${(sd / t.steps.length) * 100}%` })), h("span", { class: "mono" }, `${sd}/${t.steps.length}`)]),
-      !t.done && t.steps.length > 0 && h("ul", { class: "steps" }, t.steps.map((s) => h("li", { class: s.done ? "done" : "" },
-        h("span", { class: "check sm" }, h("input", { type: "checkbox", checked: s.done, "aria-label": s.text, onchange: (e) => { s.done = e.target.checked; render(); } }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` })), s.text))),
-      ui.deleting === t.id && h("div", { class: "confirm", role: "alert" },
-        h("span", { style: "flex:1" }, `Delete this task${t.steps.length ? ` and its ${t.steps.length} steps` : ""}?`),
-        h("button", { class: "btn sm yes", onclick: () => { const i = D.tasks.indexOf(t); D.tasks.splice(i, 1); ui.deleting = null; render(); toast({ kind: "ok", title: "Task deleted", body: t.text, undo: () => { D.tasks.splice(i, 0, t); render(); } }); } }, "Delete"),
-        h("button", { class: "btn sm", onclick: () => { ui.deleting = null; render(); } }, "Keep"))),
-    !t.done && h("div", { class: "tools" },
-      listbox(bucketOpts(t.bucket), { label: `Move "${t.text}"`, iconOnly: "move", value: null, onChange: (v) => { const from = t.bucket; t.bucket = v; ui.folds.add(v); render(); toast({ kind: "ok", title: `Moved to ${v ? v.replaceAll("/", " › ") : "Tasks"}`, body: t.text, undo: () => { t.bucket = from; render(); } }); } }),
-      h("button", { class: "btn icon", "aria-label": `Edit "${t.text}"`, title: "Edit", onclick: () => { ui.editing = t.id; render(); } }, ic("edit")),
-      h("button", { class: "btn icon", "aria-label": `Delete "${t.text}"`, title: "Delete", onclick: () => { ui.deleting = t.id; render(); } }, ic("trash"))));
+function chk(checked, label, onchange, cls = "") {
+  return h("span", { class: `check ${cls}` }, h("input", { type: "checkbox", checked, "aria-label": label, onchange: (e) => onchange(e.target.checked) }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` }));
 }
 function setTask(t, v) { t.done = v; render(); if (v) toast({ kind: "ok", title: "Task done", body: t.text, undo: () => { t.done = false; render(); } }); }
+
+/** Due-date groups. Dropping a task into one gives it that group's date; Overdue only shows, never receives. */
+function dueGroupDefs() {
+  const tom = iso(addDays(NOW0, 1));
+  const sun = iso(addDays(NOW0, (7 - NOW0.getDay()) % 7));
+  const nextMon = iso(addDays(NOW0, ((8 - NOW0.getDay()) % 7) || 7));
+  const laterFrom = sun > tom ? sun : tom;
+  return [
+    { key: "d:overdue", label: "Overdue", tone: "bad", accept: false, test: (t) => !!t.due && t.due < TODAY },
+    { key: "d:today", label: "Today", test: (t) => t.due === TODAY, apply: (t) => (t.due = TODAY) },
+    { key: "d:tomorrow", label: "Tomorrow", test: (t) => t.due === tom, apply: (t) => (t.due = tom) },
+    sun > tom && { key: "d:week", label: "This week", test: (t) => !!t.due && t.due > tom && t.due <= sun, apply: (t) => (t.due = sun) },
+    { key: "d:later", label: "Later", test: (t) => !!t.due && t.due > laterFrom, apply: (t) => (t.due = nextMon > laterFrom ? nextMon : iso(addDays(NOW0, 7))) },
+    { key: "d:none", label: "No date", test: (t) => !t.due, apply: (t) => (t.due = null) },
+  ].filter(Boolean);
+}
+function bucketGroupDefs() {
+  return [{ key: "b:", label: "Tasks", path: "" }, ...D.buckets.map((b) => ({ key: "b:" + b, label: b.split("/").pop(), full: b.replaceAll("/", " › "), path: b }))]
+    .map((g) => ({ ...g, test: (t) => t.bucket === g.path, apply: (t) => (t.bucket = g.path) }));
+}
+const groupDefs = () => (S.taskGroup === "due" ? dueGroupDefs() : bucketGroupDefs());
+const openTasks = () => D.tasks.filter((t) => !t.done);
+const tasksIn = (g) => openTasks().filter(g.test);
+const groupName = (g) => (g === "done" ? "Done" : S.taskGroup === "due" ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label);
+
+/** Put `t` into group `g` (or "done") at `index` among that group's other tasks. */
+function moveTask(t, g, index) {
+  const prev = { bucket: t.bucket, due: t.due, done: t.done, at: D.tasks.indexOf(t) };
+  const fromKey = groupDefs().find((x) => x.test(t))?.key;
+  if (g === "done") t.done = true; else g.apply(t);
+  const others = g === "done" ? [] : tasksIn(g).filter((x) => x !== t);
+  D.tasks.splice(D.tasks.indexOf(t), 1);
+  const anchor = others[index];
+  if (anchor) D.tasks.splice(D.tasks.indexOf(anchor), 0, t);
+  else if (others.length) D.tasks.splice(D.tasks.indexOf(others[others.length - 1]) + 1, 0, t);
+  else D.tasks.push(t);
+  const undo = () => { Object.assign(t, { bucket: prev.bucket, due: prev.due, done: prev.done }); D.tasks.splice(D.tasks.indexOf(t), 1); D.tasks.splice(prev.at, 0, t); render(); };
+  return { changed: g === "done" || g.key !== fromKey, undo };
+}
+function announce(msg) { setTimeout(() => { const l = document.getElementById("live"); if (l) l.textContent = msg; }, 60); }
+function landed(t, g, r) {
+  // Open the bucket it landed in (and its parents) so it stays visible and keyboard focus survives.
+  if (g !== "done" && g.path) g.path.split("/").forEach((_, i, p) => ui.folds.add(p.slice(0, i + 1).join("/")));
+  render();
+  if (r.changed) toast({ kind: "ok", title: g === "done" ? "Task done" : `Moved to ${groupName(g)}`, body: t.text, undo: r.undo });
+  const list = g === "done" ? [] : tasksIn(g);
+  announce(g === "done" ? `${t.text} done.` : `${t.text}: ${groupName(g)}, position ${list.indexOf(t) + 1} of ${list.length}.`);
+}
+
+/** Alt + arrows: up and down within a group, left and right to the neighbouring group. */
+function keyMove(e, t) {
+  if (!e.altKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault();
+  const all = groupDefs();
+  const cur = all.find((g) => g.test(t));
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    const list = tasksIn(cur);
+    const i = list.indexOf(t);
+    const j = e.key === "ArrowUp" ? i - 1 : i + 1;
+    if (j < 0 || j >= list.length) return announce(`${t.text} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
+    return landed(t, cur, moveTask(t, cur, j));
+  }
+  const usable = all.filter((g) => g.accept !== false);
+  let k = usable.indexOf(cur);
+  k = k < 0 ? 0 : k + (e.key === "ArrowLeft" ? -1 : 1);
+  if (k < 0 || k >= usable.length) return;
+  landed(t, usable[k], moveTask(t, usable[k], Infinity));
+}
+
+/** One task, as a list row or a board card. Click its name to open it in place. */
+function taskRow(t, card) {
+  const sd = t.steps.filter((s) => s.done).length;
+  const open = ui.open === t.id;
+  const byDue = S.taskGroup === "due";
+  return h(card ? "div" : "li", { class: `${card ? "tcard" : "trow"} ${t.done ? "done" : ""} ${open ? "open" : ""}`, "data-drag": t.done ? null : "task", "data-id": t.id },
+    !t.done && h("button", { class: "grip", "aria-label": `Move ${t.text}. Alt and the arrow keys move it.`, title: "Drag to move · Alt + arrows", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
+    chk(t.done, t.text, (v) => setTask(t, v)),
+    h("div", { class: "body" },
+      h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { ui.open = open ? null : t.id; ui.deleting = null; render(); } }, t.text),
+      h("span", { class: "sub" },
+        !t.done && (!byDue || card) && dueTag(t.due),
+        (byDue || t.done) && t.bucket && h("span", { class: "tag" }, t.bucket.replaceAll("/", " › ")),
+        t.steps.length > 0 && [h("span", { class: "bar-mini" }, h("i", { style: `width:${(sd / t.steps.length) * 100}%` })), h("span", { class: "mono" }, `${sd}/${t.steps.length}`)]),
+      open && peek(t)));
+}
+
+/** The opened task: name, date, bucket, steps (drag to reorder), delete. */
+function peek(t) {
+  const title = h("input", { class: "title-in", value: t.text, "aria-label": "Task name",
+    onchange: (e) => { const v = e.target.value.trim(); if (v && v !== t.text) { t.text = v; render(); toast({ kind: "ok", title: "Renamed" }); } },
+    onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { ui.open = null; render(); } } });
+  const stepIn = h("input", { class: "input", placeholder: "Add a step, then Enter", "aria-label": "New step", style: "flex:1;height:30px",
+    onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { t.steps.push({ text: e.target.value.trim(), done: false }); ui.focusStep = t.id; render(); } } });
+  if (ui.focusStep === t.id) { ui.focusStep = null; queueMicrotask(() => stepIn.focus()); }
+  return h("div", { class: "peek" },
+    title,
+    h("div", { class: "peek-row" },
+      duePicker(t.due, (k) => { t.due = k || null; render(); }),
+      listbox(bucketOpts(), { label: "Bucket", prefix: "In", value: t.bucket, onChange: (v) => { t.bucket = v; ui.folds.add(v); render(); } })),
+    t.steps.length > 0 && h("ul", { class: "dnd-list steps-dnd", "data-kind": "step", "data-task": t.id, "aria-label": "Steps" }, t.steps.map((s, i) =>
+      h("li", { class: `srow ${s.done ? "done" : ""}`, "data-drag": "step", "data-id": i },
+        h("span", { class: "grip sm", "aria-hidden": "true" }, ic("grip", 12)),
+        chk(s.done, s.text, (v) => { s.done = v; render(); }, "sm"),
+        h("span", { class: "stext" }, s.text),
+        h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => { t.steps.splice(i, 1); render(); } }, ic("x", 12))))),
+    h("div", { style: "display:flex;gap:6px" }, stepIn, h("button", { class: "btn sm", onclick: () => toast({ kind: "info", title: "Asking your local model for first steps…" }) }, "Suggest")),
+    ui.deleting === t.id
+      ? h("div", { class: "confirm", role: "alert" },
+          h("span", { style: "flex:1" }, `Delete this task${t.steps.length ? ` and its ${t.steps.length} steps` : ""}?`),
+          h("button", { class: "btn sm yes", onclick: () => { const i = D.tasks.indexOf(t); D.tasks.splice(i, 1); ui.deleting = null; ui.open = null; render(); toast({ kind: "ok", title: "Task deleted", body: t.text, undo: () => { D.tasks.splice(i, 0, t); render(); } }); } }, "Delete"),
+          h("button", { class: "btn sm", onclick: () => { ui.deleting = null; render(); } }, "Keep"))
+      : h("div", { class: "peek-foot" },
+          h("span", { class: "faint" }, "Drag the dots to move it. Steps drag too."),
+          h("button", { class: "btn sm danger", onclick: () => { ui.deleting = t.id; render(); } }, ic("trash", 14), "Delete")));
+}
+
+/** "+ New task" at the end of a group; the new task gets that group's bucket or date. */
+function newRow(g) {
+  if (g.accept === false) return null;
+  if (ui.newIn === g.key) {
+    const inp = h("input", { class: "input", placeholder: "Task name, then Enter", "aria-label": `New task in ${groupName(g)}`, style: "width:100%;height:32px" });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { ui.newIn = null; render(); }
+      if (e.key === "Enter" && inp.value.trim()) {
+        const t = { id: Date.now(), text: inp.value.trim(), due: S.defaultDue === "today" ? TODAY : null, bucket: "", done: false, steps: [] };
+        g.apply(t);
+        D.tasks.push(t);
+        render(); // the field stays open for the next one
+        document.querySelector(`[data-new="${CSS.escape(g.key)}"] input`)?.focus();
+      }
+    });
+    inp.addEventListener("blur", () => { setTimeout(() => { if (ui.newIn === g.key && !document.querySelector(`[data-new="${CSS.escape(g.key)}"] input:focus`)) { ui.newIn = null; render(); } }, 120); });
+    queueMicrotask(() => inp.focus());
+    return h("div", { class: "newin", "data-new": g.key }, inp);
+  }
+  return h("button", { class: "newrow", "data-new": g.key, onclick: () => { ui.newIn = g.key; render(); } }, ic("plus", 14), "New task");
+}
+
 function tasksTile() {
-  const open = D.tasks.filter((t) => !t.done);
+  const open = openTasks();
   const done = D.tasks.filter((t) => t.done);
-  const count = (b) => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
-  const node = (b) => {
-    const d = h("details", { class: "fold", open: ui.folds.has(b) },
-      h("summary", {}, h("span", { class: "pm" }), b.split("/").pop(), h("span", { class: "count" }, String(count(b)))),
-      h("div", { class: "fold-body" }, h("ul", { class: "list" }, open.filter((t) => t.bucket === b).map((t) => taskRow(t))),
-        D.buckets.filter((x) => x.startsWith(b + "/") && !x.slice(b.length + 1).includes("/")).map(node)));
-    d.addEventListener("toggle", () => (d.open ? ui.folds.add(b) : ui.folds.delete(b)));
-    return d;
-  };
+  const board = S.taskView === "board";
+  const groups = groupDefs();
+  const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
+  const list = (g) => h(board ? "div" : "ul", { class: "dnd-list", "data-kind": "task", "data-group": g.key, "data-accept": g.accept === false ? "false" : null, "aria-label": groupName(g) }, tasksIn(g).map((t) => taskRow(t, board)));
+  let body;
+  if (board) {
+    body = h("div", { class: "board" },
+      groups.filter((g) => g.accept !== false || tasksIn(g).length).map((g) => h("div", { class: "bcol" },
+        h("div", { class: "bcol-head" }, h("span", { class: g.tone === "bad" ? "bad-t" : "" }, g.full || g.label), h("span", { class: "count" }, String(tasksIn(g).length))),
+        list(g), newRow(g))),
+      h("div", { class: "bcol done-col" },
+        h("div", { class: "bcol-head" }, ic("check", 14), "Done", h("span", { class: "count" }, String(done.length))),
+        h("div", { class: "dnd-list", "data-kind": "task", "data-group": "done", "aria-label": "Done" }, done.map((t) => taskRow(t, true)))));
+  } else if (S.taskGroup === "due") {
+    body = groups.filter((g) => g.accept !== false || tasksIn(g).length).map((g) => h("section", { class: "dgroup" },
+      h("div", { class: `group-head ${g.tone === "bad" ? "bad-t" : ""}`, "data-drop-group": g.accept === false ? null : g.key }, g.label, h("span", { class: "count" }, String(tasksIn(g).length))),
+      list(g), newRow(g)));
+  } else {
+    const count = (b) => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
+    const node = (b) => {
+      const g = byKey["b:" + b];
+      const d = h("details", { class: "fold", open: ui.folds.has(b) },
+        h("summary", { "data-drop-group": g.key }, h("span", { class: "pm" }), b.split("/").pop(), h("span", { class: "count" }, String(count(b)))),
+        h("div", { class: "fold-body" }, list(g), newRow(g), D.buckets.filter((x) => x.startsWith(b + "/") && !x.slice(b.length + 1).includes("/")).map(node)));
+      d.addEventListener("toggle", () => (d.open ? ui.folds.add(b) : ui.folds.delete(b)));
+      return d;
+    };
+    body = [list(byKey["b:"]), newRow(byKey["b:"]), D.buckets.filter((b) => !b.includes("/")).map(node)];
+  }
+  const doneFold = !board && done.length > 0 && h("details", { class: "fold" },
+    h("summary", { "data-drop-group": "done" }, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))),
+    h("ul", { class: "list" }, done.map((t) => taskRow(t, false))));
   const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task" });
-  const form = h("form", { class: "add-task", onsubmit: (e) => {
+  const quick = h("form", { class: "add-task", onsubmit: (e) => {
     e.preventDefault();
     const v = text.value.trim();
     if (!v) return text.focus();
@@ -838,12 +1038,122 @@ function tasksTile() {
     duePicker(ui.add.due, (k) => { ui.add.due = k; render(); }),
     listbox(bucketOpts(), { label: "Bucket", prefix: "In", value: ui.add.bucket, onChange: (v) => { ui.add.bucket = v; render(); } }),
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
-  return h("section", { class: "tile col-tasks", "aria-label": "Tasks" },
-    h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)), h("button", { class: "btn ghost sm" }, ic("plus", 14), "Bucket")),
-    form,
-    h("ul", { class: "list" }, open.filter((t) => t.bucket === "").map((t) => taskRow(t))),
-    D.buckets.filter((b) => !b.includes("/")).map(node),
-    done.length > 0 && h("details", { class: "fold" }, h("summary", {}, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))), h("ul", { class: "list" }, done.map((t) => taskRow(t, true)))));
+  return h("section", { class: `tile col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
+    h("div", { class: "tile-head" },
+      h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)),
+      h("div", { class: "task-tools" },
+        h("div", { class: "seg", role: "group", "aria-label": "View" }, [["list", "List"], ["board", "Board"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskView === v), onclick: () => { S.taskView = v; save(); render(); } }, l))),
+        h("div", { class: "seg", role: "group", "aria-label": "Group by" }, [["bucket", "Bucket"], ["due", "Due"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskGroup === v), onclick: () => { S.taskGroup = v; save(); render(); } }, l))),
+        h("button", { class: "btn ghost sm", "aria-label": "New bucket", title: "New bucket" }, ic("plus", 14), "Bucket"))),
+    quick, body, doneFold);
+}
+
+// ---------- drag engine (pointer events: mouse, pen and touch alike) ----------
+const DR = { cand: null, on: false };
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  const src = e.target.closest("[data-drag]");
+  if (!src || e.target.closest("input, textarea, .btn, .check, .lb-trigger, .seg")) return;
+  if (src.dataset.drag === "task" && e.target.closest(".peek")) return;
+  DR.cand = { src, kind: src.dataset.drag, x: e.clientX, y: e.clientY };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!DR.cand) return;
+  if (!DR.on) {
+    if (Math.hypot(e.clientX - DR.cand.x, e.clientY - DR.cand.y) < 5) return;
+    beginDrag(e);
+  }
+  DR.px = e.clientX; DR.py = e.clientY;
+  DR.ghost.style.left = `${e.clientX - DR.off.x}px`;
+  DR.ghost.style.top = `${e.clientY - DR.off.y}px`;
+  findTarget();
+});
+document.addEventListener("pointerup", () => { if (DR.on) endDrag(true); DR.cand = null; });
+document.addEventListener("pointercancel", () => { if (DR.on) endDrag(false); DR.cand = null; });
+document.addEventListener("keydown", (e) => { if (DR.on && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endDrag(false); DR.cand = null; } }, true);
+// The click that ends a drag must not also open the task.
+document.addEventListener("click", (e) => { if (DR.justEnded) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+function beginDrag(e) {
+  const { src } = DR.cand;
+  const r = src.getBoundingClientRect();
+  const ghost = src.cloneNode(true);
+  ghost.classList.add("drag-ghost");
+  ghost.removeAttribute("data-drag");
+  Object.assign(ghost.style, { width: `${r.width}px`, left: `${r.left}px`, top: `${r.top}px` });
+  document.body.append(ghost);
+  src.classList.add("drag-src");
+  document.body.classList.add("dragging");
+  closePop();
+  Object.assign(DR, { on: true, ghost, off: { x: e.clientX - r.left, y: e.clientY - r.top }, line: h(src.tagName === "LI" ? "li" : "div", { class: "drop-line", "aria-hidden": "true" }), target: null, hot: null });
+  DR.raf = requestAnimationFrame(autoScroll);
+}
+function clearMarks() { document.querySelectorAll(".over, .drop-hot").forEach((n) => n.classList.remove("over", "drop-hot")); }
+function findTarget() {
+  const { kind, src } = DR.cand;
+  const under = document.elementFromPoint(DR.px, DR.py);
+  clearMarks();
+  DR.target = null;
+  const sum = kind === "task" && under?.closest("[data-drop-group]");
+  if (sum !== DR.hot) { clearTimeout(DR.hoverOpen); DR.hoverOpen = null; DR.hot = sum || null; }
+  if (sum) {
+    // Onto a bucket header (or Done): goes to the end. A closed bucket opens after a short hover.
+    DR.line.remove();
+    sum.classList.add("drop-hot");
+    DR.target = { group: sum.dataset.dropGroup, index: Infinity };
+    const fold = sum.parentElement;
+    if (fold.tagName === "DETAILS" && !fold.open && !DR.hoverOpen) DR.hoverOpen = setTimeout(() => { fold.open = true; DR.hoverOpen = null; }, 550);
+    return;
+  }
+  const list = kind === "task"
+    ? under?.closest('.dnd-list[data-kind="task"]') || under?.closest(".bcol")?.querySelector('.dnd-list[data-kind="task"]')
+    : under?.closest('.dnd-list[data-kind="step"]');
+  if (!list || list.dataset.accept === "false" || (kind === "step" && list !== src.parentElement)) { DR.line.remove(); return; }
+  list.classList.add("over");
+  const items = [...list.querySelectorAll(`:scope > [data-drag="${kind}"]`)].filter((n) => n !== src);
+  let i = items.findIndex((n) => { const r = n.getBoundingClientRect(); return DR.py < r.top + r.height / 2; });
+  if (i < 0) i = items.length;
+  if (items[i]) list.insertBefore(DR.line, items[i]); else list.append(DR.line);
+  DR.target = kind === "task" ? { group: list.dataset.group, index: i } : { index: i };
+}
+function autoScroll() {
+  if (!DR.on) return;
+  const edge = 70;
+  let moved = false;
+  if (DR.py < edge) { scrollBy(0, -Math.ceil((edge - DR.py) / 5)); moved = true; }
+  else if (DR.py > innerHeight - edge) { scrollBy(0, Math.ceil((DR.py - innerHeight + edge) / 5)); moved = true; }
+  const boardEl = document.elementFromPoint(DR.px, DR.py)?.closest(".board");
+  if (boardEl) {
+    const r = boardEl.getBoundingClientRect();
+    if (DR.px < r.left + 60) { boardEl.scrollLeft -= 12; moved = true; }
+    else if (DR.px > r.right - 60) { boardEl.scrollLeft += 12; moved = true; }
+  }
+  if (moved) findTarget();
+  DR.raf = requestAnimationFrame(autoScroll);
+}
+function endDrag(commit) {
+  cancelAnimationFrame(DR.raf);
+  clearTimeout(DR.hoverOpen);
+  const { src, kind } = DR.cand;
+  const target = DR.target;
+  DR.ghost.remove();
+  DR.line.remove();
+  src.classList.remove("drag-src");
+  document.body.classList.remove("dragging");
+  clearMarks();
+  Object.assign(DR, { on: false, hoverOpen: null, justEnded: true });
+  setTimeout(() => (DR.justEnded = false), 0);
+  if (!commit || !target) return;
+  if (kind === "step") {
+    const t = D.tasks.find((x) => String(x.id) === src.parentElement.dataset.task);
+    const [s] = t.steps.splice(Number(src.dataset.id), 1);
+    t.steps.splice(target.index, 0, s);
+    return render();
+  }
+  const t = D.tasks.find((x) => String(x.id) === src.dataset.id);
+  const g = target.group === "done" ? "done" : groupDefs().find((x) => x.key === target.group);
+  if (!t || !g) return;
+  landed(t, g, moveTask(t, g, target.index));
 }
 
 function calendarTile() {
@@ -1101,7 +1411,11 @@ function render() {
       h("header", { class: "top" },
         h("div", { class: "brand" }, h("span", { class: "wordmark" }, "KEEL"), h("span", { class: "date" }, fmtTop.format(NOW0))),
         h("div", { style: "display:flex;gap:8px" }, h("button", { class: "btn", onclick: () => { ui.drawer = true; render(); } }, ic("gear"), "Settings"))),
-      h("div", { class: "grid" }, heroTile(), sideTiles(), habitsTile(), tasksTile(), calendarTile(), rhythmTile(), sessionsTile(), consistencyTile())),
+      // Board needs the full width, so it moves below Habits and the calendar.
+      h("div", { class: `grid ${S.taskView === "board" ? "boardmode" : ""}` }, heroTile(), sideTiles(), habitsTile(),
+        ...(S.taskView === "board" ? [calendarTile(), tasksTile()] : [tasksTile(), calendarTile()]),
+        rhythmTile(), sessionsTile(), consistencyTile())),
+    h("div", { id: "live", class: "sr", "aria-live": "polite" }),
     S.pill && h("div", { class: "pill", "aria-label": "Timer" },
       h("span", { class: "ptimer" },
         h("span", { class: "pd" }), h("span", { class: "pt mono" }, "--:--"),
