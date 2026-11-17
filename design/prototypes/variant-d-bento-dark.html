@@ -1,0 +1,1146 @@
+<!doctype html>
+<html lang="en" data-mode="dark" data-bg="charcoal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keel · D · Bento dark</title>
+<style>
+/* ---------- Tokens. Background sets come from data-bg, light from data-mode; the accent is set from JS. ---------- */
+:root {
+  color-scheme: dark;
+  --bg: #141414; --card: #1c1c1c; --card-2: #232323; --hover: #2a2a2a;
+  --line: #2a2a2a; --line-2: #383838;
+  --text: #ecebe7; --muted: #8e8d89; --faint: #5f5e5b;
+  --accent: #f2602b; --on-accent: #ffffff;
+  --ok: #3ddc84; --warn: #f5b301; --bad: #ff6b5e;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--card));
+  --accent-mid: color-mix(in srgb, var(--accent) 45%, var(--card));
+  --accent-line: color-mix(in srgb, var(--accent) 45%, var(--line));
+  --mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", ui-monospace, Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --r: 8px; --r-sm: 6px;
+  --pop: 0 12px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+[data-bg="oled"] { --bg: #000000; --card: #0d0d0d; --card-2: #141414; --hover: #1b1b1b; --line: #1f1f1f; --line-2: #2c2c2c; }
+[data-bg="graphite"] { --bg: #161412; --card: #1f1c19; --card-2: #26221e; --hover: #2d2824; --line: #2f2a25; --line-2: #3c3630; --text: #efe9e2; --muted: #958c83; --faint: #635b54; }
+[data-bg="navy"] { --bg: #0c1016; --card: #131a22; --card-2: #19212b; --hover: #1f2935; --line: #232d3a; --line-2: #2f3b4b; --text: #e6ebf2; --muted: #8592a3; --faint: #56616f; }
+
+[data-mode="light"] {
+  color-scheme: light;
+  --bg: #efeeea; --card: #ffffff; --card-2: #f6f5f2; --hover: #ecebe7;
+  --line: #e2e0db; --line-2: #d2cfc8;
+  --text: #1a1a19; --muted: #6e6c67; --faint: #a3a09a;
+  --pop: 0 12px 32px rgba(0, 0, 0, 0.10), 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+[data-mode="light"][data-bg="oled"] { --bg: #f7f7f7; --card: #ffffff; --card-2: #f9f9f9; }
+[data-mode="light"][data-bg="graphite"] { --bg: #f1ece5; --card: #fffdf9; --card-2: #f8f3ec; --line: #e6ded3; --line-2: #d8cdbf; }
+[data-mode="light"][data-bg="navy"] { --bg: #eaeff5; --card: #ffffff; --card-2: #f3f6fa; --line: #dbe2eb; --line-2: #c9d3df; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+svg { flex: none; }
+
+/* ---------- Layout ---------- */
+.page { max-width: 1320px; margin: 0 auto; padding: 24px 24px 140px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.brand { display: flex; align-items: baseline; gap: 12px; }
+.wordmark { font: 900 26px/1 "Segoe UI Black", "Arial Black", var(--display); letter-spacing: -0.02em; }
+.date { font: 12px var(--mono); color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 20px 22px; min-width: 0; position: relative; }
+.tile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; min-height: 28px; }
+.tile-title { font-size: 13px; color: var(--muted); font-weight: 500; }
+.col-hero { grid-column: span 8; }
+.col-side { grid-column: span 4; display: grid; gap: 16px; grid-template-rows: 1fr 1fr; }
+.col-habits { grid-column: span 4; }
+.col-tasks { grid-column: span 5; }
+.col-cal { grid-column: span 3; }
+.col-rhythm { grid-column: span 6; }
+.col-sessions { grid-column: span 6; }
+.col-cons { grid-column: span 12; }
+@media (max-width: 1180px) {
+  .col-hero { grid-column: span 12; } .col-side { grid-column: span 12; grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .col-habits, .col-tasks { grid-column: span 6; } .col-cal { grid-column: span 12; }
+}
+@media (max-width: 760px) {
+  .page { padding: 16px 12px 140px; }
+  .grid > * { grid-column: span 12 !important; }
+  .col-side { grid-template-columns: 1fr; }
+  .tile { padding: 16px; }
+}
+
+/* ---------- Controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font-weight: 600; white-space: nowrap; transition: background 120ms, border-color 120ms, transform 80ms; }
+.btn:hover { background: var(--hover); }
+.btn:active { transform: scale(0.98); }
+.btn.big { height: 44px; padding: 0 36px; font-size: 15px; }
+.btn.accent { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.accent:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn.icon { width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); }
+.btn.icon:hover { background: var(--hover); color: var(--text); }
+.btn.danger { color: var(--bad); }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-sm); background: var(--card-2); border: 1px solid var(--line); }
+.seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.seg button[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+.input { height: 34px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--card-2); min-width: 0; }
+.input:focus { outline: none; border-color: var(--accent); }
+.input.num { width: 64px; text-align: center; font-family: var(--mono); }
+.input::placeholder { color: var(--faint); }
+input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
+
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 4px; font: 600 11px/1 var(--mono); white-space: nowrap; background: var(--card-2); color: var(--muted); }
+.tag.accent { background: var(--accent-soft); color: var(--accent); }
+.tag.bad { background: color-mix(in srgb, var(--bad) 15%, var(--card)); color: var(--bad); }
+.tag.warn { background: color-mix(in srgb, var(--warn) 15%, var(--card)); color: var(--warn); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+
+/* Checks */
+.check { position: relative; width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.check input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.check i { position: absolute; inset: 0; border-radius: 5px; border: 1.5px solid var(--line-2); display: grid; place-items: center; transition: 120ms; pointer-events: none; }
+.check.round i { border-radius: 50%; }
+.check i svg { width: 11px; height: 11px; color: var(--on-accent); opacity: 0; transform: scale(0.5); transition: 160ms cubic-bezier(.16,1,.3,1); }
+.check input:checked + i { background: var(--accent); border-color: var(--accent); }
+.check input:checked + i svg { opacity: 1; transform: none; }
+.check input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check.sm { width: 14px; height: 14px; margin: 0; } .check.sm i svg { width: 9px; height: 9px; }
+
+/* Switch */
+.switch { position: relative; width: 36px; height: 20px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch i { position: absolute; inset: 0; border-radius: 10px; background: var(--line-2); transition: 160ms; }
+.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: 160ms cubic-bezier(.16,1,.3,1); }
+.switch input:checked + i { background: var(--accent); }
+.switch input:checked + i::after { transform: translateX(16px); }
+.switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- Hero timer ---------- */
+.hero { display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 26px; }
+.hero .tile-head { width: 100%; }
+.status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.status.run { color: var(--accent); } .status.pause { color: var(--warn); } .status.idle { color: var(--muted); }
+.big-clock { font: 400 clamp(64px, 10vw, 128px)/1 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 10px 0 12px; }
+.hero .sub { color: var(--muted); margin-bottom: 18px; }
+.hero .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.stop-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card-2); }
+.lengths { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; margin-bottom: 18px; }
+
+/* Side tiles */
+.mid-clock { font: 400 34px/1 var(--mono); font-variant-numeric: tabular-nums; margin: 6px 0 18px; }
+.track { position: relative; height: 4px; border-radius: 2px; background: var(--accent-soft); }
+.track > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); }
+.track > b { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--accent); }
+.goal-num { font: 500 24px/1 var(--mono); margin: 6px 0 10px; }
+.goal-line { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+.dots { display: flex; flex-wrap: wrap; gap: 4px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-soft); }
+.dots i.on { background: var(--accent); }
+
+/* ---------- Rows ---------- */
+.list { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.row .name { font-weight: 600; }
+.row.done .name { color: var(--faint); text-decoration: line-through; }
+.row .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.row .why { font-size: 12.5px; color: var(--faint); font-style: italic; }
+.row .time { width: 42px; flex: none; font: 12px var(--mono); color: var(--muted); padding-top: 2px; }
+.row .tools { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
+.row:hover .tools, .row:focus-within .tools { opacity: 1; }
+@media (hover: none) { .row .tools { opacity: 1; } }
+.steps { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.steps li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.steps li.done { color: var(--faint); text-decoration: line-through; }
+.bar-mini { display: inline-block; width: 44px; height: 3px; border-radius: 2px; background: var(--line-2); overflow: hidden; vertical-align: middle; }
+.bar-mini > i { display: block; height: 100%; background: var(--accent); }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--bad) 12%, var(--card)); color: var(--bad); font-size: 13px; }
+.confirm .btn.yes { background: var(--bad); border-color: var(--bad); color: #fff; }
+
+.fold { border-bottom: 1px solid var(--line); }
+.fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 10px 0; cursor: pointer; font-weight: 600; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary .pm { width: 10px; height: 10px; position: relative; color: var(--muted); }
+.fold > summary .pm::before, .fold > summary .pm::after { content: ""; position: absolute; left: 0; right: 0; top: 4.25px; height: 1.5px; background: currentColor; }
+.fold > summary .pm::after { transform: rotate(90deg); transition: transform 160ms; }
+.fold[open] > summary .pm::after { transform: rotate(0); }
+.fold > summary .count { font: 12px var(--mono); color: var(--faint); }
+.fold .fold-body { padding-left: 18px; }
+.fold .fold { border-bottom: 0; }
+.add-task { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.add-task .input.text { flex: 1 1 12rem; }
+
+/* ---------- Popovers: listbox + date picker ---------- */
+.pop { position: fixed; z-index: 80; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--pop); animation: pop 140ms cubic-bezier(.16,1,.3,1); overflow: hidden; }
+@keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.lb-list { list-style: none; margin: 0; padding: 4px; max-height: 300px; overflow: auto; min-width: 210px; }
+.lb-opt { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.lb-opt.active { background: var(--hover); }
+.lb-opt .tick { margin-left: auto; color: var(--accent); opacity: 0; }
+.lb-opt[aria-selected="true"] .tick { opacity: 1; }
+.lb-opt .tree { color: var(--faint); font-family: var(--mono); }
+.lb-trigger { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; white-space: nowrap; max-width: 14rem; }
+.lb-trigger:hover { background: var(--hover); }
+.lb-trigger .v { overflow: hidden; text-overflow: ellipsis; }
+.lb-trigger .k { color: var(--muted); }
+
+.cal { padding: 12px; width: 268px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-grid .wd { font: 600 10.5px var(--mono); color: var(--faint); text-align: center; padding: 4px 0; text-transform: uppercase; }
+.cal-grid button { position: relative; aspect-ratio: 1; border: 0; border-radius: 5px; background: transparent; cursor: pointer; font: 12.5px var(--mono); color: var(--text); }
+.cal-grid button:hover { background: var(--hover); }
+.cal-grid button.out { color: var(--faint); }
+.cal-grid button.today { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.cal-grid button.sel { background: var(--accent); color: var(--on-accent); }
+.cal-grid button .mk { position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+.cal-grid button.sel .mk { background: var(--on-accent); }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 12px 0; }
+.quick button { height: 26px; padding: 0 9px; border-radius: 4px; border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font-size: 12px; }
+.quick button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Month tile */
+.month .cal-grid button { aspect-ratio: auto; height: 34px; }
+.month .cal-grid button.heat1 { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.month .cal-grid button.heat2 { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.month .cal-grid button.heat3 { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.month .cal-grid button.heat4 { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.month .cal-grid button.picked { box-shadow: inset 0 0 0 1.5px var(--text); }
+.day-detail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+
+/* ---------- Consistency (GitHub style) ---------- */
+.gh-wrap { overflow-x: auto; padding-bottom: 4px; }
+.gh { display: grid; grid-auto-flow: column; grid-template-rows: 16px repeat(7, 13px); gap: 3px; width: max-content; }
+.gh .mlabel { font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; width: 13px; overflow: visible; }
+.gh .dlabel { font: 10.5px var(--mono); color: var(--faint); padding-right: 6px; line-height: 13px; }
+.c { width: 13px; height: 13px; border-radius: 3px; background: var(--card-2); }
+.c.l1 { background: color-mix(in srgb, var(--accent) 25%, var(--card-2)); }
+.c.l2 { background: color-mix(in srgb, var(--accent) 50%, var(--card-2)); }
+.c.l3 { background: color-mix(in srgb, var(--accent) 75%, var(--card-2)); }
+.c.l4 { background: var(--accent); }
+.c.miss { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
+.c.off, .c.future { background: transparent; }
+.c.today { outline: 1.5px solid var(--text); outline-offset: 1px; }
+.cons-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.legend { display: flex; align-items: center; gap: 3px; }
+.legend .c { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+.cons-body { display: flex; gap: 40px; align-items: flex-start; flex-wrap: wrap; }
+.cons-body .gh-wrap { flex: 0 1 auto; min-width: 0; }
+.cons-figs { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; }
+.cons-habits { flex: 1 1 220px; display: flex; flex-direction: column; gap: 8px; padding-top: 18px; font-size: 12.5px; }
+.cons-habits .hr { display: grid; grid-template-columns: 7rem 1fr 3rem; gap: 10px; align-items: center; }
+.cons-habits .hb { height: 6px; border-radius: 3px; background: var(--card-2); overflow: hidden; }
+.cons-habits .hb > i { display: block; height: 100%; background: var(--accent); }
+.cons-figs b { display: block; font: 500 22px/1.1 var(--mono); }
+.cons-figs span { font-size: 12px; color: var(--muted); }
+
+/* ---------- Rhythm + sessions ---------- */
+.rhythm svg { width: 100%; height: 230px; display: block; }
+.rhythm .axis { font: 10px var(--mono); fill: var(--faint); }
+.sess { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card-2); }
+.sess + .sess { margin-top: 8px; }
+.sess .t { font: 600 13px var(--mono); }
+.sess .to { color: var(--faint); font-size: 12px; }
+.sess .lbl { color: var(--muted); font-size: 12.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess .dur { margin-left: auto; }
+.sess .tools { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
+.sess:hover .tools, .sess:focus-within .tools { opacity: 1; }
+.sess-list { max-height: 300px; overflow: auto; padding-right: 4px; }
+
+/* ---------- Floating pill + toasts ---------- */
+.pill { position: fixed; z-index: 70; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 6px 0 16px; border-radius: 21px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--pop); transition: border-color 200ms, box-shadow 200ms, padding 200ms; max-width: calc(100vw - 24px); }
+.pill.run { border-color: color-mix(in srgb, var(--ok) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent), 0 0 24px color-mix(in srgb, var(--ok) 22%, transparent); }
+.pill.pause { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.pill .pd { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.pill.run .pd { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.pill.pause .pd { background: var(--warn); }
+.pill .pt { font: 600 13px var(--mono); min-width: 5ch; }
+.pill .pb { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--hover); cursor: pointer; display: grid; place-items: center; color: var(--text); }
+.pill .pmsg { display: flex; align-items: center; gap: 10px; max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width 320ms cubic-bezier(.16,1,.3,1), opacity 200ms; }
+.pill.msg .pmsg { max-width: 460px; opacity: 1; }
+.pill.msg .ptimer { display: none; }
+.pill .ptimer { display: flex; align-items: center; gap: 10px; }
+.pill.msg.err { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 16%, transparent); }
+.pill .pmsg .mt { font-weight: 600; } .pill .pmsg .mb { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+.toasts { position: fixed; z-index: 75; display: flex; gap: 8px; pointer-events: none; width: min(380px, calc(100vw - 24px)); }
+.toasts.stack { right: 20px; bottom: 80px; flex-direction: column-reverse; }
+.toasts.top { left: 50%; top: 16px; transform: translateX(-50%); flex-direction: column; }
+.toast { pointer-events: auto; position: relative; overflow: hidden; display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; align-items: start; padding: 12px 10px 12px 14px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--pop); animation: tin 260ms cubic-bezier(.16,1,.3,1); }
+.toasts.top .toast { animation-name: tdown; padding: 9px 10px 9px 12px; }
+@keyframes tin { from { opacity: 0; transform: translateY(10px); } }
+@keyframes tdown { from { opacity: 0; transform: translateY(-10px); } }
+.toast.out { animation: tout 160ms ease-in forwards; }
+@keyframes tout { to { opacity: 0; transform: scale(0.97); } }
+.toast .ti { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+.toast.ok .ti { background: color-mix(in srgb, var(--ok) 16%, var(--card)); color: var(--ok); }
+.toast.info .ti { background: var(--accent-soft); color: var(--accent); }
+.toast.err { border-color: color-mix(in srgb, var(--bad) 55%, var(--line-2)); }
+.toast.err .ti { background: color-mix(in srgb, var(--bad) 16%, var(--card)); color: var(--bad); }
+.toast .tt { font-weight: 600; padding-top: 1px; }
+.toast .tb { grid-column: 2; color: var(--muted); font-size: 13px; }
+.toast .ta { grid-column: 2; display: flex; gap: 6px; margin-top: 6px; }
+.toast .tx { grid-row: 1; grid-column: 3; }
+.toast .drain { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; animation: drain linear forwards; }
+.toast:hover .drain, .pill:hover .drain { animation-play-state: paused; }
+@keyframes drain { to { transform: scaleX(0); } }
+
+/* ---------- Drawer + dialog ---------- */
+.scrim { position: fixed; inset: 0; z-index: 85; background: rgba(0, 0, 0, 0.5); animation: fade 160ms; }
+@keyframes fade { from { opacity: 0; } }
+.drawer { position: fixed; z-index: 90; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); background: var(--card); border-left: 1px solid var(--line-2); display: flex; flex-direction: column; animation: slide 240ms cubic-bezier(.16,1,.3,1); }
+@keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.drawer-body { overflow: auto; padding: 4px 20px 40px; }
+.sec { padding: 18px 0; border-bottom: 1px solid var(--line); }
+.sec:last-child { border-bottom: 0; }
+.sec h3 { font: 600 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
+.set { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; }
+.set > .l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.set > .l small { color: var(--faint); font-size: 12px; }
+.set.stackd { flex-direction: column; align-items: stretch; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line-2); cursor: pointer; padding: 0; }
+.sw[aria-checked="true"] { box-shadow: 0 0 0 2px var(--text); }
+.sw.custom { position: relative; overflow: hidden; background: conic-gradient(#f2602b, #f5b301, #a3e635, #22d3ee, #4c8dff, #8b5cf6, #f43f5e, #f2602b); }
+.sw.custom input { position: absolute; inset: -6px; opacity: 0; cursor: pointer; }
+.bgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.bgt { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: transparent; cursor: pointer; font-size: 11.5px; color: var(--muted); }
+.bgt[aria-checked="true"] { border-color: var(--accent); color: var(--text); }
+.bgt .pv { height: 38px; border-radius: 4px; position: relative; }
+.bgt .pv::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 6px; height: 14px; border-radius: 3px; background: var(--pv-card); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips .chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; border-radius: 4px; background: var(--card-2); border: 1px solid var(--line-2); font-size: 12.5px; }
+.chips .chip button { border: 0; background: none; color: var(--muted); cursor: pointer; width: 18px; height: 18px; }
+
+.dialog { position: fixed; z-index: 90; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--pop); padding: 22px; animation: pop 180ms cubic-bezier(.16,1,.3,1); }
+.field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.field > span { font-size: 12.5px; color: var(--muted); }
+.field small { color: var(--faint); font-size: 12px; }
+.daypick { display: flex; gap: 4px; }
+.daypick button { width: 38px; height: 32px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font: 600 11.5px var(--mono); }
+.daypick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* Demo bar: prototype only */
+.demo { position: fixed; z-index: 95; top: 12px; right: 12px; display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 11.5px; opacity: 0.9; }
+.demo button, .demo a { border: 0; background: transparent; color: inherit; padding: 5px 9px; border-radius: 6px; cursor: pointer; text-decoration: none; }
+.demo button:hover, .demo a:hover { background: color-mix(in srgb, var(--bg) 18%, transparent); }
+@media (max-width: 760px) { .demo { top: auto; bottom: 74px; right: 8px; left: 8px; justify-content: center; flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+// ======================================================================================
+// Keel prototype D: Bento, dark-first. Everything is fake data in memory; settings persist in
+// localStorage so a reload keeps the look you picked.
+// ======================================================================================
+
+// ---------- helpers ----------
+function h(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k === "html") n.innerHTML = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k in n && !k.startsWith("aria") && k !== "role") n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false && c !== "") n.append(c);
+  return n;
+}
+const P = {
+  check: '<path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  edit: '<path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',
+  move: '<path d="M2.5 5h8M8 2.5L10.5 5 8 7.5M13.5 11h-8M8 8.5L5.5 11 8 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  play: '<path d="M5 3.2v9.6L12.5 8z" fill="currentColor"/>',
+  pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  chev: '<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  left: '<path d="M10 4L6 8l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  right: '<path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  gear: '<circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  cal: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  alert: '<path d="M8 4.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.8" r="1.1" fill="currentColor"/>',
+  info: '<circle cx="8" cy="4.6" r="1.1" fill="currentColor"/><path d="M8 7.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  folder: '<path d="M2 4.5V12.5h12V5.5H7.5L6 4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+};
+const ic = (name, size = 16) => h("span", { html: `<svg viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true">${P[name]}</svg>`, style: "display:inline-flex" });
+
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const parseIso = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const NOW0 = new Date();
+const TODAY = iso(NOW0);
+const fmtDue = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const fmtMonth = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+const fmtTop = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
+const fmtClock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+const hms = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
+const ms2 = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+const hm = (min) => (min < 60 ? `${min}m` : `${Math.floor(min / 60)}h ${pad(min % 60)}m`);
+const WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+// ---------- settings ----------
+const DEFAULTS = {
+  mode: "dark", bg: "charcoal", accent: "#f2602b",
+  timerMode: "up", length: 25, goal: 8, chime: true, pill: true,
+  toast: "pill", toastSecs: 5,
+  idle: 20, pause: 15, drift: 30, pauseOnDrift: true, distractions: ["YouTube", "Reddit", "X.com", "Netflix"],
+  defaultDue: "none", weekStart: 1, gridWeeks: 26, consView: "all", autoSteps: false, model: "qwen2.5:1.5b",
+};
+let S = { ...DEFAULTS };
+try { S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("keel-d") || "{}") }; } catch {}
+function save() { try { localStorage.setItem("keel-d", JSON.stringify(S)); } catch {} }
+const ACCENTS = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
+const BGS = [["charcoal", "Charcoal", "#141414", "#1c1c1c", "#efeeea", "#fff"], ["oled", "Black", "#000", "#0d0d0d", "#f7f7f7", "#fff"], ["graphite", "Graphite", "#161412", "#1f1c19", "#f1ece5", "#fffdf9"], ["navy", "Navy", "#0c1016", "#131a22", "#eaeff5", "#fff"]];
+const resolvedMode = () => (S.mode === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : S.mode);
+function lum(hex) {
+  const v = hex.replace("#", "").match(/../g).map((x) => parseInt(x, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+function applyTheme() {
+  const r = document.documentElement;
+  const mode = resolvedMode();
+  r.dataset.mode = mode;
+  r.dataset.bg = S.bg;
+  const acc = S.accent === "mono" ? (mode === "light" ? "#1a1a19" : "#f2f1ec") : S.accent;
+  r.style.setProperty("--accent", acc);
+  r.style.setProperty("--on-accent", lum(acc) > 0.45 ? "#111111" : "#ffffff");
+}
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (S.mode === "system") applyTheme(); });
+applyTheme();
+
+// ---------- sample data ----------
+const minsAgo = (m) => new Date(Date.now() - m * 60000);
+const D = {
+  habits: [
+    { slug: "drink-water", name: "Drink water", time: "07:00", minimum: "One glass", identity: "Someone who looks after their body", days: null, done: true, nudge: false },
+    { slug: "stretch", name: "Stretch", time: "09:30", minimum: "Thirty seconds", identity: "Someone who looks after their back", days: ["mon", "tue", "wed", "thu", "fri"], done: false, nudge: false },
+    { slug: "walk", name: "Walk", time: "13:00", minimum: "To the end of the street", identity: null, days: ["mon", "wed", "fri", "sat"], done: false, nudge: false },
+    { slug: "read", name: "Read", time: "21:00", minimum: "One page", identity: "Someone who reads every day", days: null, done: false, nudge: true },
+    { slug: "journal", name: "Journal", time: null, minimum: "One sentence", identity: null, days: null, done: false, nudge: false },
+  ],
+  tasks: [
+    { id: 1, text: "Email Prof. Reyes about the defense date", due: iso(addDays(NOW0, -2)), bucket: "School/Thesis", done: false, steps: [] },
+    { id: 2, text: "Submit thesis chapter 3 draft", due: TODAY, bucket: "School/Thesis", done: false, steps: [
+      { text: "Fix the figure 3.2 labels", done: true }, { text: "Rewrite the methods intro", done: true }, { text: "Check citations", done: false }, { text: "Export the PDF and upload it", done: false }] },
+    { id: 3, text: "Problem set 7", due: iso(addDays(NOW0, 2)), bucket: "School/Math", done: false, steps: [] },
+    { id: 4, text: "Renew passport", due: iso(addDays(NOW0, 4)), bucket: "Personal", done: false, steps: [] },
+    { id: 5, text: "Fix the CI cache key on the Windows runner", due: iso(addDays(NOW0, 9)), bucket: "Keel", done: false, steps: [] },
+    { id: 6, text: "Buy printer ink", due: null, bucket: "", done: false, steps: [] },
+    { id: 7, text: "Pay the electricity bill", due: iso(addDays(NOW0, -3)), bucket: "", done: true, steps: [] },
+  ],
+  buckets: ["Keel", "Personal", "School", "School/Math", "School/Thesis"],
+  // Clock times need a format change (spec section 6 stores durations only); shown here for the look.
+  sessions: [
+    { id: 1, start: minsAgo(400), minutes: 25, label: "Inbox" },
+    { id: 2, start: minsAgo(360), minutes: 8, label: null },
+    { id: 3, start: minsAgo(330), minutes: 22, label: null },
+    { id: 4, start: minsAgo(250), minutes: 84, label: "Thesis chapter 3" },
+    { id: 5, start: minsAgo(140), minutes: 50, label: null },
+    { id: 6, start: minsAgo(40), minutes: 15, label: null },
+  ],
+  history: {},
+};
+// 52 weeks of habit history, deterministic.
+let seed = 11;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const scheduled = (hb, d) => !hb.days || hb.days.includes(WD[d.getDay()]);
+for (let i = 371; i >= 1; i--) {
+  const d = addDays(NOW0, -i);
+  const k = iso(d);
+  const ramp = 0.45 + 0.4 * (1 - i / 371);
+  D.history[k] = {};
+  for (const hb of D.habits) if (scheduled(hb, d)) D.history[k][hb.slug] = rnd() < ramp;
+}
+function dayHabits(k) {
+  if (k === TODAY) return Object.fromEntries(D.habits.filter((hb) => scheduled(hb, NOW0)).map((hb) => [hb.slug, hb.done]));
+  return D.history[k] || null;
+}
+
+// ---------- UI state ----------
+const ui = { folds: new Set(["School", "School/Thesis"]), editing: null, deleting: null, delSession: null, editSession: null,
+  calMonth: new Date(NOW0.getFullYear(), NOW0.getMonth(), 1), calPick: TODAY, sessSort: "latest", drawer: false, habitDialog: false,
+  add: { due: S.defaultDue === "today" ? TODAY : "", bucket: "" }, customLen: "" };
+
+// ---------- timer ----------
+let SPEED = 1;
+const T = { state: "idle", mode: S.timerMode, length: S.length, accum: 0, resumedAt: 0, stopping: false };
+const elapsed = () => T.accum + (T.state === "run" ? (Date.now() - T.resumedAt) * SPEED : 0);
+const loggedToday = () => D.sessions.reduce((a, s) => a + s.minutes, 0);
+function startTimer() {
+  if (T.state !== "idle") return;
+  let len = S.length;
+  if (S.timerMode === "down" && ui.customLen !== "") {
+    len = Number(ui.customLen);
+    if (!Number.isInteger(len) || len < 1 || len > 600) return toast({ kind: "err", title: "Use a whole number of minutes, 1 to 600." });
+  }
+  Object.assign(T, { state: "run", mode: S.timerMode, length: len, accum: 0, resumedAt: Date.now(), stopping: false });
+  render();
+}
+function pauseTimer() { if (T.state !== "run") return; T.accum = elapsed(); T.state = "pause"; render(); }
+function resumeTimer() { if (T.state !== "pause") return; T.resumedAt = Date.now(); T.state = "run"; render(); }
+function finishTimer(log, auto) {
+  const e = elapsed();
+  const m = Math.floor(e / 60000);
+  const start = new Date(Date.now() - e / SPEED);
+  Object.assign(T, { state: "idle", accum: 0, stopping: false });
+  if (log && m > 0) {
+    const s = { id: Date.now(), start, minutes: m, label: null };
+    D.sessions.push(s);
+    if (S.chime) chime();
+    toast({ kind: "ok", title: auto ? `Done. Logged ${hm(m)}` : `Logged ${hm(m)}`, body: "Added to today's Focus section.", undo: () => { D.sessions.splice(D.sessions.indexOf(s), 1); render(); } });
+  } else if (log) {
+    toast({ kind: "info", title: "Under a minute, so nothing was logged." });
+  } else {
+    toast({ kind: "info", title: "Stopped. Nothing was logged." });
+  }
+  render();
+}
+
+// ---------- popovers ----------
+let openPop = null;
+function closePop() { if (openPop) { openPop.cleanup(); openPop.node.remove(); openPop = null; } }
+function popover(anchor, content, { onKey } = {}) {
+  closePop();
+  const node = h("div", { class: "pop" }, content);
+  document.body.append(node);
+  const r = anchor.getBoundingClientRect();
+  const below = innerHeight - r.bottom;
+  if (below < node.offsetHeight + 12 && r.top > below) node.style.bottom = `${innerHeight - r.top + 6}px`;
+  else node.style.top = `${r.bottom + 6}px`;
+  node.style.left = `${Math.max(8, Math.min(r.left, innerWidth - node.offsetWidth - 8))}px`;
+  const outside = (e) => { if (!node.contains(e.target) && !anchor.contains(e.target)) closePop(); };
+  const key = (e) => { if (e.key === "Escape") { closePop(); anchor.focus(); } else onKey && onKey(e); };
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", key, true);
+  addEventListener("resize", closePop);
+  openPop = { node, cleanup: () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key, true); removeEventListener("resize", closePop); } };
+  return node;
+}
+
+/** A themed dropdown: arrows, Enter, Esc, typeahead; a real tree for buckets. */
+function listbox(options, { value, label, onChange, iconOnly, prefix }) {
+  const sel = options.find((o) => o.value === value);
+  const trigger = h("button", { type: "button", class: iconOnly ? "btn icon" : "lb-trigger", role: "combobox", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": sel && !iconOnly ? `${label}: ${sel.label}` : label, title: iconOnly ? label : null },
+    iconOnly ? ic(iconOnly) : [prefix && h("span", { class: "k" }, prefix), h("span", { class: "v" }, sel ? sel.label : "Choose"), ic("chev", 14)]);
+  trigger.onclick = () => {
+    if (openPop && trigger.getAttribute("aria-expanded") === "true") { closePop(); trigger.setAttribute("aria-expanded", "false"); return; }
+    let active = Math.max(0, options.findIndex((o) => o.value === value));
+    let typed = "", at = 0;
+    const list = h("ul", { class: "lb-list", role: "listbox", "aria-label": label });
+    const paint = () => {
+      list.replaceChildren(...options.map((o, i) => h("li", {
+        class: `lb-opt ${i === active ? "active" : ""}`, role: "option", "aria-selected": String(o.value === value),
+        style: o.depth > 1 ? `padding-left:${9 + (o.depth - 1) * 14}px` : null,
+        onpointermove: () => { if (active !== i) { active = i; paint(); } }, onclick: () => pick(i),
+      }, o.depth > 1 && h("span", { class: "tree" }, "└"), o.swatch && h("span", { style: `width:12px;height:12px;border-radius:3px;background:${o.swatch}` }), o.label, o.hint && h("span", { class: "faint", style: "font-size:12px" }, o.hint), h("span", { class: "tick" }, ic("check", 14)))));
+      list.children[active]?.scrollIntoView({ block: "nearest" });
+    };
+    const pick = (i) => { closePop(); trigger.setAttribute("aria-expanded", "false"); trigger.focus(); if (options[i].value !== value) onChange(options[i].value); };
+    paint();
+    popover(trigger, list, { onKey: (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); active = (active + 1) % options.length; paint(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); active = (active - 1 + options.length) % options.length; paint(); }
+      else if (e.key === "Home") { e.preventDefault(); active = 0; paint(); }
+      else if (e.key === "End") { e.preventDefault(); active = options.length - 1; paint(); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(active); }
+      else if (e.key === "Tab") closePop();
+      else if (e.key.length === 1) {
+        typed = Date.now() - at > 700 ? e.key.toLowerCase() : typed + e.key.toLowerCase(); at = Date.now();
+        const hit = options.findIndex((o) => o.label.toLowerCase().startsWith(typed));
+        if (hit >= 0) { active = hit; paint(); }
+      }
+    } });
+    trigger.setAttribute("aria-expanded", "true");
+  };
+  return trigger;
+}
+const bucketOpts = (except) => [{ value: "", label: "Tasks", hint: "no bucket" }, ...D.buckets.map((b) => ({ value: b, label: b.split("/").pop(), depth: b.split("/").length }))].filter((o) => o.value !== except);
+
+// ---------- calendar ----------
+const weekdayNames = () => (S.weekStart === 1 ? ["M", "T", "W", "T", "F", "S", "S"] : ["S", "M", "T", "W", "T", "F", "S"]);
+function monthCells(first) {
+  const offset = (first.getDay() - S.weekStart + 7) % 7;
+  const start = addDays(first, -offset);
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}
+function calGrid(month, { selected, mark, heat, onPick, extraClass }) {
+  return h("div", { class: "cal-grid", role: "grid" },
+    weekdayNames().map((w) => h("span", { class: "wd" }, w)),
+    monthCells(month).map((d) => {
+      const k = iso(d);
+      const cls = [d.getMonth() !== month.getMonth() && "out", k === TODAY && "today", k === selected && "sel", heat && heat(k), extraClass && extraClass(k)].filter(Boolean).join(" ");
+      return h("button", { type: "button", class: cls, "aria-label": fmtDue.format(d), "aria-pressed": String(k === selected), onclick: () => onPick(k) }, String(d.getDate()), mark && mark(k) && h("span", { class: "mk" }));
+    }));
+}
+const hasDue = (k) => D.tasks.some((t) => !t.done && t.due === k);
+
+/** The due-date picker: quick picks plus a themed month. */
+function duePicker(current, onPick) {
+  const trigger = h("button", { type: "button", class: "lb-trigger", "aria-label": `Due date: ${current ? fmtDue.format(parseIso(current)) : "none"}` },
+    ic("cal", 14), h("span", { class: "v" }, current ? (current === TODAY ? "Today" : fmtDue.format(parseIso(current))) : "No date"));
+  trigger.onclick = () => {
+    let month = new Date((current ? parseIso(current) : NOW0).getFullYear(), (current ? parseIso(current) : NOW0).getMonth(), 1);
+    const nextMon = addDays(NOW0, ((8 - NOW0.getDay()) % 7) || 7);
+    const sat = addDays(NOW0, (6 - NOW0.getDay() + 7) % 7);
+    const done = (k) => { closePop(); onPick(k); };
+    const body = h("div");
+    const paint = () => body.replaceChildren(
+      h("div", { class: "quick" },
+        [["Today", TODAY], ["Tomorrow", iso(addDays(NOW0, 1))], ["Weekend", iso(sat)], ["Next week", iso(nextMon)], ["No date", ""]].map(([l, k]) => h("button", { type: "button", onclick: () => done(k) }, l))),
+      h("div", { class: "cal" },
+        h("div", { class: "cal-head" },
+          h("button", { class: "btn icon", "aria-label": "Previous month", onclick: () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); paint(); } }, ic("left")),
+          h("span", {}, fmtMonth.format(month)),
+          h("button", { class: "btn icon", "aria-label": "Next month", onclick: () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); paint(); } }, ic("right"))),
+        calGrid(month, { selected: current, mark: hasDue, onPick: done })));
+    paint();
+    popover(trigger, body);
+  };
+  return trigger;
+}
+
+// ---------- toasts: pill, stack or top (Settings picks) ----------
+const pillQueue = [];
+let pillBusy = null;
+function toast({ kind = "ok", title, body = "", undo, action }) {
+  const secs = kind === "err" ? 0 : S.toastSecs;
+  if (S.toast === "pill" && S.pill) return pillToast({ kind, title, body, undo, action, secs });
+  const pos = S.toast === "top" ? "top" : "stack";
+  let box = document.querySelector(`.toasts.${pos}`);
+  document.querySelectorAll(".toasts").forEach((b) => { if (b !== box) b.remove(); });
+  if (!box) { box = h("section", { class: `toasts ${pos}`, "aria-label": "Notifications" }); document.body.append(box); }
+  const leave = () => { if (n.classList.contains("out")) return; n.classList.add("out"); n.addEventListener("animationend", () => n.remove(), { once: true }); };
+  const n = h("div", { class: `toast ${kind}`, role: kind === "err" ? "alert" : "status" },
+    h("span", { class: "ti" }, ic(kind === "err" ? "alert" : kind === "info" ? "info" : "check", 12)),
+    h("span", { class: "tt" }, title),
+    h("button", { class: "btn icon tx", "aria-label": "Dismiss", onclick: leave }, ic("x", 14)),
+    body && h("span", { class: "tb" }, body),
+    (undo || action) && h("div", { class: "ta" },
+      undo && h("button", { class: "btn sm", onclick: () => { undo(); leave(); } }, "Undo"),
+      action && h("button", { class: "btn sm", onclick: () => { action.run(); leave(); } }, action.label)));
+  if (secs) { const d = h("i", { class: "drain", style: `animation-duration:${secs}s` }); d.addEventListener("animationend", leave); n.append(d); }
+  pos === "top" ? box.append(n) : box.prepend(n);
+  while (box.children.length > 4) (pos === "top" ? box.firstElementChild : box.lastElementChild).remove();
+}
+function pillToast(t) { pillQueue.push(t); if (!pillBusy) nextPill(); }
+function nextPill() {
+  const pill = document.querySelector(".pill");
+  const t = pillQueue.shift();
+  if (!pill || !t) { pillBusy = null; pill && pill.classList.remove("msg", "err"); return; }
+  pillBusy = t;
+  const msg = pill.querySelector(".pmsg");
+  const end = () => { clearTimeout(timer); pill.classList.remove("msg", "err"); setTimeout(nextPill, 260); };
+  msg.replaceChildren(...[
+    h("span", { style: `color:var(--${t.kind === "err" ? "bad" : t.kind === "info" ? "accent" : "ok"});display:inline-flex` }, ic(t.kind === "err" ? "alert" : t.kind === "info" ? "info" : "check", 14)),
+    h("span", { class: "mt" }, t.title), t.body && h("span", { class: "mb" }, t.body),
+    t.undo && h("button", { class: "btn sm", onclick: () => { t.undo(); end(); } }, "Undo"),
+    t.action && h("button", { class: "btn sm", onclick: () => { t.action.run(); end(); } }, t.action.label),
+    h("button", { class: "btn icon", "aria-label": "Dismiss", onclick: end }, ic("x", 14)),
+  ].filter(Boolean));
+  msg.setAttribute("role", t.kind === "err" ? "alert" : "status");
+  pill.classList.add("msg");
+  pill.classList.toggle("err", t.kind === "err");
+  let timer = t.secs ? setTimeout(end, t.secs * 1000) : null;
+  pill.onmouseenter = () => clearTimeout(timer);
+  pill.onmouseleave = () => { if (t.secs && pillBusy === t) timer = setTimeout(end, 1500); };
+}
+
+// ---------- tiles ----------
+function heroTile() {
+  const run = T.state !== "idle";
+  const down = run ? T.mode === "down" : S.timerMode === "down";
+  const status = T.state === "run" ? ["run", "Working"] : T.state === "pause" ? ["pause", "Paused"] : ["idle", "Ready"];
+  const modeSeg = h("div", { class: "seg", role: "group", "aria-label": "Timer mode" },
+    [["up", "Count up"], ["down", "Count down"]].map(([v, l]) => h("button", { "aria-pressed": String((run ? T.mode : S.timerMode) === v), disabled: run, title: run ? "Stop the timer to switch" : null, onclick: () => { S.timerMode = v; save(); render(); } }, l)));
+  let controls;
+  if (T.stopping) {
+    const m = Math.floor(elapsed() / 60000);
+    controls = h("div", { class: "stop-ask", role: "alert" },
+      h("span", {}, `Stop now? ${hm(m)} so far.`),
+      h("button", { class: "btn accent", onclick: () => finishTimer(true) }, m > 0 ? `Log ${hm(m)}` : "Stop"),
+      h("button", { class: "btn", onclick: () => finishTimer(false) }, "Don't log"),
+      h("button", { class: "btn ghost", onclick: () => { T.stopping = false; render(); } }, "Keep going"));
+  } else if (T.state === "idle") {
+    controls = h("div", { class: "controls" }, h("button", { class: "btn accent big", onclick: startTimer }, ic("play"), "Start"));
+  } else {
+    controls = h("div", { class: "controls" },
+      T.state === "run" ? h("button", { class: "btn big", onclick: pauseTimer }, "Pause") : h("button", { class: "btn accent big", onclick: resumeTimer }, "Resume"),
+      h("button", { class: "btn ghost", onclick: () => { T.stopping = true; render(); } }, "Stop…"));
+  }
+  const lengths = !run && down && h("div", { class: "lengths" },
+    h("div", { class: "seg", role: "group", "aria-label": "Length" }, [15, 25, 50, 90].map((m) => h("button", { "aria-pressed": String(ui.customLen === "" && S.length === m), onclick: () => { S.length = m; ui.customLen = ""; save(); render(); } }, `${m}m`))),
+    h("span", { class: "faint", style: "font-size:12px" }, "or"),
+    h("input", { class: "input num", type: "number", min: 1, max: 600, placeholder: "min", "aria-label": "Custom length in minutes", value: ui.customLen, oninput: (e) => { ui.customLen = e.target.value; document.querySelectorAll(".lengths .seg button").forEach((b) => b.setAttribute("aria-pressed", "false")); paintClocks(); }, onkeydown: (e) => e.key === "Enter" && startTimer() }));
+  return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
+    h("div", { class: "tile-head" }, h("span", { class: "tile-title", id: "hero-label" }, ""), h("div", { style: "display:flex;gap:12px;align-items:center" }, modeSeg, h("span", { class: `status ${status[0]}` }, h("span", { class: "dot" }), status[1]))),
+    h("div", { class: "big-clock", id: "big-clock", role: "timer", "aria-live": "off" }, ""),
+    h("p", { class: "sub", id: "hero-sub" }, ""),
+    lengths, controls);
+}
+function sideTiles() {
+  const goalMin = S.goal * 60;
+  return h("div", { class: "col-side" },
+    h("section", { class: "tile", "aria-label": "Current session" },
+      h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Current session"), h("span", { class: "faint mono", style: "font-size:12px", id: "sess-of" }, "")),
+      h("div", { class: "mid-clock", id: "sess-clock" }, "00:00:00"),
+      h("div", { class: "track", id: "sess-track" }, h("i"), h("b"))),
+    h("section", { class: "tile", "aria-label": "Daily goal" },
+      h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
+      h("div", { class: "goal-num", id: "goal-num" }, ""),
+      h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
+        h("input", { class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: S.goal, "aria-label": "Daily goal in hours", onchange: (e) => { const v = Math.round(Number(e.target.value)); if (v >= 1 && v <= 16) { S.goal = v; save(); } render(); } }), "h target"),
+      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: S.goal * 4 }, () => h("i")))));
+}
+function paintClocks() {
+  const e = elapsed();
+  const total = loggedToday() * 60000 + e;
+  const big = document.getElementById("big-clock");
+  if (!big) return;
+  const run = T.state !== "idle";
+  const down = run ? T.mode === "down" : S.timerMode === "down";
+  const len = run ? T.length : ui.customLen !== "" && Number(ui.customLen) > 0 ? Number(ui.customLen) : S.length;
+  if (down) {
+    const left = len * 60000 - e;
+    big.textContent = len >= 60 ? hms(left) : ms2(left);
+    document.getElementById("hero-label").textContent = "Count down";
+    document.getElementById("hero-sub").textContent = run ? `${T.state === "pause" ? "Paused" : "Locked in"} · ${hm(Math.floor(total / 60000))} today` : `${hm(len)} lock-in · ${hm(Math.floor(total / 60000))} today`;
+    if (T.state === "run" && left <= 0) return finishTimer(true, true);
+  } else {
+    big.textContent = hms(total);
+    document.getElementById("hero-label").textContent = "Total today";
+    document.getElementById("hero-sub").textContent = T.state === "run" ? "Locked in." : T.state === "pause" ? "Paused. Pauses don't count." : "Ready when you are.";
+  }
+  document.getElementById("sess-clock").textContent = hms(e);
+  const frac = run ? (T.mode === "down" ? e / (T.length * 60000) : (e % 3600000) / 3600000) : 0;
+  const tr = document.getElementById("sess-track");
+  tr.firstChild.style.width = `${Math.min(100, frac * 100)}%`;
+  tr.lastChild.style.left = `${Math.min(100, frac * 100)}%`;
+  document.getElementById("sess-of").textContent = run ? (T.mode === "down" ? `of ${hm(T.length)}` : "hour mark") : "";
+  const goal = S.goal * 3600000;
+  const remain = goal - total;
+  document.getElementById("goal-num").textContent = remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`;
+  document.getElementById("goal-word").textContent = remain > 0 ? "remaining of" : "over your";
+  const on = Math.floor(total / (15 * 60000));
+  [...document.getElementById("goal-dots").children].forEach((d, i) => d.classList.toggle("on", i < on));
+  const pill = document.querySelector(".pill");
+  if (pill) {
+    pill.classList.toggle("run", T.state === "run");
+    pill.classList.toggle("pause", T.state === "pause");
+    pill.querySelector(".pt").textContent = run ? (T.mode === "down" ? ms2(T.length * 60000 - e) : ms2(e)) : "--:--";
+  }
+}
+
+function habitsTile() {
+  const list = [...D.habits].filter((hb) => scheduled(hb, NOW0)).sort((a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || "").localeCompare(b.time || ""));
+  const done = list.filter((x) => x.done).length;
+  return h("section", { class: "tile col-habits", "aria-label": "Habits" },
+    h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Habits ", h("span", { class: "mono faint" }, `${done}/${list.length}`)), h("button", { class: "btn ghost sm", onclick: () => { ui.habitDialog = true; render(); } }, ic("plus", 14), "New")),
+    h("ul", { class: "list" }, list.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}` },
+      h("span", { class: "time" }, hb.time || "any"),
+      h("span", { class: "check round" }, h("input", { type: "checkbox", checked: hb.done, "aria-label": hb.name, onchange: (e) => setHabit(hb, e.target.checked) }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` })),
+      h("div", { class: "body" },
+        h("span", { class: "name" }, hb.name),
+        h("span", { class: "sub" }, hb.minimum && `Min: ${hb.minimum}`, hb.nudge && !hb.done && h("span", { class: "tag warn" }, "Don't miss twice")),
+        hb.identity && h("span", { class: "why" }, hb.identity))))));
+}
+function setHabit(hb, v) {
+  hb.done = v; render();
+  if (v) toast({ kind: "ok", title: `${hb.name} done`, body: hb.minimum ? `The minimum counts: ${hb.minimum.toLowerCase()}.` : "", undo: () => { hb.done = false; render(); } });
+}
+
+function dueTag(due) {
+  if (!due) return null;
+  if (due < TODAY) return h("span", { class: "tag bad" }, `Overdue · ${fmtDue.format(parseIso(due))}`);
+  if (due === TODAY) return h("span", { class: "tag accent" }, "Today");
+  return h("span", { class: "tag" }, fmtDue.format(parseIso(due)));
+}
+function taskRow(t, showBucket) {
+  if (ui.editing === t.id) {
+    let due = t.due;
+    const input = h("input", { class: "input", value: t.text, "aria-label": "Task text", style: "flex:1 1 12rem" });
+    const save = () => { const v = input.value.trim(); if (v) t.text = v; t.due = due; ui.editing = null; render(); toast({ kind: "ok", title: "Task updated" }); };
+    const cancel = () => { ui.editing = null; render(); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") cancel(); });
+    queueMicrotask(() => input.focus());
+    const dp = h("span", {});
+    const paintDp = () => dp.replaceChildren(duePicker(due, (k) => { due = k || null; paintDp(); }));
+    paintDp();
+    return h("li", { class: "row", style: "flex-wrap:wrap;align-items:center" }, input, dp, h("button", { class: "btn accent sm", onclick: save }, "Save"), h("button", { class: "btn ghost sm", onclick: cancel }, "Cancel"));
+  }
+  const sd = t.steps.filter((s) => s.done).length;
+  return h("li", { class: `row ${t.done ? "done" : ""}` },
+    h("span", { class: "check" }, h("input", { type: "checkbox", checked: t.done, "aria-label": t.text, onchange: (e) => setTask(t, e.target.checked) }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` })),
+    h("div", { class: "body" },
+      h("span", { class: "name" }, t.text),
+      h("span", { class: "sub" }, !t.done && dueTag(t.due), showBucket && t.bucket && t.bucket.replaceAll("/", " › "),
+        t.steps.length > 0 && [h("span", { class: "bar-mini" }, h("i", { style: `width:${(sd / t.steps.length) * 100}%` })), h("span", { class: "mono" }, `${sd}/${t.steps.length}`)]),
+      !t.done && t.steps.length > 0 && h("ul", { class: "steps" }, t.steps.map((s) => h("li", { class: s.done ? "done" : "" },
+        h("span", { class: "check sm" }, h("input", { type: "checkbox", checked: s.done, "aria-label": s.text, onchange: (e) => { s.done = e.target.checked; render(); } }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` })), s.text))),
+      ui.deleting === t.id && h("div", { class: "confirm", role: "alert" },
+        h("span", { style: "flex:1" }, `Delete this task${t.steps.length ? ` and its ${t.steps.length} steps` : ""}?`),
+        h("button", { class: "btn sm yes", onclick: () => { const i = D.tasks.indexOf(t); D.tasks.splice(i, 1); ui.deleting = null; render(); toast({ kind: "ok", title: "Task deleted", body: t.text, undo: () => { D.tasks.splice(i, 0, t); render(); } }); } }, "Delete"),
+        h("button", { class: "btn sm", onclick: () => { ui.deleting = null; render(); } }, "Keep"))),
+    !t.done && h("div", { class: "tools" },
+      listbox(bucketOpts(t.bucket), { label: `Move "${t.text}"`, iconOnly: "move", value: null, onChange: (v) => { const from = t.bucket; t.bucket = v; ui.folds.add(v); render(); toast({ kind: "ok", title: `Moved to ${v ? v.replaceAll("/", " › ") : "Tasks"}`, body: t.text, undo: () => { t.bucket = from; render(); } }); } }),
+      h("button", { class: "btn icon", "aria-label": `Edit "${t.text}"`, title: "Edit", onclick: () => { ui.editing = t.id; render(); } }, ic("edit")),
+      h("button", { class: "btn icon", "aria-label": `Delete "${t.text}"`, title: "Delete", onclick: () => { ui.deleting = t.id; render(); } }, ic("trash"))));
+}
+function setTask(t, v) { t.done = v; render(); if (v) toast({ kind: "ok", title: "Task done", body: t.text, undo: () => { t.done = false; render(); } }); }
+function tasksTile() {
+  const open = D.tasks.filter((t) => !t.done);
+  const done = D.tasks.filter((t) => t.done);
+  const count = (b) => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
+  const node = (b) => {
+    const d = h("details", { class: "fold", open: ui.folds.has(b) },
+      h("summary", {}, h("span", { class: "pm" }), b.split("/").pop(), h("span", { class: "count" }, String(count(b)))),
+      h("div", { class: "fold-body" }, h("ul", { class: "list" }, open.filter((t) => t.bucket === b).map((t) => taskRow(t))),
+        D.buckets.filter((x) => x.startsWith(b + "/") && !x.slice(b.length + 1).includes("/")).map(node)));
+    d.addEventListener("toggle", () => (d.open ? ui.folds.add(b) : ui.folds.delete(b)));
+    return d;
+  };
+  const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task" });
+  const form = h("form", { class: "add-task", onsubmit: (e) => {
+    e.preventDefault();
+    const v = text.value.trim();
+    if (!v) return text.focus();
+    D.tasks.unshift({ id: Date.now(), text: v, due: ui.add.due || null, bucket: ui.add.bucket, done: false, steps: [] });
+    ui.folds.add(ui.add.bucket);
+    ui.add.due = S.defaultDue === "today" ? TODAY : "";
+    render();
+    toast({ kind: "ok", title: "Task added", body: v });
+  } }, text,
+    duePicker(ui.add.due, (k) => { ui.add.due = k; render(); }),
+    listbox(bucketOpts(), { label: "Bucket", prefix: "In", value: ui.add.bucket, onChange: (v) => { ui.add.bucket = v; render(); } }),
+    h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
+  return h("section", { class: "tile col-tasks", "aria-label": "Tasks" },
+    h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)), h("button", { class: "btn ghost sm" }, ic("plus", 14), "Bucket")),
+    form,
+    h("ul", { class: "list" }, open.filter((t) => t.bucket === "").map((t) => taskRow(t))),
+    D.buckets.filter((b) => !b.includes("/")).map(node),
+    done.length > 0 && h("details", { class: "fold" }, h("summary", {}, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))), h("ul", { class: "list" }, done.map((t) => taskRow(t, true)))));
+}
+
+function calendarTile() {
+  const m = ui.calMonth;
+  const heat = (k) => {
+    if (k > TODAY) return "";
+    const day = dayHabits(k);
+    if (!day) return "";
+    const vals = Object.values(day);
+    if (!vals.length) return "";
+    const r = vals.filter(Boolean).length / vals.length;
+    return r === 0 ? "" : `heat${Math.min(4, Math.ceil(r * 4))}`;
+  };
+  const pickedDue = D.tasks.filter((t) => !t.done && t.due === ui.calPick);
+  const pickedHab = dayHabits(ui.calPick);
+  return h("section", { class: "tile col-cal month", "aria-label": "Calendar" },
+    h("div", { class: "tile-head" },
+      h("span", { class: "tile-title" }, fmtMonth.format(m)),
+      h("span", {},
+        h("button", { class: "btn icon", "aria-label": "Previous month", onclick: () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); render(); } }, ic("left")),
+        h("button", { class: "btn icon", "aria-label": "Next month", onclick: () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); render(); } }, ic("right")))),
+    calGrid(m, { selected: null, mark: hasDue, heat, extraClass: (k) => (k === ui.calPick ? "picked" : ""), onPick: (k) => { ui.calPick = k; render(); } }),
+    h("div", { class: "day-detail" },
+      h("b", {}, ui.calPick === TODAY ? "Today" : fmtDue.format(parseIso(ui.calPick))),
+      pickedDue.length ? pickedDue.map((t) => h("span", {}, "• ", t.text)) : h("span", { class: "faint" }, "Nothing due."),
+      pickedHab && Object.keys(pickedHab).length > 0 && h("span", { class: "muted" }, `Habits: ${Object.values(pickedHab).filter(Boolean).length} of ${Object.keys(pickedHab).length} done`)),
+    h("p", { class: "faint", style: "font-size:11.5px;margin-top:10px" }, "Shade: habits done that day. Dot: something due."));
+}
+
+function rhythmTile() {
+  const sess = [...D.sessions].sort((a, b) => a.start - b.start);
+  const liveMs = T.state !== "idle" ? elapsed() / SPEED : 0;
+  const now = Date.now();
+  const x0 = Math.min(...sess.map((s) => +s.start), now - 3600000) - 15 * 60000;
+  const W = 600, H = 220, L = 34, B = 22, top = 10;
+  const maxM = Math.max(90, ...sess.map((s) => s.minutes), Math.floor(liveMs / 60000));
+  const yMax = Math.ceil(maxM / 30) * 30;
+  const X = (t) => L + ((t - x0) / (now - x0)) * (W - L - 8);
+  const Y = (m) => H - B - (m / yMax) * (H - B - top);
+  let d = `M ${X(x0)} ${Y(0)}`;
+  const parts = [];
+  for (const s of sess) {
+    const a = +s.start, b = a + s.minutes * 60000;
+    parts.push({ a, b, m: s.minutes });
+  }
+  if (liveMs > 0) parts.push({ a: now - liveMs, b: now, m: liveMs / 60000, live: true });
+  for (const p of parts) {
+    d += ` L ${X(p.a)} ${Y(0)} Q ${X(p.a + (p.b - p.a) * 0.75)} ${Y(p.m * 0.15)} ${X(p.b)} ${Y(p.m)}`;
+    if (!p.live) d += ` L ${X(p.b)} ${Y(0)}`;
+  }
+  const area = d + ` L ${X(parts.length ? parts[parts.length - 1].b : now)} ${Y(0)} Z`;
+  const grid = Array.from({ length: yMax / 30 + 1 }, (_, i) => i * 30);
+  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Lock-in sessions through the day">
+    ${grid.map((g) => `<line x1="${L}" x2="${W - 8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1"/><text class="axis" x="0" y="${Y(g) + 3}">${g}m</text>`).join("")}
+    <path d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <line x1="${X(now)}" x2="${X(now)}" y1="${top}" y2="${H - B}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+    <text class="axis" x="${L}" y="${H - 6}">${fmtClock.format(new Date(x0))}</text>
+    <text class="axis" x="${W - 8}" y="${H - 6}" text-anchor="end">${fmtClock.format(new Date(now))}</text></svg>`;
+  return h("section", { class: "tile col-rhythm rhythm", "aria-label": "Session rhythm" },
+    h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Session rhythm"), h("span", { class: "mono faint", style: "font-size:12px" }, `${D.sessions.length} sessions today`)),
+    h("div", { html: svg }));
+}
+function sessionsTile() {
+  const list = [...D.sessions].sort((a, b) => (ui.sessSort === "latest" ? b.start - a.start : b.minutes - a.minutes));
+  return h("section", { class: "tile col-sessions", "aria-label": "Today's sessions" },
+    h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Today's sessions"),
+      h("div", { class: "seg" }, [["latest", "Latest"], ["longest", "Longest"]].map(([v, l]) => h("button", { "aria-pressed": String(ui.sessSort === v), onclick: () => { ui.sessSort = v; render(); } }, l)))),
+    h("div", { class: "sess-list" }, list.map((s) => {
+      const end = new Date(+s.start + s.minutes * 60000);
+      if (ui.editSession === s.id) {
+        const inp = h("input", { class: "input num", type: "number", min: 1, max: 600, value: s.minutes, "aria-label": "Minutes" });
+        const lab = h("input", { class: "input", value: s.label || "", placeholder: "Label (optional)", style: "flex:1;min-width:8rem" });
+        const saveIt = () => { const v = Number(inp.value); if (!Number.isInteger(v) || v < 1 || v > 600) return toast({ kind: "err", title: "Use a whole number of minutes, 1 to 600." }); s.minutes = v; s.label = lab.value.trim() || null; ui.editSession = null; render(); toast({ kind: "ok", title: "Session updated" }); };
+        return h("div", { class: "sess", style: "flex-wrap:wrap" }, inp, h("span", { class: "faint" }, "min"), lab, h("button", { class: "btn accent sm", onclick: saveIt }, "Save"), h("button", { class: "btn ghost sm", onclick: () => { ui.editSession = null; render(); } }, "Cancel"));
+      }
+      return h("div", { class: "sess", style: ui.delSession === s.id ? "flex-wrap:wrap" : "" },
+        h("span", { class: "t" }, fmtClock.format(s.start)), h("span", { class: "to" }, "to"), h("span", { class: "t" }, fmtClock.format(end)),
+        h("span", { class: "lbl" }, s.label || ""),
+        h("div", { class: "tools" },
+          h("button", { class: "btn icon", "aria-label": "Edit session", onclick: () => { ui.editSession = s.id; render(); } }, ic("edit", 14)),
+          h("button", { class: "btn icon", "aria-label": "Delete session", onclick: () => { ui.delSession = s.id; render(); } }, ic("trash", 14))),
+        h("span", { class: "tag accent dur" }, hm(s.minutes)),
+        ui.delSession === s.id && h("div", { class: "confirm", role: "alert", style: "flex-basis:100%" },
+          h("span", { style: "flex:1" }, "Delete this session?"),
+          h("button", { class: "btn sm yes", onclick: () => { const i = D.sessions.indexOf(s); D.sessions.splice(i, 1); ui.delSession = null; render(); toast({ kind: "ok", title: "Session deleted", body: hm(s.minutes), undo: () => { D.sessions.splice(i, 0, s); render(); } }); } }, "Delete"),
+          h("button", { class: "btn sm", onclick: () => { ui.delSession = null; render(); } }, "Keep")));
+    })),
+    h("p", { class: "faint", style: "font-size:11.5px;margin-top:10px" }, "Only today's sessions can be changed; past days stay as they were."));
+}
+
+function consistencyTile() {
+  const weeks = S.gridWeeks;
+  const todayCol = (NOW0.getDay() - S.weekStart + 7) % 7;
+  const start = addDays(NOW0, -(weeks - 1) * 7 - todayCol);
+  const one = S.consView === "all" ? null : D.habits.find((x) => x.slug === S.consView);
+  const cells = [];
+  let sched = 0, hit = 0;
+  const rows = S.weekStart === 1 ? ["Mon", "", "Wed", "", "Fri", "", ""] : ["", "Mon", "", "Wed", "", "Fri", ""];
+  cells.push(h("span", { class: "mlabel" }, ""), ...rows.map((r) => h("span", { class: "dlabel" }, r)));
+  let lastMonth = -1;
+  for (let w = 0; w < weeks; w++) {
+    const first = addDays(start, w * 7);
+    const showMonth = first.getMonth() !== lastMonth && first.getDate() <= 7;
+    if (first.getMonth() !== lastMonth) lastMonth = first.getMonth();
+    cells.push(h("span", { class: "mlabel" }, showMonth ? first.toLocaleString("en-GB", { month: "short" }) : ""));
+    for (let d = 0; d < 7; d++) {
+      const day = addDays(first, d);
+      const k = iso(day);
+      let cls = "c";
+      let tip = fmtDue.format(day);
+      if (k > TODAY) cls += " future";
+      else {
+        const dh = dayHabits(k) || {};
+        if (one) {
+          if (!(one.slug in dh)) { cls += " off"; tip += ": not scheduled"; }
+          else if (dh[one.slug]) { cls += " l4"; sched++; hit++; tip += ": done"; }
+          else { cls += " miss"; sched++; tip += ": not done"; }
+        } else {
+          const v = Object.values(dh);
+          const n = v.filter(Boolean).length;
+          sched += v.length; hit += n;
+          const r = v.length ? n / v.length : 0;
+          cls += r === 0 ? "" : ` l${Math.min(4, Math.ceil(r * 4))}`;
+          tip += `: ${n} of ${v.length} habits`;
+        }
+      }
+      if (k === TODAY) cls += " today";
+      cells.push(h("span", { class: cls, title: tip }));
+    }
+  }
+  const viewOpts = [{ value: "all", label: "All habits" }, ...D.habits.map((x) => ({ value: x.slug, label: x.name }))];
+  return h("section", { class: "tile col-cons", "aria-label": "Consistency" },
+    h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Consistency"),
+      h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
+        listbox(viewOpts, { label: "Show", value: S.consView, onChange: (v) => { S.consView = v; save(); render(); } }),
+        h("div", { class: "seg" }, [[12, "12w"], [26, "26w"], [52, "1y"]].map(([v, l]) => h("button", { "aria-pressed": String(S.gridWeeks === v), onclick: () => { S.gridWeeks = v; save(); render(); } }, l))))),
+    h("div", { class: "cons-body" },
+      h("div", { class: "gh-wrap" }, h("div", { class: "gh", role: "img", "aria-label": `${one ? one.name : "All habits"}: ${hit} of ${sched} scheduled` }, cells)),
+      h("div", { class: "cons-figs" },
+        h("div", {}, h("b", {}, `${sched ? Math.round((hit / sched) * 100) : 0}%`), h("span", {}, "of scheduled days")),
+        h("div", {}, h("b", {}, String(hit)), h("span", {}, one ? "days done" : "habit ticks"))),
+      h("div", { class: "cons-habits", "aria-label": "Per habit" }, D.habits.map((x) => {
+        let s = 0, d = 0;
+        for (let i = 0; i < weeks * 7; i++) { const k = iso(addDays(NOW0, -i)); const dh = dayHabits(k); if (dh && x.slug in dh) { s++; if (dh[x.slug]) d++; } }
+        const pct = s ? Math.round((d / s) * 100) : 0;
+        return h("button", { class: "hr", style: `border:0;background:none;padding:2px 0;cursor:pointer;text-align:left;${S.consView === x.slug ? "color:var(--accent)" : ""}`, title: `Show ${x.name}`, onclick: () => { S.consView = S.consView === x.slug ? "all" : x.slug; save(); render(); } },
+          h("span", {}, x.name), h("span", { class: "hb" }, h("i", { style: `width:${pct}%` })), h("span", { class: "mono", style: "text-align:right" }, `${pct}%`));
+      }))),
+    h("div", { class: "cons-foot" },
+      h("span", {}, one ? "Filled: done. Outline: scheduled, not done. Blank: not scheduled." : "Share of that day's scheduled habits done. No streaks, on purpose."),
+      h("span", { class: "legend" }, "Less ", ["", "l1", "l2", "l3", "l4"].map((l) => h("span", { class: `c ${l}`, style: "display:inline-block;width:11px;height:11px" })), " More")));
+}
+
+// ---------- habit dialog ----------
+function habitDialog() {
+  const days = new Set();
+  let every = true;
+  const f = (label, input, hint) => h("label", { class: "field" }, h("span", {}, label), input, hint && h("small", {}, hint));
+  const name = h("input", { class: "input", placeholder: "e.g., Drink water" });
+  const min = h("input", { class: "input", placeholder: "e.g., One glass" });
+  const who = h("input", { class: "input", placeholder: "e.g., Someone who looks after their body" });
+  const cue = h("input", { class: "input", placeholder: "After what? e.g., After waking up" });
+  const time = h("input", { class: "input", type: "time", style: "width:9rem" });
+  const dayBox = h("div", { class: "daypick", hidden: true }, ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => h("button", { type: "button", "aria-pressed": "false", onclick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.setAttribute("aria-pressed", String(days.has(d))); } }, d.slice(0, 2).toUpperCase())));
+  const err = h("p", { style: "color:var(--bad);font-size:12.5px;margin-top:10px", role: "alert", hidden: true });
+  const close = () => { ui.habitDialog = false; render(); };
+  const save = () => {
+    if (!name.value.trim()) { err.textContent = "A habit needs a name."; err.hidden = false; return name.focus(); }
+    if (!every && days.size === 0) { err.textContent = "Pick at least one day, or choose Every day."; err.hidden = false; return; }
+    const hb = { slug: name.value.trim().toLowerCase().replace(/\W+/g, "-"), name: name.value.trim(), time: time.value || null, minimum: min.value.trim() || null, identity: who.value.trim() || null, days: every ? null : [...days], done: false, nudge: false };
+    D.habits.push(hb);
+    ui.habitDialog = false;
+    render();
+    toast({ kind: "ok", title: `${hb.name} added`, body: hb.time ? `Shows at ${hb.time} on Today.` : "" });
+  };
+  queueMicrotask(() => name.focus());
+  return [h("div", { class: "scrim", onclick: close }),
+    h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "New habit", onkeydown: (e) => e.key === "Escape" && close() },
+      h("div", { style: "display:flex;justify-content:space-between;align-items:center" }, h("h2", { style: "font-size:18px" }, "New habit"), h("button", { class: "btn icon", "aria-label": "Close", onclick: close }, ic("x"))),
+      f("Habit", name), f("Smallest version that still counts", min), f("Who you're becoming (optional)", who, "Shown under the habit on Today as a reminder of why."),
+      h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:12px" }, f("Cue (optional)", cue), f("Time of day", time)),
+      h("div", { class: "field" }, h("span", {}, "How often"),
+        h("div", { class: "seg", style: "align-self:flex-start" }, [["every", "Every day"], ["some", "Some days"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String((v === "every") === every), onclick: (e) => { every = v === "every"; dayBox.hidden = every; e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } }, l))),
+        dayBox),
+      err,
+      h("div", { style: "display:flex;gap:8px;justify-content:flex-end;margin-top:20px" }, h("button", { class: "btn ghost", onclick: close }, "Cancel"), h("button", { class: "btn accent", onclick: save }, "Save habit")))];
+}
+
+// ---------- settings drawer ----------
+function settingsDrawer() {
+  const close = () => { ui.drawer = false; render(); };
+  const set = (k, v) => { S[k] = v; save(); applyTheme(); render(); };
+  const seg = (k, opts, label) => h("div", { class: "seg", role: "group", "aria-label": label }, opts.map(([v, l]) => h("button", { "aria-pressed": String(S[k] === v), onclick: () => set(k, v) }, l)));
+  const sw = (k, label) => h("span", { class: "switch" }, h("input", { type: "checkbox", checked: S[k], "aria-label": label, onchange: (e) => set(k, e.target.checked) }), h("i"));
+  const num = (k, min, max, label) => h("input", { class: "input num", type: "number", min, max, value: S[k], "aria-label": label, onchange: (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= min && v <= max) set(k, v); else { toast({ kind: "err", title: `${label}: use ${min} to ${max}.` }); render(); } } });
+  const row = (label, hint, control) => h("div", { class: "set" }, h("div", { class: "l" }, h("span", {}, label), hint && h("small", {}, hint)), control);
+  const mode = resolvedMode();
+  const tagInput = h("input", { class: "input", placeholder: "Add a word, press Enter", style: "flex:1;height:28px", onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { set("distractions", [...S.distractions, e.target.value.trim()]); } } });
+  return [h("div", { class: "scrim", onclick: close }),
+    h("aside", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Settings", onkeydown: (e) => e.key === "Escape" && close() },
+      h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
+      h("div", { class: "drawer-body" },
+        h("div", { class: "sec" }, h("h3", {}, "Appearance"),
+          row("Mode", null, seg("mode", [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode")),
+          h("div", { class: "set stackd" }, h("span", {}, "Accent"),
+            h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
+              ACCENTS.map(([v, l]) => h("button", { class: "sw", role: "radio", "aria-checked": String(S.accent === v), "aria-label": l, title: l, style: `background:${v === "mono" ? (mode === "light" ? "#1a1a19" : "#f2f1ec") : v}`, onclick: () => set("accent", v) })),
+              h("label", { class: "sw custom", title: "Custom colour", "aria-checked": String(!ACCENTS.some(([v]) => v === S.accent)) }, h("input", { type: "color", "aria-label": "Custom accent colour", value: S.accent.startsWith("#") ? S.accent : "#f2602b", oninput: (e) => { S.accent = e.target.value; save(); applyTheme(); }, onchange: () => render() })))),
+          h("div", { class: "set stackd" }, h("span", {}, "Background"),
+            h("div", { class: "bgs", role: "radiogroup", "aria-label": "Background" }, BGS.map(([v, l, db, dc, lb, lc]) => h("button", { class: "bgt", role: "radio", "aria-checked": String(S.bg === v), onclick: () => set("bg", v) },
+              h("span", { class: "pv", style: `background:${mode === "light" ? lb : db};--pv-card:${mode === "light" ? lc : dc};border:1px solid var(--line)` }), l))))),
+        h("div", { class: "sec" }, h("h3", {}, "Timer"),
+          row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg("timerMode", [["up", "Up"], ["down", "Down"]], "Timer mode")),
+          row("Count-down length", null, seg("length", [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length")),
+          row("Daily goal", "Hours of lock-in you aim for", h("span", { style: "display:flex;gap:6px;align-items:center" }, num("goal", 1, 16, "Daily goal"), h("span", { class: "faint" }, "h"))),
+          row("Chime when a session ends", null, sw("chime", "Chime")),
+          row("Floating timer pill", "The small clock at the bottom of the window", sw("pill", "Floating pill"))),
+        h("div", { class: "sec" }, h("h3", {}, "Notifications"),
+          row("Show them", "Try each one, then keep the one you like", seg("toast", [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position")),
+          row("Hide after", "Errors stay until you close them", h("span", { style: "display:flex;gap:6px;align-items:center" }, num("toastSecs", 2, 15, "Seconds"), h("span", { class: "faint" }, "s"))),
+          h("div", { class: "set" }, h("span", {}, "Test"), h("div", { style: "display:flex;gap:6px" },
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "ok", title: "Moved to School › Math", body: "Buy printer ink", undo: () => {} }) }, "Success"),
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "info", title: "Sync conflict copy found", body: "tasks (DESKTOP-7Q2).md" }) }, "Info"),
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => {} } }) }, "Error")))),
+        h("div", { class: "sec" }, h("h3", {}, "Staying locked in"),
+          row("Ask \u201cstill working?\u201d after", "Idle minutes, anywhere on the PC. 0 is off.", num("idle", 0, 240, "Idle minutes")),
+          row("Ask to resume after a pause of", "Minutes. 0 is off.", num("pause", 0, 120, "Pause minutes")),
+          row("Pull me back after", "Seconds in a distraction", num("drift", 0, 600, "Drift seconds")),
+          row("Pause the timer while drifted", null, sw("pauseOnDrift", "Pause while drifted")),
+          h("div", { class: "set stackd" }, h("div", { class: "l" }, h("span", {}, "Distractions"), h("small", {}, "Words in a window title. Only checked during a lock-in; nothing is saved.")),
+            h("div", { class: "chips" }, S.distractions.map((w, i) => h("span", { class: "chip" }, w, h("button", { "aria-label": `Remove ${w}`, onclick: () => set("distractions", S.distractions.filter((_, j) => j !== i)) }, "×"))), tagInput))),
+        h("div", { class: "sec" }, h("h3", {}, "Tasks and calendar"),
+          row("New tasks are due", null, seg("defaultDue", [["none", "No date"], ["today", "Today"]], "Default due")),
+          row("Weeks start on", "Calendar and consistency grid", seg("weekStart", [[1, "Monday"], [0, "Sunday"]], "Week start")),
+          row("Consistency window", null, seg("gridWeeks", [[12, "12w"], [26, "26w"], [52, "1y"]], "Window")),
+          row("Suggest first steps for new tasks", "Local model through Ollama", sw("autoSteps", "Suggest steps"))),
+        h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
+          h("div", { class: "set stackd" }, h("code", { class: "mono muted", style: "font-size:12px;word-break:break-all" }, "C:\\Users\\you\\OneDrive\\Keel"),
+            h("div", { style: "display:flex;gap:6px" }, h("button", { class: "btn sm" }, ic("folder", 14), "Open folder"), h("button", { class: "btn sm" }, "Use another folder…"))),
+          row("Keel 0.3.0", null, h("button", { class: "btn sm", onclick: () => toast({ kind: "ok", title: "You're up to date." }) }, "Check for updates")),
+          h("div", { class: "set" }, h("span", { class: "faint" }, "Reset look and timer settings"), h("button", { class: "btn sm danger", onclick: () => { S = { ...DEFAULTS }; save(); applyTheme(); render(); toast({ kind: "info", title: "Settings reset" }); } }, "Reset")))))];
+}
+
+// ---------- render ----------
+function render() {
+  closePop();
+  const y = scrollY;
+  const app = document.getElementById("app");
+  const focusId = document.activeElement && document.activeElement.getAttribute("aria-label");
+  const drawerScroll = document.querySelector(".drawer-body")?.scrollTop ?? 0;
+  const wasOpen = !!document.querySelector(".drawer, .dialog");
+  app.replaceChildren(...[
+    h("main", { class: "page" },
+      h("header", { class: "top" },
+        h("div", { class: "brand" }, h("span", { class: "wordmark" }, "KEEL"), h("span", { class: "date" }, fmtTop.format(NOW0))),
+        h("div", { style: "display:flex;gap:8px" }, h("button", { class: "btn", onclick: () => { ui.drawer = true; render(); } }, ic("gear"), "Settings"))),
+      h("div", { class: "grid" }, heroTile(), sideTiles(), habitsTile(), tasksTile(), calendarTile(), rhythmTile(), sessionsTile(), consistencyTile())),
+    S.pill && h("div", { class: "pill", "aria-label": "Timer" },
+      h("span", { class: "ptimer" },
+        h("span", { class: "pd" }), h("span", { class: "pt mono" }, "--:--"),
+        h("button", { class: "pb", "aria-label": T.state === "run" ? "Pause" : T.state === "pause" ? "Resume" : "Start", onclick: () => (T.state === "run" ? pauseTimer() : T.state === "pause" ? resumeTimer() : startTimer()) }, ic(T.state === "run" ? "pause" : "play", 14))),
+      h("span", { class: "pmsg" })),
+    ui.drawer && settingsDrawer(),
+    ui.habitDialog && habitDialog(),
+    h("nav", { class: "demo", "aria-label": "Prototype controls" },
+      h("a", { href: "index.html" }, "All variants"),
+      h("button", { onclick: (e) => {
+        // Bank the time run so far at the old speed, then carry on at the new one.
+        if (T.state === "run") { T.accum = elapsed(); T.resumedAt = Date.now(); }
+        SPEED = SPEED === 1 ? 60 : 1;
+        e.currentTarget.textContent = SPEED === 1 ? "Speed ×60" : "Speed ×1";
+      } }, SPEED === 1 ? "Speed ×60" : "Speed ×1"),
+      h("button", { onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => {} } }) }, "Error toast")),
+  ].flat().filter(Boolean));
+  if (pillBusy) { const t = pillBusy; pillBusy = null; pillQueue.unshift(t); nextPill(); }
+  // A settings change re-renders the drawer: keep its scroll and don't replay the slide-in.
+  const body = document.querySelector(".drawer-body");
+  if (body) body.scrollTop = drawerScroll;
+  if (wasOpen) document.querySelectorAll(".drawer, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));
+  scrollTo(0, y);
+  paintClocks();
+  if (focusId) document.querySelector(`[aria-label="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+}
+
+// Two soft notes, made on the spot.
+function chime() {
+  try {
+    const a = new AudioContext();
+    [660, 880].forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + i * 0.25; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.65); });
+  } catch {}
+}
+
+render();
+setInterval(paintClocks, 250);
+// Redraw the rhythm chart once a minute so a running session grows on it.
+setInterval(() => { if (T.state === "run") { const r = document.querySelector(".rhythm"); r && r.replaceWith(rhythmTile()); } }, 15000);
+</script>
+</body>
+</html>
