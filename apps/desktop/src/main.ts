@@ -126,7 +126,24 @@ async function act(cmd: string, args?: Record<string, unknown>): Promise<void> {
     show(await invoke<Screen>(cmd, args));
   } catch (error) {
     notice = String(error);
-    show(await invoke<Screen>("screen"));
+    try {
+      show(await invoke<Screen>("screen"));
+    } catch {
+      if (current) show(current);
+      else app.replaceChildren(el("p", { class: "notice", role: "alert" }, notice));
+    }
+  }
+}
+
+/** Keys of submits in flight, so a double click or double Enter sends once. */
+const inFlight = new Set<string>();
+async function once(key: string, run: () => Promise<void>): Promise<void> {
+  if (inFlight.has(key)) return;
+  inFlight.add(key);
+  try {
+    await run();
+  } finally {
+    inFlight.delete(key);
   }
 }
 
@@ -440,7 +457,7 @@ function newBucketButton(): HTMLElement {
   const button = el("button", { onclick: () => {
     const input = el("input", { type: "text", placeholder: "School/Math", ariaLabel: "New bucket name" });
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") act("create_bucket", { path: input.value });
+      if (e.key === "Enter") void once("create_bucket", () => act("create_bucket", { path: input.value }));
       if (e.key === "Escape") show(current!);
     });
     button.replaceWith(input);
@@ -465,7 +482,7 @@ function bucketNode(path: string, open: Task[], today: TodayView, writable: bool
       input.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
       input.addEventListener("keydown", (e) => {
         e.stopPropagation(); // keep Space from toggling the <details>
-        if (e.key === "Enter") act("rename_bucket", { from: path, to: input.value });
+        if (e.key === "Enter") void once(`rename_bucket:${path}`, () => act("rename_bucket", { from: path, to: input.value }));
         if (e.key === "Escape") show(current!);
       });
       label.replaceWith(input);
@@ -520,7 +537,7 @@ function habitRow(h: HabitToday, date: IsoDate, writable: boolean): HTMLElement 
     disabled: !writable,
     onchange: () => act("set_habit", { date, name: h.name, done: box.checked }),
   });
-  const meta = [h.minimum && `Minimum: ${h.minimum}`, h.identity].filter(Boolean).join(" · ");
+  const meta = h.minimum ? `Minimum: ${h.minimum}` : "";
   return el(
     "li",
     { class: h.done ? "item done" : "item" },
@@ -533,6 +550,7 @@ function habitRow(h: HabitToday, date: IsoDate, writable: boolean): HTMLElement 
         { class: "text" },
         el("span", { class: "name" }, h.name),
         meta && el("span", { class: "meta" }, meta),
+        h.identity && el("span", { class: "meta identity" }, h.identity),
         h.nudge && el("span", { class: "nudge" }, "Missed last time. Don't miss twice: the minimum counts."),
       ),
     ),
@@ -597,11 +615,18 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
   const row = el("li", { class: t.done ? "item task done" : "item task" }, line, showSteps && stepsBlock(t, writable));
   function edit(): void {
     const input = el("input", { type: "text", value: t.raw_text, ariaLabel: "Task text", class: "grow" });
+    let finished = false;
+    const finish = (save: boolean) => {
+      if (finished) return;
+      finished = true;
+      if (save && input.value.trim() && input.value !== t.raw_text) void act("rename_task", { ...target, text: input.value });
+      else show(current!);
+    };
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") act("rename_task", { ...target, text: input.value });
-      if (e.key === "Escape") show(current!);
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
     });
-    input.addEventListener("blur", () => act("rename_task", { ...target, text: input.value }));
+    input.addEventListener("blur", () => finish(true));
     line.replaceChildren(input);
     input.focus();
   }
@@ -748,7 +773,8 @@ function addTaskForm(): HTMLElement {
         e.preventDefault();
         const entered = text.value.trim();
         if (!entered) return;
-        act("add_task", { text: entered, due: due.value || null, bucket: bucketPick.value || null }).then(() => {
+        void once("add_task", async () => {
+          await act("add_task", { text: entered, due: due.value || null, bucket: bucketPick.value || null });
           // Suggest first steps for the new task right away; they wait for approval inline.
           const s = current?.screen === "today" ? current : null;
           const added = s?.today.tasks.filter((x) => !x.done && x.text === entered).at(-1);
@@ -1011,22 +1037,35 @@ function habitForm(habit: HabitItem | null): HTMLElement {
           e.preventDefault();
           const chosen = [...app.querySelectorAll<HTMLInputElement>("input[name=day]:checked")].map((b) => b.value);
           const daily = app.querySelector<HTMLInputElement>("input[name=schedule]:checked")?.value !== "days";
-          await act("save_habit", {
-            slug: habit?.slug ?? null,
-            name: value("habit-name"),
-            identity: value("habit-identity") || null,
-            minimum: value("habit-minimum") || null,
-            cue: habit ? null : value("habit-cue") || null,
-            days: daily || chosen.length === 0 ? null : chosen,
+          if (!daily && chosen.length === 0) {
+            notice = "Pick at least one day, or choose Every day.";
+            show(current!);
+            return;
+          }
+          await once("save_habit", async () => {
+            await act("save_habit", {
+              slug: habit?.slug ?? null,
+              name: value("habit-name"),
+              identity: value("habit-identity") || null,
+              minimum: value("habit-minimum") || null,
+              cue: habit ? null : value("habit-cue") || null,
+              days: daily ? null : chosen,
+            });
+            if (!notice) await closeForm();
           });
-          if (!notice) await closeForm();
         },
       },
       !habit && templates(),
       input("habit-name", "Habit", habit?.name ?? null, "Habit name (e.g., Drink water)"),
       !habit && input("habit-cue", "When", null, "When: After waking up"),
       input("habit-minimum", "Smallest version that still counts", habit?.minimum ?? null, "e.g., One glass"),
-      input("habit-identity", "Who this makes you (optional)", habit?.identity ?? null, "e.g., Someone who looks after their body"),
+      el(
+        "label",
+        { class: "field" },
+        el("span", { class: "label" }, "Who you're becoming (optional)"),
+        el("input", { type: "text", id: "habit-identity", value: habit?.identity ?? "", placeholder: "e.g., Someone who looks after their body" }),
+        el("span", { class: "meta" }, "The kind of person this habit proves you are. Shown under the habit on Today as a reminder of why."),
+      ),
       el(
         "fieldset",
         { class: "days" },
