@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))
+
 ## 0.3.0 beta — November 2026
 
 Buckets for tasks, themes, a first-run welcome, Check for updates, and Linux packages. Your files and their format stay compatible: a vault without buckets is unchanged.

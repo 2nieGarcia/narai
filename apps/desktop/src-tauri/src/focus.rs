@@ -411,9 +411,27 @@ pub fn foreground_title() -> Option<String> {
     None
 }
 
+/// A session label as the user typed it: whitespace collapsed, and nothing at all means no label.
+pub fn clean_label(label: Option<String>) -> Option<String> {
+    label
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_label_collapses_whitespace_and_drops_empty() {
+        assert_eq!(clean_label(None), None);
+        assert_eq!(clean_label(Some("".into())), None);
+        assert_eq!(clean_label(Some("   ".into())), None);
+        assert_eq!(
+            clean_label(Some("  Write   ch 3 ".into())),
+            Some("Write ch 3".into())
+        );
+    }
 
     const PAUSE_LIMIT: Duration = Duration::from_secs(5 * 60);
 

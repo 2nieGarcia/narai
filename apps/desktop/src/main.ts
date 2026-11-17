@@ -1201,6 +1201,40 @@ function nowItem(t: TodayView): { name: string; detail: string; tick: () => void
   return task ? asTask(task) : null;
 }
 
+let lockTarget: string | null = null;
+let lockOther = "";
+let relabeling = false;
+
+/** Choose what a lock-in is about: an open task, an open habit, or free text. The choice lives in
+ *  module variables so the minute re-render keeps it. */
+function targetPicker(t: TodayView, chosen: string, onPick: (label: string) => void): HTMLElement {
+  const tasks = t.tasks.filter((x) => !x.done).map((x) => x.text);
+  const habits = t.habits.filter((h) => !h.done).map((h) => h.name);
+  const target = lockTarget !== null && (lockTarget === "__other" || tasks.includes(lockTarget) || habits.includes(lockTarget)) ? lockTarget : tasks.includes(chosen) || habits.includes(chosen) ? chosen : "__other";
+  if (target === "__other" && lockTarget === null) lockOther = chosen;
+  const text = el("input", { type: "text", placeholder: "What will you lock in on?", ariaLabel: "Lock-in label", class: "grow", value: lockOther, hidden: target !== "__other" });
+  const opt = (v: string) => el("option", { value: v, selected: v === target }, v);
+  const select = el(
+    "select",
+    { ariaLabel: "Lock in on" },
+    el("optgroup", { label: "Tasks" }, ...tasks.map(opt)),
+    el("optgroup", { label: "Habits" }, ...habits.map(opt)),
+    el("option", { value: "__other", selected: target === "__other" }, "Something else…"),
+  ) as HTMLSelectElement;
+  const report = () => onPick(select.value === "__other" ? text.value : select.value);
+  select.onchange = () => {
+    lockTarget = select.value;
+    text.hidden = select.value !== "__other";
+    report();
+  };
+  text.oninput = () => {
+    lockOther = text.value;
+    report();
+  };
+  report();
+  return el("div", { class: "add" }, select, text);
+}
+
 function lockInButtons(label: () => string | null): HTMLElement {
   return el(
     "div",
@@ -1225,6 +1259,8 @@ function nowCard(s: Today): HTMLElement {
       minutes,
     );
   }
+  let picked = item.name;
+  const picker = targetPicker(s.today, item.name, (l) => (picked = l));
   return el(
     "section",
     { class: "now", ariaLabel: "Now" },
@@ -1232,7 +1268,9 @@ function nowCard(s: Today): HTMLElement {
     el("p", { class: "now-name" }, item.name),
     el("p", { class: "meta" }, item.detail),
     writable && el("div", { class: "row" }, el("button", { class: "primary", onclick: item.tick }, "Done")),
-    writable && lockInButtons(() => item.name),
+    writable && el("p", { class: "meta" }, "Lock in on"),
+    writable && picker,
+    writable && lockInButtons(() => picked.trim() || null),
     minutes,
   );
 }
@@ -1240,6 +1278,25 @@ function nowCard(s: Today): HTMLElement {
 function clock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function relabelBox(f: Focus): HTMLElement {
+  let label = f.label ?? "";
+  const done = () => {
+    relabeling = false;
+    lockTarget = null;
+  };
+  return el(
+    "div",
+    {},
+    targetPicker(current!.screen === "today" ? current!.today : ({ tasks: [], habits: [] } as unknown as TodayView), label, (l) => (label = l)),
+    el(
+      "div",
+      { class: "row" },
+      el("button", { class: "primary", onclick: () => { done(); act("focus_relabel", { label: label.trim() || null }); } }, "Save"),
+      el("button", { onclick: () => { done(); show(current!); } }, "Cancel"),
+    ),
+  );
 }
 
 function focusPanel(f: Focus, writable: boolean): HTMLElement {
@@ -1279,7 +1336,14 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
   return el(
     "section",
     { class: "focus-panel", ariaLabel: "Focus mode" },
-    el("p", { class: "focus-label" }, f.label ?? "Locked in"),
+    relabeling && writable
+      ? relabelBox(f)
+      : el(
+          "div",
+          { class: "row" },
+          el("p", { class: "focus-label" }, f.label ?? "Locked in"),
+          writable && el("button", { class: "link", onclick: () => { lockTarget = null; relabeling = true; show(current!); } }, "Change"),
+        ),
     time,
     el(
       "p",

@@ -72,7 +72,9 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   archive one and nothing is deleted.
 - **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,
   then anything due, then the next open item. Everything else stays quietly below.
-- **Lock in.** 25, 50 or 90 minutes, in the same window. Focus Mode folds everything away except
+- **Lock in.** 25, 50 or 90 minutes, in the same window. Pick any open task or habit from the Now card
+  (or type something else), and change it mid-session with **Change**; the logged line uses the
+  label it ends with. Focus Mode folds everything away except
   the task and the clock, which you can make as big as the window (tick **Keep on top** to keep
   it over other apps). Pauses don't count toward your time, and a long pause gets a gentle
   "resume or finish?". If the PC sees no keyboard or mouse input for a while, Keel asks whether to

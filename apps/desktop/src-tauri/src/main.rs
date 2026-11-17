@@ -733,9 +733,7 @@ fn start_focus(app: &AppHandle, minutes: u64, label: Option<String>) -> Result<(
         if session.is_some() {
             return Ok(()); // Already locked in: the screen simply shows it.
         }
-        let label = label
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty());
+        let label = focus::clean_label(label);
         let id = now_id();
         *session = Some(Session::new(
             id,
@@ -953,6 +951,12 @@ async fn focus_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
     }
     let window = app.get_webview_window("main").ok_or("No window.")?;
     window.set_always_on_top(pinned).map_err(|e| e.to_string())
+}
+
+/// Change what the running lock-in is about; the logged line uses the label it ends with.
+#[tauri::command]
+fn focus_relabel(app: AppHandle, label: Option<String>) -> Screen {
+    with_session(&app, |s, _| s.label = focus::clean_label(label))
 }
 
 #[derive(Clone, Serialize)]
@@ -1326,6 +1330,7 @@ fn main() {
             focus_dismiss,
             focus_stop,
             focus_pin,
+            focus_relabel,
             focus_status,
             timer_open,
             timer_close,
