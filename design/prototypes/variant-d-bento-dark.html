@@ -995,6 +995,7 @@ function landed(t, g, r) {
 function keyMove(e, t) {
   if (!e.altKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
   e.preventDefault();
+  flipOnly.add("t:" + t.id);
   const all = groupDefs();
   const cur = all.find((g) => g.test(t));
   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -1151,7 +1152,7 @@ function bucketMenu(anchor, path) {
     item("New bucket inside", "folderPlus", () => { ui.newBucketIn = path; openPath(path); render(); }),
     item("Rename", "edit", () => { ui.renaming = path; render(); }),
     item("Move into…", "move", () => moveMenu(anchor, path)),
-    item("Show only this", "filter", () => { S.bucketFilter = [path]; save(); render(); }),
+    item("Show only this", "filter", () => { S.bucketFilter = [path]; save(); swapRender(".col-tasks"); }),
     item("Delete…", "trash", () => { ui.delBucket = path; openPath(path); render(); }, "danger")));
   node.querySelector("button")?.focus();
 }
@@ -1221,7 +1222,7 @@ function bucketFilter() {
       h("div", { class: "fl-foot" }, h("span", { class: "faint" }, "A bucket includes the ones inside it."), h("button", { class: "btn accent sm", onclick: () => closePop() }, "Done"))),
       { onClose: () => {
         const next = [...picked].filter((v) => !(v && [...picked].some((p) => p && v.startsWith(p + "/"))));
-        if (JSON.stringify([...next].sort()) !== before) { S.bucketFilter = next; save(); setTimeout(render, 0); }
+        if (JSON.stringify([...next].sort()) !== before) { S.bucketFilter = next; save(); setTimeout(() => swapRender(".col-tasks"), 0); }
       } });
   };
   return trigger;
@@ -1283,22 +1284,22 @@ function tasksTile() {
     const hidden = !inFilter(ui.add.bucket);
     render();
     toast({ kind: "ok", title: "Task added", body: hidden ? `${v} · in ${pretty(ui.add.bucket)}, hidden by the bucket filter` : v,
-      action: hidden ? { label: "Show all", run: () => { S.bucketFilter = []; save(); render(); } } : null });
+      action: hidden ? { label: "Show all", run: () => { S.bucketFilter = []; save(); swapRender(".col-tasks"); } } : null });
   } }, text,
     duePicker(ui.add.due, (k) => { ui.add.due = k; render(); }),
     listbox(bucketOpts(), { label: "Bucket", prefix: "In", value: ui.add.bucket, onChange: (v) => { ui.add.bucket = v; render(); } }),
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
   const chips = S.bucketFilter.length > 0 && h("div", { class: "fchips" },
     h("span", { class: "faint" }, "Showing"),
-    S.bucketFilter.map((p) => h("span", { class: "fchip", "data-flip": "chip:" + p }, pretty(p), h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { S.bucketFilter = S.bucketFilter.filter((x) => x !== p); save(); render(); } }, ic("x", 10)))),
-    h("button", { class: "btn ghost sm", onclick: () => { S.bucketFilter = []; save(); render(); } }, "Show all"));
+    S.bucketFilter.map((p) => h("span", { class: "fchip", "data-flip": "chip:" + p }, pretty(p), h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { S.bucketFilter = S.bucketFilter.filter((x) => x !== p); save(); swapRender(".col-tasks"); } }, ic("x", 10)))),
+    h("button", { class: "btn ghost sm", onclick: () => { S.bucketFilter = []; save(); swapRender(".col-tasks"); } }, "Show all"));
   return h("section", { class: `tile col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)),
       h("div", { class: "task-tools" },
         bucketFilter(),
-        h("div", { class: "seg", role: "group", "aria-label": "View" }, [["list", "List"], ["board", "Board"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskView === v), onclick: () => { S.taskView = v; save(); render(); } }, l))),
-        h("div", { class: "seg", role: "group", "aria-label": "Group by" }, [["bucket", "Bucket"], ["due", "Due"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskGroup === v), onclick: () => { S.taskGroup = v; save(); render(); } }, l))),
+        h("div", { class: "seg", role: "group", "aria-label": "View" }, [["list", "List"], ["board", "Board"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskView === v), onclick: () => { S.taskView = v; save(); swapRender(".col-tasks, .col-cal, .col-habits"); } }, l))),
+        h("div", { class: "seg", role: "group", "aria-label": "Group by" }, [["bucket", "Bucket"], ["due", "Due"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskGroup === v), onclick: () => { S.taskGroup = v; save(); swapRender(".col-tasks"); } }, l))),
         h("button", { class: "btn ghost sm", "aria-label": "New bucket", title: "New bucket", onclick: () => { ui.newBucketIn = ""; if (!byBucket) { S.taskGroup = "bucket"; save(); } render(); } }, ic("folderPlus", 14), "Bucket"))),
     chips, quick, body, doneFold);
 }
@@ -1385,15 +1386,24 @@ function findTarget() {
 }
 function autoScroll() {
   if (!DR.on) return;
-  const edge = 70;
+  const edge = 44;
   let moved = false;
-  if (DR.py < edge) { scrollBy(0, -Math.ceil((edge - DR.py) / 5)); moved = true; }
-  else if (DR.py > innerHeight - edge) { scrollBy(0, Math.ceil((DR.py - innerHeight + edge) / 5)); moved = true; }
+  const near = DR.py < edge ? -1 : DR.py > innerHeight - edge ? 1 : 0;
+  // Only scroll when the pointer waits at the edge: passing through it on the way must not.
+  if (!near) DR.edgeSince = null;
+  else {
+    DR.edgeSince ??= performance.now();
+    if (performance.now() - DR.edgeSince > 300) {
+      const depth = near < 0 ? edge - DR.py : DR.py - innerHeight + edge;
+      scrollBy(0, near * Math.max(1, Math.round((depth / edge) * 9)));
+      moved = true;
+    }
+  }
   const boardEl = document.elementFromPoint(DR.px, DR.py)?.closest(".board");
   if (boardEl) {
     const r = boardEl.getBoundingClientRect();
-    if (DR.px < r.left + 60) { boardEl.scrollLeft -= 12; moved = true; }
-    else if (DR.px > r.right - 60) { boardEl.scrollLeft += 12; moved = true; }
+    if (DR.px < r.left + 44) { boardEl.scrollLeft -= 8; moved = true; }
+    else if (DR.px > r.right - 44) { boardEl.scrollLeft += 8; moved = true; }
   }
   if (moved) findTarget();
   DR.raf = requestAnimationFrame(autoScroll);
@@ -1413,7 +1423,7 @@ function endDrag(commit) {
   setTimeout(() => (DR.justEnded = false), 0);
   if (!commit || !target) return;
   if (kind === "bucket") return moveBucket(src.dataset.path, target.path);
-  if (kind === "task") flipFrom.set("t:" + src.dataset.id, ghostRect);
+  if (kind === "task") { flipFrom.set("t:" + src.dataset.id, ghostRect); flipOnly.add("t:" + src.dataset.id); }
   if (kind === "step") {
     const t = D.tasks.find((x) => String(x.id) === src.parentElement.dataset.task);
     const [s] = t.steps.splice(Number(src.dataset.id), 1);
@@ -1491,7 +1501,7 @@ function sessionsTile() {
   const list = [...D.sessions].sort((a, b) => (ui.sessSort === "latest" ? b.start - a.start : b.minutes - a.minutes));
   return h("section", { class: "tile col-sessions", "aria-label": "Today's sessions" },
     h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Today's sessions"),
-      h("div", { class: "seg" }, [["latest", "Latest"], ["longest", "Longest"]].map(([v, l]) => h("button", { "aria-pressed": String(ui.sessSort === v), onclick: () => { ui.sessSort = v; render(); } }, l)))),
+      h("div", { class: "seg" }, [["latest", "Latest"], ["longest", "Longest"]].map(([v, l]) => h("button", { "aria-pressed": String(ui.sessSort === v), onclick: () => { ui.sessSort = v; swapRender(".sess-list"); } }, l)))),
     h("div", { class: "sess-list" }, list.map((s) => {
       const end = new Date(+s.start + s.minutes * 60000);
       if (ui.editSession === s.id) {
@@ -1559,8 +1569,8 @@ function consistencyTile() {
   return h("section", { class: "tile col-cons", "aria-label": "Consistency" },
     h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Consistency"),
       h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
-        listbox(viewOpts, { label: "Show", value: S.consView, onChange: (v) => { S.consView = v; save(); render(); } }),
-        h("div", { class: "seg" }, [[12, "12w"], [26, "26w"], [52, "1y"]].map(([v, l]) => h("button", { "aria-pressed": String(S.gridWeeks === v), onclick: () => { S.gridWeeks = v; save(); render(); } }, l))))),
+        listbox(viewOpts, { label: "Show", value: S.consView, onChange: (v) => { S.consView = v; save(); swapRender(".gh-wrap, .cons-figs"); } }),
+        h("div", { class: "seg" }, [[12, "12w"], [26, "26w"], [52, "1y"]].map(([v, l]) => h("button", { "aria-pressed": String(S.gridWeeks === v), onclick: () => { S.gridWeeks = v; save(); swapRender(".gh-wrap, .cons-figs"); } }, l))))),
     h("div", { class: "cons-body" },
       h("div", { class: "gh-wrap" }, h("div", { class: "gh", role: "img", "aria-label": `${one ? one.name : "All habits"}: ${hit} of ${sched} scheduled` }, cells)),
       h("div", { class: "cons-figs" },
@@ -1570,7 +1580,7 @@ function consistencyTile() {
         let s = 0, d = 0;
         for (let i = 0; i < weeks * 7; i++) { const k = iso(addDays(NOW0, -i)); const dh = dayHabits(k); if (dh && x.slug in dh) { s++; if (dh[x.slug]) d++; } }
         const pct = s ? Math.round((d / s) * 100) : 0;
-        return h("button", { class: "hr", style: `border:0;background:none;padding:2px 0;cursor:pointer;text-align:left;${S.consView === x.slug ? "color:var(--accent)" : ""}`, title: `Show ${x.name}`, onclick: () => { S.consView = S.consView === x.slug ? "all" : x.slug; save(); render(); } },
+        return h("button", { class: "hr", style: `border:0;background:none;padding:2px 0;cursor:pointer;text-align:left;${S.consView === x.slug ? "color:var(--accent)" : ""}`, title: `Show ${x.name}`, onclick: () => { S.consView = S.consView === x.slug ? "all" : x.slug; save(); swapRender(".gh-wrap, .cons-figs"); } },
           h("span", {}, x.name), h("span", { class: "hb" }, h("i", { style: `width:${pct}%` })), h("span", { class: "mono", style: "text-align:right", "data-count": "1" }, `${pct}%`));
       }))),
     h("div", { class: "cons-foot" },
@@ -1693,46 +1703,57 @@ function flipSnapshot() {
   return snap;
 }
 
+/** Keys allowed to glide on the next paint: the item the user just moved. Everything else snaps. */
+const flipOnly = new Set();
+/** Set by a switch (view, grouping, filter, sort): the next paint crossfades this part instead. */
+let swapSel = null;
+function swapRender(sel) { swapSel = sel; render(); }
+
 function flipPlay(snap) {
   const m = motion();
-  if (m === "off" || !snap.size) return;
-  const dur = m === "full" ? 480 : 240;
+  const only = new Set(flipOnly);
+  flipOnly.clear();
+  const swap = swapSel;
+  swapSel = null;
+  if (m === "off") return;
+  const dur = m === "full" ? 420 : 220;
+  document.querySelectorAll(".seg-ind").forEach((n) => {
+    const old = snap.get(n.dataset.flip);
+    if (old?.seg) n.animate([{ left: `${old.seg.l}px`, width: `${old.seg.w}px` }, { left: `${n.offsetLeft}px`, width: `${n.offsetWidth}px` }], { duration: dur, easing: SPRING });
+  });
+  if (swap) {
+    // A whole new arrangement: fade it in place rather than flying every item across the screen.
+    document.querySelectorAll(swap).forEach((n) => n.animate([{ opacity: 0.25, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: dur, easing: EASE }));
+    return;
+  }
+  if (!snap.size) return;
   const seen = new Set();
-  const delta = new Map();
-  let entered = 0;
+  const fresh = [];
   document.querySelectorAll(FLIP_SEL).forEach((n) => {
     const k = flipKey(n);
-    if (!k || seen.has(k)) return;
+    if (!k || seen.has(k) || n.classList.contains("seg-ind")) return;
     const r = n.getBoundingClientRect();
     if (!r.width) return; // hidden (a closed fold): counts as gone below
     seen.add(k);
     const old = snap.get(k);
-    if (n.classList.contains("seg-ind")) {
-      if (old?.seg) n.animate([{ left: `${old.seg.l}px`, width: `${old.seg.w}px` }, { left: `${n.offsetLeft}px`, width: `${n.offsetWidth}px` }], { duration: dur, easing: SPRING });
-      return;
-    }
-    if (old && old.rect.width) {
-      // A keyed parent moving the same way already carries this node: only animate the rest.
-      const parent = n.parentElement?.closest(FLIP_SEL);
-      const pd = (parent && delta.get(parent)) || [0, 0];
-      const dx = old.rect.left - r.left - pd[0], dy = old.rect.top - r.top - pd[1];
-      delta.set(n, [dx + pd[0], dy + pd[1]]);
-      if (Math.abs(dx) + Math.abs(dy) > 1) n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: dur, easing: EASE });
-    } else if (!firstPaint && !n.dataset.noenter && entered < 40) {
-      n.animate([{ opacity: 0, transform: "translateY(10px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: dur, delay: Math.min(entered++, 10) * 28, easing: EASE, fill: "backwards" });
-    }
+    if (old && old.rect?.width) {
+      if (!only.has(k)) return;
+      const dx = old.rect.left - r.left, dy = old.rect.top - r.top;
+      if (Math.abs(dx) + Math.abs(dy) > 1) n.animate([{ transform: `translate(${dx}px, ${dy}px)`, boxShadow: "var(--pop)" }, { transform: "none", boxShadow: "none" }], { duration: dur, easing: EASE });
+    } else if (!firstPaint && !n.dataset.noenter) fresh.push(n);
   });
-  // Gone since the last paint: a copy fades out where it stood.
-  let gone = 0;
-  for (const [k, { rect, node }] of snap) {
-    if (seen.has(k) || !node || !rect?.width || gone++ > 24) continue;
+  const gone = [...snap].filter(([k, v]) => !seen.has(k) && v.node && v.rect?.width);
+  // Many arrivals or departures at once is a rearrangement, not an edit: stay still.
+  if (fresh.length + gone.length > 6) return;
+  fresh.forEach((n) => n.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: dur, easing: EASE, fill: "backwards" }));
+  for (const [, { rect, node }] of gone) {
     const c = node.cloneNode(true);
     c.classList.add("exit-ghost");
     c.removeAttribute("data-flip");
     Object.assign(c.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
     document.body.append(c);
-    const out = node.dataset.exit === "slide" ? "translateX(40px)" : "translateX(16px) scale(.97)";
-    c.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: out }], { duration: dur * 0.75, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }).onfinish = () => c.remove();
+    const out = node.dataset.exit === "slide" ? "translateX(40px)" : "scale(.97)";
+    c.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: out }], { duration: dur * 0.6, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }).onfinish = () => c.remove();
   }
 }
 
@@ -1896,6 +1917,22 @@ function onScroll() {
   clock.style.opacity = String(1 - p * 0.6);
 }
 
+/** The tile the user is working in: the one holding focus or the last press, else the top one on screen. */
+let lastTarget = null;
+document.addEventListener("pointerdown", (e) => (lastTarget = e.target), true);
+document.addEventListener("keydown", (e) => (lastTarget = e.target), true);
+function pickAnchor() {
+  const near = (n) => (n && n.isConnected && n.closest ? n.closest(".grid .tile") : null);
+  const t = near(document.activeElement) || near(lastTarget) || [...document.querySelectorAll(".grid .tile")].find((x) => x.getBoundingClientRect().bottom > 90);
+  return t ? { key: t.getAttribute("aria-label"), top: t.getBoundingClientRect().top } : null;
+}
+function keepAnchor(a) {
+  if (!a) return;
+  const t = document.querySelector(`.grid .tile[aria-label="${CSS.escape(a.key)}"]`);
+  const d = t ? t.getBoundingClientRect().top - a.top : 0;
+  if (Math.abs(d) > 1) scrollBy(0, d);
+}
+
 function afterRender(snap) {
   flipPlay(snap);
   firstPaint = false;
@@ -1967,6 +2004,7 @@ function boardCols(cols, mk, byBucket) {
 function render() {
   closePop();
   const snap = flipSnapshot();
+  const anchor = pickAnchor();
   const y = scrollY;
   const app = document.getElementById("app");
   const focusId = document.activeElement && document.activeElement.getAttribute("aria-label");
@@ -2006,8 +2044,10 @@ function render() {
   if (body) body.scrollTop = drawerScroll;
   if (wasOpen) document.querySelectorAll(".drawer, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));
   scrollTo(0, y);
-  layoutSegs();
+  // Fill the clocks first: an empty clock is shorter, and anchoring before it grows would drift.
   paintClocks();
+  layoutSegs();
+  keepAnchor(anchor);
   afterRender(snap);
   if (focusId) document.querySelector(`[aria-label="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
 }
