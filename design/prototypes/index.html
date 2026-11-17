@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keel · Design directions</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .page { max-width: 880px; margin: 0 auto; padding: 72px 32px 96px; }
+  .lede { color: var(--muted); max-width: 40rem; margin: 16px 0 48px; font-size: 15px; }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .card { display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; transition: box-shadow 200ms, transform 200ms; }
+  .card:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); transform: translateY(-1px); }
+  .card .letter { font: 400 40px/1 var(--serif); color: var(--strong); }
+  .card p { color: var(--muted); font-size: 13px; }
+  .mini { height: 88px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); display: grid; gap: 4px; padding: 6px; }
+  .mini i { background: var(--line); border-radius: 2px; }
+  .shared { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 24px; }
+  .shared ul { margin: 12px 0 0; padding-left: 18px; color: var(--muted); }
+  .shared li { margin: 4px 0; }
+  @media (max-width: 760px) { .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <span class="eyebrow">Keel · issue #23</span>
+  <h1 class="display" style="margin-top:12px">Three directions</h1>
+  <p class="lede">The same day, the same data, three layouts. Every control works: tick, add, move, delete, lock in, stop. Pick the layout; the components underneath are shared and come along with any choice.</p>
+  <div class="cards">
+    <a class="card" href="variant-a-ledger.html">
+      <span class="letter">A</span><span class="section-title">Ledger</span>
+      <div class="mini" style="grid-template-rows:14px 22px 1fr;grid-template-columns:1.45fr 1fr"><i style="grid-column:span 2"></i><i style="grid-column:span 2;background:var(--line-strong)"></i><i></i><i></i></div>
+      <p>One quiet document. No boxes: type size and hairlines carry the hierarchy. Now is a full-width line with the lock-in launcher beside it.</p>
+    </a>
+    <a class="card" href="variant-b-bento.html">
+      <span class="letter">B</span><span class="section-title">Bento</span>
+      <div class="mini" style="grid-template-columns:2fr 1fr;grid-template-rows:1fr 1.4fr"><i style="background:var(--line-strong)"></i><i></i><i style="grid-column:span 2"></i></div>
+      <p>Tiles of different weight. The Now tile is the largest thing on screen; stats shrink to a side column instead of a full third.</p>
+    </a>
+    <a class="card" href="variant-c-rail.html">
+      <span class="letter">C</span><span class="section-title">Rail</span>
+      <div class="mini" style="grid-template-columns:1fr 3fr;grid-template-rows:1fr 14px"><i style="grid-row:span 2"></i><i></i><i style="background:var(--line-strong)"></i></div>
+      <p>A sidebar, one view at a time, and lock-in docked at the bottom. Today becomes an agenda ordered by habit time of day. Keys 1 to 4 switch views.</p>
+    </a>
+  </div>
+  <section class="shared">
+    <span class="eyebrow">Shared by all three</span>
+    <ul>
+      <li>Toasts: one stack, bottom right. Success leaves after 5 s (hover pauses it) and offers Undo; errors stay until closed. Validation stays inline, next to the field.</li>
+      <li>Listbox: replaces every native select. Search, groups, the bucket tree, swatches for themes, full keyboard (arrows, Home, End, typeahead, Esc).</li>
+      <li>Lock-in launcher: pick any task or habit (#19), presets or any length from 1 to 600 minutes (#17).</li>
+      <li>Focus mode: Stop asks "Log 12m" or "Don't log" (#21); the label can be changed mid-session (#19).</li>
+      <li>Inline confirms for deletes (#22), habit time of day (#20), the identity line in italic serif (#18).</li>
+      <li>Warm monochrome tokens, light and dark, with four muted pastels used only for meaning: overdue, today, nudges, success.</li>
+    </ul>
+    <p class="meta" style="margin-top:16px">Findings behind these: <code class="mono">design/AUDIT.md</code>.</p>
+  </section>
+</main>
+<script src="kit.js"></script>
+<script>Kit.demoBar();</script>
+</body>
+</html>
