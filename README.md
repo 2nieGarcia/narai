@@ -61,13 +61,13 @@ Then pick a folder as above. What works depends on the desktop:
 Everything is on one screen. On a wide window it reads as three cards side by side: Habits,
 then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
 
-- **Today.** The habits due today, each showing its two-minute version and the identity it builds,
+- **Today.** The habits due today, each showing its two-minute version and who you're becoming,
   plus your open tasks, with overdue and due-today ones first. Adding a task takes one click for
   the date: **Today**, **Tomorrow**, **This week** (this Sunday), **No date**, or **Other…** to
   pick one, then Enter.
   Group tasks into **buckets** (School, School/Math) with **New bucket**; each is a file under
   `tasks/`. Pick a bucket when adding a task, or move one later with **Move to…**.
-- **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
+- **Habits.** Create them from Atomic Habits prompts: who you're becoming, the two-minute version,
   and when you will do it, right in the Habits card. Rename one and its history still counts;
   archive one and nothing is deleted.
 - **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,

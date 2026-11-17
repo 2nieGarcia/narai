@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The habit field "Who this makes you" is now "Who you're becoming", with a hint saying what it is
+  for. On Today it shows on its own line under the habit instead of being joined to the minimum.
+  ([#18](https://github.com/2nieGarcia/keel/issues/18))
+- Form input fixes: editing a task no longer saves on Escape or twice, "Some days" with no day
+  ticked is refused instead of saving every day, unknown weekday names are rejected, and double
+  clicks no longer send a save twice. ([#18](https://github.com/2nieGarcia/keel/issues/18))
+
 ## 0.3.0 beta — November 2026
 
 Buckets for tasks, themes, a first-run welcome, Check for updates, and Linux packages. Your files and their format stay compatible: a vault without buckets is unchanged.

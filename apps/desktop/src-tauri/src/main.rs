@@ -1,4 +1,4 @@
-//! Keel's desktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
+//! Keel's days: parse_days(days)?,esktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
 //! keel-fs load, and everything it changes goes through keel-fs's safe edit.
 
 // Release builds are a GUI app with no console window behind them.
@@ -600,6 +600,19 @@ fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
         .collect())
 }
 
+/// Weekday names from the page; any name that isn't a weekday is an error, never dropped.
+fn parse_days(days: Option<Vec<String>>) -> Result<Option<Vec<Weekday>>, String> {
+    let Some(names) = days else { return Ok(None) };
+    if names.is_empty() {
+        return Err("Pick at least one day, or choose Every day.".into());
+    }
+    names
+        .iter()
+        .map(|n| parse_weekday(n).ok_or_else(|| format!("Unknown weekday: {n}.")))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
 /// Create a habit (`slug` is `None`) or apply the form to an existing one.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -636,7 +649,7 @@ fn save_habit(
         name,
         identity,
         minimum,
-        days: days.map(|d| d.iter().filter_map(|n| parse_weekday(n)).collect()),
+        days: parse_days(days)?,
         created: keel_fs::today(),
         cue,
     };
@@ -1345,6 +1358,20 @@ fn main() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parse_days_rejects_empty_and_unknown() {
+        assert_eq!(parse_days(None), Ok(None));
+        assert!(parse_days(Some(vec![])).is_err());
+        assert_eq!(
+            parse_days(Some(vec!["mon".into(), "funday".into()])),
+            Err("Unknown weekday: funday.".into())
+        );
+        assert_eq!(
+            parse_days(Some(vec!["mon".into(), "fri".into()])),
+            Ok(Some(vec![Weekday::Mon, Weekday::Fri]))
+        );
+    }
 
     #[test]
     fn bucket_target_maps_root_and_nested() {

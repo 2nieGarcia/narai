@@ -338,3 +338,7 @@ details.bucket > summary { display: flex; flex-wrap: wrap; align-items: baseline
 details.bucket .bucket-tools { margin-left: auto; display: inline-flex; gap: 0.5rem; }
 details.bucket .bucket-confirm { margin-left: auto; color: var(--warn); }
 select.move, select.bucket-pick { max-width: 9rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 0.25rem; }
+
+.identity {
+  font-style: italic;
+}
