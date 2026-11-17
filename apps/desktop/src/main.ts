@@ -110,6 +110,8 @@ let notice = "";
 let habitPanel: "today" | "list" | "form" = "today";
 /** The open habit form, kept across re-renders so a tick elsewhere never wipes what was typed. */
 let formNode: HTMLElement | null = null;
+/** Slug of the archived habit whose delete confirmation is showing. */
+let deletingHabit: string | null = null;
 let formFrom: "today" | "list" = "today";
 /** The last stats answer, or why it failed; `null` until the first one arrives. */
 let statsData: Stats | string | null = null;
@@ -593,6 +595,7 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
       : writable && el("button", { class: "steps-toggle", ariaExpanded: String(showSteps), onclick: toggle }, "Steps"),
     writable && moveSelect(t, target),
     writable && el("button", { class: "icon", ariaLabel: `Edit "${t.text}"`, title: "Edit", onclick: () => edit() }, "✎"),
+    writable && el("button", { class: "icon", ariaLabel: `Delete "${t.text}"`, title: "Delete", onclick: () => confirmDelete() }, "×"),
   );
   const row = el("li", { class: t.done ? "item task done" : "item task" }, line, showSteps && stepsBlock(t, writable));
   function edit(): void {
@@ -604,6 +607,15 @@ function taskRow(t: Task, today: IsoDate, writable: boolean): HTMLElement {
     input.addEventListener("blur", () => act("rename_task", { ...target, text: input.value }));
     line.replaceChildren(input);
     input.focus();
+  }
+  function confirmDelete(): void {
+    line.replaceChildren(
+      el("span", { class: "bucket-confirm", role: "alert" },
+        `Delete this task${t.steps.length ? " and its steps" : ""}? `,
+        el("button", { onclick: () => act("delete_task", target) }, "Delete"),
+        el("button", { onclick: () => show(current!) }, "Keep"),
+      ),
+    );
   }
   return row;
 }
@@ -634,7 +646,12 @@ function stepsBlock(t: Task, writable: boolean): HTMLElement {
       disabled: !writable,
       onchange: () => act("set_step", { ...target, step: s.text, done: box.checked }),
     });
-    return el("li", { class: s.done ? "step done" : "step" }, el("label", {}, box, " ", s.text));
+    return el(
+      "li",
+      { class: s.done ? "step done" : "step" },
+      el("label", {}, box, " ", s.text),
+      writable && el("button", { class: "icon", ariaLabel: `Delete step "${s.text}"`, title: "Delete step", onclick: () => act("delete_step", { ...target, step: s.text }) }, "×"),
+    );
   });
   const suggestions = (draft?.steps ?? []).map((text, i) =>
     el(
@@ -953,6 +970,16 @@ function habitsView(writable: boolean): HTMLElement {
         el("span", { class: "meta" }, h.days ? h.days.join(", ") : "Every day"),
       ),
       writable && !h.archived && el("button", { onclick: () => openForm(h) }, "Edit"),
+      writable && h.archived && deletingHabit !== h.slug &&
+        el("button", { onclick: async () => { await act("restore_habit", { slug: h.slug }); await openHabits(); } }, "Restore"),
+      writable && h.archived && deletingHabit !== h.slug &&
+        el("button", { onclick: () => { deletingHabit = h.slug; show(current!); } }, "Delete…"),
+      writable && h.archived && deletingHabit === h.slug &&
+        el("span", { class: "bucket-confirm", role: "alert" },
+          `Delete the file habits/${h.slug}.md? This can't be undone. `,
+          el("button", { onclick: async () => { await act("delete_habit", { slug: h.slug }); if (!notice) { deletingHabit = null; await openHabits(); } } }, "Delete"),
+          el("button", { onclick: () => { deletingHabit = null; show(current!); } }, "Keep"),
+        ),
     );
   return el(
     "section",
