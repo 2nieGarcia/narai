@@ -286,6 +286,14 @@ pub fn edit(
     Err(Error::KeptChanging(path.to_path_buf()))
 }
 
+/// Remove a file, waiting out the same transient locks as writes. A file already gone is fine.
+pub fn delete_file(path: &Path) -> Result<(), Error> {
+    match with_retry(|| fs::remove_file(path)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_error(path, e)),
+        _ => Ok(()),
+    }
+}
+
 enum Read {
     Missing,
     Unreadable,

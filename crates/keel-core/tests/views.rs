@@ -7,7 +7,8 @@ use keel_core::dates::{NaiveDate, parse_iso_date};
 use keel_core::habit::{Habit, parse_habit};
 use keel_core::tasks::{DueFormat, parse_tasks};
 use keel_core::vault::{
-    Config, FocusDay, OrphanLine, Vault, history_start, parse_config, stats, today_view,
+    Config, FocusDay, OrphanLine, Vault, habit_has_history, history_start, parse_config, stats,
+    today_view,
 };
 
 fn date(s: &str) -> NaiveDate {
@@ -233,4 +234,44 @@ fn stats_total_focus_per_day_this_week_from_monday_and_count_open_tasks() {
     assert_eq!(stats.sessions, 3);
     assert_eq!(stats.open_tasks, 4);
     assert_eq!(stats.habits[0].created, Some(date("2026-09-01")));
+}
+
+#[test]
+fn habit_has_history_counts_ticked_unticked_and_alias_lines() {
+    let mut v = Vault::default();
+    v.habits.push(habit(
+        "---
+type: habit
+name: Read
+aliases: [Reading]
+---
+",
+        "read",
+    ));
+    v.habits.push(habit(
+        "---
+type: habit
+name: Run
+---
+",
+        "run",
+    ));
+    v.habits.push(habit(
+        "---
+type: habit
+name: Swim
+---
+",
+        "swim",
+    ));
+    v.days.push(parse_daily(
+        "## Habits
+- [x] Reading
+- [ ] Run
+",
+        date("2026-09-06"),
+    ));
+    assert!(habit_has_history(&v, "read"), "ticked, via alias");
+    assert!(habit_has_history(&v, "run"), "unticked line still counts");
+    assert!(!habit_has_history(&v, "swim"));
 }

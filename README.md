@@ -67,9 +67,11 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   pick one, then Enter.
   Group tasks into **buckets** (School, School/Math) with **New bucket**; each is a file under
   `tasks/`. Pick a bucket when adding a task, or move one later with **Move to…**.
+  Delete a task (and its steps) with **×**, or a single step with the **×** beside it.
 - **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
   and when you will do it, right in the Habits card. Rename one and its history still counts;
-  archive one and nothing is deleted.
+  archive one and nothing is deleted. Restore an archived habit, or delete its file for good. A
+  habit with ticks in the last 30 days can't be deleted: keep it archived so they still count.
 - **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,
   then anything due, then the next open item. Everything else stays quietly below.
 - **Lock in.** 25, 50 or 90 minutes, in the same window. Focus Mode folds everything away except
@@ -116,8 +118,7 @@ disappears the moment you're back.
 
 - Windows and Linux only. The Windows installer is not code-signed, so SmartScreen warns on
   first run. On Linux, drift detection needs an X11 session (see [Linux](#linux)).
-- No calendar or events yet, no recurring tasks, and no way to delete a task from the app (edit
-  `tasks.md` by hand).
+- No calendar or events yet, no recurring tasks.
 - Past days are read-only in the app. To fix a forgotten tick, edit that day's file.
 - Step suggestions need [Ollama](https://ollama.com) installed; without it, add steps by hand.
 - Keel opens a few seconds after you sign in, because Windows delays sign-in apps.

@@ -9,7 +9,8 @@ use std::collections::HashMap;
 
 use keel_core::checkbox::parse_checkbox;
 use keel_core::edits::{
-    EditResult, append_task, remove_task, set_habit_done, set_line_done, set_task_text, task_entry,
+    EditResult, append_task, remove_line, remove_task, set_habit_done, set_line_done,
+    set_task_text, task_entry,
 };
 use keel_core::tasks::DueFormat;
 use keel_core::text::{join_lines, split_lines};
@@ -295,6 +296,18 @@ proptest! {
         let after = split_lines(&result.text);
         let mut expected = before.lines.clone();
         expected.drain(target..target + entry.len());
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines, expected);
+    }
+
+    #[test]
+    fn remove_line_drops_exactly_that_line(text in document(), raw_index in any::<usize>()) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+        let after = split_lines(&remove_line(&text, target).text);
+        let mut expected = before.lines.clone();
+        expected.remove(target);
         prop_assert_eq!(after.bom, before.bom);
         prop_assert_eq!(after.lines, expected);
     }

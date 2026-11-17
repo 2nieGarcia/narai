@@ -9,7 +9,7 @@ use keel_core::dates::{NaiveDate, add_days, parse_iso_date};
 use keel_core::edits::{append_task, new_daily_file, set_habit_done};
 use keel_core::tasks::DueFormat;
 use keel_core::vault::{history_start, today_view};
-use keel_fs::{Error, create_vault, edit, load};
+use keel_fs::{Error, create_vault, delete_file, edit, load};
 
 /// A unique empty directory under the system temp dir, removed on drop.
 struct TempDir(PathBuf);
@@ -376,4 +376,13 @@ fn ten_years_of_daily_files_load_and_render_within_the_startup_budget() {
         elapsed < Duration::from_millis(100),
         "load + today_view took {elapsed:?}"
     );
+}
+
+#[test]
+fn delete_file_removes_it_and_tolerates_one_already_gone() {
+    let dir = TempDir::new();
+    dir.write("habits/read.md", "x");
+    delete_file(&dir.path("habits/read.md")).unwrap();
+    assert!(!dir.path("habits/read.md").exists());
+    delete_file(&dir.path("habits/read.md")).unwrap();
 }
