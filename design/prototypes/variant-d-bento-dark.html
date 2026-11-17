@@ -1151,7 +1151,6 @@ function bucketMenu(anchor, path) {
     item("New task here", "plus", () => { ui.newIn = "b:" + path; openPath(path); render(); }),
     item("New bucket inside", "folderPlus", () => { ui.newBucketIn = path; openPath(path); render(); }),
     item("Rename", "edit", () => { ui.renaming = path; render(); }),
-    item("Move into…", "move", () => moveMenu(anchor, path)),
     item("Show only this", "filter", () => { S.bucketFilter = [path]; save(); swapRender(".col-tasks"); }),
     item("Delete…", "trash", () => { ui.delBucket = path; openPath(path); render(); }, "danger")));
   node.querySelector("button")?.focus();
@@ -1262,7 +1261,7 @@ function tasksTile() {
       const g = byKey["b:" + b];
       const own = inFilter(b);
       const d = h("details", { class: "fold", open: ui.folds.has(b) },
-        h("summary", { "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-drag": ui.renaming === b ? null : "bucket", "data-path": b }, h("span", { class: "pm" }), bucketLabel(b, count(b)), ui.renaming !== b && bucketTools(b)),
+        h("summary", { "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-drag": ui.renaming === b ? null : "bucket", "data-path": b, title: "Drag onto another bucket to move it · Alt + ← / → with the keyboard", onkeydown: (e) => bucketKey(e, b) }, h("span", { class: "pm" }), bucketLabel(b, count(b)), ui.renaming !== b && bucketTools(b)),
         deleteConfirm(b),
         h("div", { class: "fold-body" }, own && list(g), own && newRow(g), kidsOf(b).filter(showBucket).map(node), newBucketRow(b)));
       d.addEventListener("toggle", () => (d.open ? ui.folds.add(b) : ui.folds.delete(b)));
@@ -1972,13 +1971,25 @@ function moveBucket(from, parent) {
   render();
   toast({ kind: "ok", title: `Moved ${name} ${parent ? `into ${pretty(parent)}` : "to the top level"}`, undo: () => { relocate(to, from); render(); } });
 }
-function moveMenu(anchor, path) {
+/** Keyboard on a bucket header, like an outline: Alt+→ tucks it into the bucket above, Alt+← moves it out a level. */
+function bucketKey(e, path) {
+  if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  e.preventDefault();
   const up = parentOf(path);
-  const targets = [["", "Top level"], ...D.buckets.map((b) => [b, pretty(b)])].filter(([v]) => v !== up && v !== path && !v.startsWith(path + "/"));
-  const node = popover(anchor, h("div", { class: "menu", role: "menu", "aria-label": `Move ${pretty(path)} into` },
-    h("div", { class: "menu-title" }, `Move ${path.split("/").pop()} into`),
-    targets.map(([v, l]) => h("button", { class: "menu-item", role: "menuitem", onclick: () => { closePop(); moveBucket(path, v); } }, ic(v ? "folder" : "move", 14), l))));
-  node.querySelector(".menu-item")?.focus();
+  if (e.key === "ArrowLeft") {
+    if (!path.includes("/")) return announce(`${pretty(path)} is already at the top level.`);
+    return moveKeepFocus(path, parentOf(up));
+  }
+  const siblings = D.buckets.filter((b) => parentOf(b) === up);
+  const above = siblings[siblings.indexOf(path) - 1];
+  if (!above) return announce(`No bucket above ${pretty(path)} to move it into.`);
+  moveKeepFocus(path, above);
+}
+function moveKeepFocus(path, parent) {
+  const name = path.split("/").pop();
+  moveBucket(path, parent);
+  const to = parent ? `${parent}/${name}` : name;
+  document.querySelector(`summary[data-path="${CSS.escape(to)}"]`)?.focus({ preventScroll: true });
 }
 /** Board columns plus, for buckets, the new-bucket column: after its parent's columns, or a "+ New bucket" at the end. */
 function boardCols(cols, mk, byBucket) {
