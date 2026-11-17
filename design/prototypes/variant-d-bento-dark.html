@@ -80,7 +80,7 @@ svg { flex: none; }
 /* ---------- Controls ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font-weight: 600; white-space: nowrap; transition: background 120ms, border-color 120ms, transform 80ms; }
 .btn:hover { background: var(--hover); }
-.btn:active { transform: scale(0.98); }
+.btn:active { transform: scale(0.95); transition-duration: 70ms; }
 .btn.big { height: 44px; padding: 0 36px; font-size: 15px; }
 .btn.accent { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.accent:hover { filter: brightness(1.08); }
@@ -125,7 +125,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .switch { position: relative; width: 36px; height: 20px; flex: none; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
 .switch i { position: absolute; inset: 0; border-radius: 10px; background: var(--line-2); transition: 160ms; }
-.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: 160ms cubic-bezier(.16,1,.3,1); }
+.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 380ms cubic-bezier(.34,1.56,.64,1); }
 .switch input:checked + i { background: var(--accent); }
 .switch input:checked + i::after { transform: translateX(16px); }
 .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -158,7 +158,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .row:last-child { border-bottom: 0; }
 .row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .row .name { font-weight: 600; }
-.row.done .name { color: var(--faint); text-decoration: line-through; }
+.row.done .name { color: var(--faint); background: linear-gradient(currentColor, currentColor) no-repeat 0 58% / 100% 1.5px; }
 .row .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .row .why { font-size: 12.5px; color: var(--faint); font-style: italic; }
 .row .time { width: 42px; flex: none; font: 12px var(--mono); color: var(--muted); padding-top: 2px; }
@@ -430,6 +430,47 @@ summary:hover .btools, summary:focus-within .btools, .bcol-head:hover .btools, .
 .fchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 3px; }
 .fchip button:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 
+/* ---------- Motion ---------- */
+.pre { opacity: 0; }
+.exit-ghost { position: fixed; z-index: 60; margin: 0; pointer-events: none; list-style: none; box-sizing: border-box; }
+.btn, .seg button, .pb, .newrow, .menu-item, .quick button, .addcol { position: relative; overflow: hidden; }
+.ripple { position: absolute; border-radius: 50%; background: currentColor; pointer-events: none; }
+.seg { position: relative; }
+.seg-ind { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; background: var(--accent-soft); pointer-events: none; }
+.seg button { position: relative; z-index: 1; }
+.seg button[aria-pressed="true"] { background: transparent; }
+.dg { display: inline-block; white-space: pre; }
+summary.drag-ghost, .bcol-head.drag-ghost { display: flex; align-items: center; gap: 8px; padding: 9px 14px; font-weight: 600; list-style: none; }
+summary.drag-ghost .btools, .bcol-head.drag-ghost .btools, summary.drag-ghost .pm { display: none; }
+.drag-ghost .count, .exit-ghost .count { font: 12px var(--mono); color: var(--faint); }
+.row .body > .name { align-self: flex-start; }
+.tile-title { white-space: nowrap; }
+.burst { position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; }
+.hb > i { transform-origin: left; }
+.tile { transition: border-color 220ms; }
+.tile:hover { border-color: var(--line-2); }
+.tcard { transition: border-color 160ms, transform 320ms cubic-bezier(.34,1.56,.64,1), box-shadow 220ms; }
+.tcard:not(.done):not(.open):hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
+.sw, .bgt { transition: transform 320ms cubic-bezier(.34,1.56,.64,1), box-shadow 160ms, border-color 160ms; }
+.sw:hover { transform: scale(1.12); }
+.bgt:hover { transform: translateY(-2px); }
+.btn.accent { transition: background 120ms, filter 160ms, transform 380ms cubic-bezier(.34,1.56,.64,1), box-shadow 220ms; }
+.btn.accent:hover { box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.top { position: sticky; top: 0; z-index: 30; margin: -24px -24px 16px; padding: 14px 24px; border-bottom: 1px solid transparent; transition: background 220ms, border-color 220ms; }
+.top.stuck { background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); border-bottom-color: var(--line); }
+.mini { font-size: 12.5px; color: var(--accent); opacity: 0; transform: translateY(-6px); transition: opacity 260ms, transform 360ms cubic-bezier(.16,1,.3,1); }
+body.hero-out .mini { opacity: 1; transform: none; }
+.big-clock { transform-origin: 50% 100%; }
+.root-drop { position: fixed; z-index: 95; top: 72px; left: 50%; transform: translate(-50%, -12px); display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 10px; border: 1.5px dashed var(--line-2); background: var(--card); color: var(--muted); box-shadow: var(--pop); opacity: 0; pointer-events: none; transition: opacity 180ms, transform 320ms cubic-bezier(.16,1,.3,1); }
+body.dragging-bucket .root-drop { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.root-drop.drop-hot { border-color: var(--accent); }
+.addcol { flex: 0 0 200px; align-self: flex-start; display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; border: 1.5px dashed var(--line-2); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-weight: 600; }
+.addcol:hover { color: var(--text); border-color: var(--accent-line); }
+.newcol { border-style: dashed; border-color: var(--accent-line); }
+.menu-title { padding: 6px 10px 4px; font: 600 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
+@media (max-width: 760px) { .top { margin: -16px -12px 12px; padding: 12px; } }
+
 /* Demo bar: prototype only */
 .demo { position: fixed; z-index: 95; top: 12px; right: 12px; display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 11.5px; opacity: 0.9; }
 .demo button, .demo a { border: 0; background: transparent; color: inherit; padding: 5px 9px; border-radius: 6px; cursor: pointer; text-decoration: none; }
@@ -505,7 +546,7 @@ const WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const DEFAULTS = {
   mode: "dark", bg: "charcoal", accent: "#f2602b",
   timerMode: "up", length: 25, goal: 8, chime: true, pill: true,
-  toast: "stack", toastSecs: 5,
+  toast: "stack", toastSecs: 5, motion: "system",
   idle: 20, pause: 15, drift: 30, pauseOnDrift: true, distractions: ["YouTube", "Reddit", "X.com", "Netflix"],
   defaultDue: "none", weekStart: 1, gridWeeks: 26, consView: "all", autoSteps: false, model: "qwen2.5:1.5b",
   taskView: "list", taskGroup: "bucket", bucketFilter: [],
@@ -627,7 +668,11 @@ function closePop() {
   const p = openPop;
   openPop = null;
   p.cleanup();
-  p.node.remove();
+  if (motion() === "off") p.node.remove();
+  else {
+    p.node.style.pointerEvents = "none";
+    p.node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-4px) scale(.98)" }], { duration: 120, easing: "ease-in", fill: "forwards" }).onfinish = () => p.node.remove();
+  }
   if (p.onClose) p.onClose();
 }
 function popover(anchor, content, { onKey, onClose } = {}) {
@@ -802,7 +847,7 @@ function heroTile() {
   const lengths = !run && down && h("div", { class: "lengths" },
     h("div", { class: "seg", role: "group", "aria-label": "Length" }, [15, 25, 50, 90].map((m) => h("button", { "aria-pressed": String(ui.customLen === "" && S.length === m), onclick: () => { S.length = m; ui.customLen = ""; save(); render(); } }, `${m}m`))),
     h("span", { class: "faint", style: "font-size:12px" }, "or"),
-    h("input", { class: "input num", type: "number", min: 1, max: 600, placeholder: "min", "aria-label": "Custom length in minutes", value: ui.customLen, oninput: (e) => { ui.customLen = e.target.value; document.querySelectorAll(".lengths .seg button").forEach((b) => b.setAttribute("aria-pressed", "false")); paintClocks(); }, onkeydown: (e) => e.key === "Enter" && startTimer() }));
+    h("input", { class: "input num", type: "number", min: 1, max: 600, placeholder: "min", "aria-label": "Custom length in minutes", value: ui.customLen, oninput: (e) => { ui.customLen = e.target.value; document.querySelectorAll(".lengths .seg button").forEach((b) => b.setAttribute("aria-pressed", "false")); layoutSegs(); paintClocks(); }, onkeydown: (e) => e.key === "Enter" && startTimer() }));
   return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
     h("div", { class: "tile-head" }, h("span", { class: "tile-title", id: "hero-label" }, ""), h("div", { style: "display:flex;gap:12px;align-items:center" }, modeSeg, h("span", { class: `status ${status[0]}` }, h("span", { class: "dot" }), status[1]))),
     h("div", { class: "big-clock", id: "big-clock", role: "timer", "aria-live": "off" }, ""),
@@ -833,16 +878,18 @@ function paintClocks() {
   const len = run ? T.length : ui.customLen !== "" && Number(ui.customLen) > 0 ? Number(ui.customLen) : S.length;
   if (down) {
     const left = len * 60000 - e;
-    big.textContent = len >= 60 ? hms(left) : ms2(left);
+    setDigits(big, len >= 60 ? hms(left) : ms2(left));
     document.getElementById("hero-label").textContent = "Count down";
     document.getElementById("hero-sub").textContent = run ? `${T.state === "pause" ? "Paused" : "Locked in"} · ${hm(Math.floor(total / 60000))} today` : `${hm(len)} lock-in · ${hm(Math.floor(total / 60000))} today`;
     if (T.state === "run" && left <= 0) return finishTimer(true, true);
   } else {
-    big.textContent = hms(total);
+    setDigits(big, hms(total));
     document.getElementById("hero-label").textContent = "Total today";
     document.getElementById("hero-sub").textContent = T.state === "run" ? "Locked in." : T.state === "pause" ? "Paused. Pauses don't count." : "Ready when you are.";
   }
-  document.getElementById("sess-clock").textContent = hms(e);
+  setDigits(document.getElementById("sess-clock"), hms(e));
+  const mini = document.getElementById("mini-clock");
+  if (mini) mini.textContent = `${T.state === "run" ? "●" : T.state === "pause" ? "❚❚" : "○"} ${down && run ? ms2(T.length * 60000 - e) : hms(total)}`;
   const frac = run ? (T.mode === "down" ? e / (T.length * 60000) : (e % 3600000) / 3600000) : 0;
   const tr = document.getElementById("sess-track");
   tr.firstChild.style.width = `${Math.min(100, frac * 100)}%`;
@@ -850,7 +897,7 @@ function paintClocks() {
   document.getElementById("sess-of").textContent = run ? (T.mode === "down" ? `of ${hm(T.length)}` : "hour mark") : "";
   const goal = S.goal * 3600000;
   const remain = goal - total;
-  document.getElementById("goal-num").textContent = remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`;
+  setDigits(document.getElementById("goal-num"), remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`);
   document.getElementById("goal-word").textContent = remain > 0 ? "remaining of" : "over your";
   const on = Math.floor(total / (15 * 60000));
   [...document.getElementById("goal-dots").children].forEach((d, i) => d.classList.toggle("on", i < on));
@@ -858,7 +905,7 @@ function paintClocks() {
   if (pill) {
     pill.classList.toggle("run", T.state === "run");
     pill.classList.toggle("pause", T.state === "pause");
-    pill.querySelector(".pt").textContent = run ? (T.mode === "down" ? ms2(T.length * 60000 - e) : ms2(e)) : "--:--";
+    setDigits(pill.querySelector(".pt"), run ? (T.mode === "down" ? ms2(T.length * 60000 - e) : ms2(e)) : "--:--");
   }
 }
 
@@ -867,7 +914,7 @@ function habitsTile() {
   const done = list.filter((x) => x.done).length;
   return h("section", { class: "tile col-habits", "aria-label": "Habits" },
     h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Habits ", h("span", { class: "mono faint" }, `${done}/${list.length}`)), h("button", { class: "btn ghost sm", onclick: () => { ui.habitDialog = true; render(); } }, ic("plus", 14), "New")),
-    h("ul", { class: "list" }, list.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}` },
+    h("ul", { class: "list" }, list.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}`, "data-flip": "h:" + hb.slug },
       h("span", { class: "time" }, hb.time || "any"),
       h("span", { class: "check round" }, h("input", { type: "checkbox", checked: hb.done, "aria-label": hb.name, onchange: (e) => setHabit(hb, e.target.checked) }), h("i", { html: `<svg viewBox="0 0 16 16">${P.check}</svg>` })),
       h("div", { class: "body" },
@@ -876,7 +923,7 @@ function habitsTile() {
         hb.identity && h("span", { class: "why" }, hb.identity))))));
 }
 function setHabit(hb, v) {
-  hb.done = v; render();
+  hb.done = v; ui.pulse = "h:" + hb.slug; render();
   if (v) toast({ kind: "ok", title: `${hb.name} done`, body: hb.minimum ? `The minimum counts: ${hb.minimum.toLowerCase()}.` : "", undo: () => { hb.done = false; render(); } });
 }
 
@@ -1053,6 +1100,7 @@ function createBucket(parent, name) {
   if (err) { toast({ kind: "err", title: err }); return false; }
   const path = parent ? `${parent}/${name.trim()}` : name.trim();
   D.buckets.push(path);
+  if (S.bucketFilter.length && !inFilter(path)) { S.bucketFilter.push(path); save(); }
   sortBuckets();
   openPath(path);
   ui.newBucketIn = null;
@@ -1068,15 +1116,7 @@ function renameBucket(path, name) {
   const to = parent ? `${parent}/${name.trim()}` : name.trim();
   ui.renaming = null;
   if (to === path) { render(); return true; }
-  const swap = (from, into) => {
-    const re = (p) => (p === from || p.startsWith(from + "/") ? into + p.slice(from.length) : p);
-    D.buckets = D.buckets.map(re);
-    for (const t of D.tasks) t.bucket = re(t.bucket);
-    ui.folds = new Set([...ui.folds].map(re));
-    S.bucketFilter = S.bucketFilter.map(re);
-    if (ui.add.bucket) ui.add.bucket = re(ui.add.bucket);
-    sortBuckets(); save(); render();
-  };
+  const swap = (from, into) => { relocate(from, into); render(); };
   swap(path, to);
   toast({ kind: "ok", title: `Renamed to ${name.trim()}`, undo: () => swap(to, path) });
   return true;
@@ -1110,6 +1150,7 @@ function bucketMenu(anchor, path) {
     item("New task here", "plus", () => { ui.newIn = "b:" + path; openPath(path); render(); }),
     item("New bucket inside", "folderPlus", () => { ui.newBucketIn = path; openPath(path); render(); }),
     item("Rename", "edit", () => { ui.renaming = path; render(); }),
+    item("Move into…", "move", () => moveMenu(anchor, path)),
     item("Show only this", "filter", () => { S.bucketFilter = [path]; save(); render(); }),
     item("Delete…", "trash", () => { ui.delBucket = path; openPath(path); render(); }, "danger")));
   node.querySelector("button")?.focus();
@@ -1199,16 +1240,15 @@ function tasksTile() {
   if (board) {
     const cols = byBucket ? groups.filter((g) => inFilter(g.path)) : groups.filter((g) => g.accept !== false || tasksIn(g).length);
     body = h("div", { class: "board" },
-      cols.map((g) => h("div", { class: "bcol" },
-        h("div", { class: "bcol-head" },
+      boardCols(cols, (g) => h("div", { class: "bcol", "data-flip": "col:" + g.key },
+        h("div", { class: "bcol-head", "data-bucket-drop": byBucket ? g.path : null, "data-drag": byBucket && g.path ? "bucket" : null, "data-path": g.path || null },
           byBucket && g.path && ui.renaming === g.path
             ? bucketLabel(g.path)
             : [h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, g.full || g.label), h("span", { class: "count" }, String(tasksIn(g).length))],
           byBucket && g.path && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(g.path)),
           byBucket && !g.path && h("button", { class: "btn icon", style: "margin-left:auto", title: "New bucket", "aria-label": "New bucket", onclick: () => { ui.newBucketIn = ""; render(); } }, ic("folderPlus", 15))),
         byBucket && g.path && deleteConfirm(g.path),
-        byBucket && newBucketRow(g.path),
-        list(g), newRow(g))),
+        list(g), newRow(g)), byBucket),
       h("div", { class: "bcol done-col" },
         h("div", { class: "bcol-head" }, ic("check", 14), "Done", h("span", { class: "count" }, String(done.length))),
         h("div", { class: "dnd-list", "data-kind": "task", "data-group": "done", "aria-label": "Done" }, done.map((t) => taskRow(t, true)))));
@@ -1221,13 +1261,13 @@ function tasksTile() {
       const g = byKey["b:" + b];
       const own = inFilter(b);
       const d = h("details", { class: "fold", open: ui.folds.has(b) },
-        h("summary", { "data-drop-group": own ? g.key : null }, h("span", { class: "pm" }), bucketLabel(b, count(b)), ui.renaming !== b && bucketTools(b)),
+        h("summary", { "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-drag": ui.renaming === b ? null : "bucket", "data-path": b }, h("span", { class: "pm" }), bucketLabel(b, count(b)), ui.renaming !== b && bucketTools(b)),
         deleteConfirm(b),
-        h("div", { class: "fold-body" }, newBucketRow(b), own && list(g), own && newRow(g), kidsOf(b).filter(showBucket).map(node)));
+        h("div", { class: "fold-body" }, own && list(g), own && newRow(g), kidsOf(b).filter(showBucket).map(node), newBucketRow(b)));
       d.addEventListener("toggle", () => (d.open ? ui.folds.add(b) : ui.folds.delete(b)));
       return d;
     };
-    body = [newBucketRow(""), inFilter("") && [list(byKey["b:"]), newRow(byKey["b:"])], D.buckets.filter((b) => !b.includes("/") && showBucket(b)).map(node)];
+    body = [inFilter("") && [list(byKey["b:"]), newRow(byKey["b:"])], D.buckets.filter((b) => !b.includes("/") && showBucket(b)).map(node), newBucketRow("")];
   }
   const doneFold = !board && done.length > 0 && h("details", { class: "fold" },
     h("summary", { "data-drop-group": "done" }, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))),
@@ -1250,7 +1290,7 @@ function tasksTile() {
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
   const chips = S.bucketFilter.length > 0 && h("div", { class: "fchips" },
     h("span", { class: "faint" }, "Showing"),
-    S.bucketFilter.map((p) => h("span", { class: "fchip" }, pretty(p), h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { S.bucketFilter = S.bucketFilter.filter((x) => x !== p); save(); render(); } }, ic("x", 10)))),
+    S.bucketFilter.map((p) => h("span", { class: "fchip", "data-flip": "chip:" + p }, pretty(p), h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { S.bucketFilter = S.bucketFilter.filter((x) => x !== p); save(); render(); } }, ic("x", 10)))),
     h("button", { class: "btn ghost sm", onclick: () => { S.bucketFilter = []; save(); render(); } }, "Show all"));
   return h("section", { class: `tile col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
     h("div", { class: "tile-head" },
@@ -1298,7 +1338,7 @@ function beginDrag(e) {
   Object.assign(ghost.style, { width: `${r.width}px`, left: `${r.left}px`, top: `${r.top}px` });
   document.body.append(ghost);
   src.classList.add("drag-src");
-  document.body.classList.add("dragging");
+  document.body.classList.add("dragging", DR.cand.kind === "bucket" ? "dragging-bucket" : "dragging-item");
   closePop();
   Object.assign(DR, { on: true, ghost, off: { x: e.clientX - r.left, y: e.clientY - r.top }, line: h(src.tagName === "LI" ? "li" : "div", { class: "drop-line", "aria-hidden": "true" }), target: null, hot: null });
   DR.raf = requestAnimationFrame(autoScroll);
@@ -1309,6 +1349,18 @@ function findTarget() {
   const under = document.elementFromPoint(DR.px, DR.py);
   clearMarks();
   DR.target = null;
+  if (kind === "bucket") {
+    // Onto another bucket: goes inside it. Onto "Top level" or the Tasks column: comes out.
+    DR.line.remove();
+    const tgt = under?.closest("[data-bucket-drop]");
+    const from = src.dataset.path;
+    if (!tgt) return;
+    const to = tgt.dataset.bucketDrop;
+    if (to === from || to.startsWith(from + "/") || to === parentOf(from)) return;
+    tgt.classList.add("drop-hot");
+    DR.target = { path: to };
+    return;
+  }
   const sum = kind === "task" && under?.closest("[data-drop-group]");
   if (sum !== DR.hot) { clearTimeout(DR.hoverOpen); DR.hoverOpen = null; DR.hot = sum || null; }
   if (sum) {
@@ -1351,14 +1403,17 @@ function endDrag(commit) {
   clearTimeout(DR.hoverOpen);
   const { src, kind } = DR.cand;
   const target = DR.target;
+  const ghostRect = DR.ghost.getBoundingClientRect();
   DR.ghost.remove();
   DR.line.remove();
   src.classList.remove("drag-src");
-  document.body.classList.remove("dragging");
+  document.body.classList.remove("dragging", "dragging-bucket", "dragging-item");
   clearMarks();
   Object.assign(DR, { on: false, hoverOpen: null, justEnded: true });
   setTimeout(() => (DR.justEnded = false), 0);
   if (!commit || !target) return;
+  if (kind === "bucket") return moveBucket(src.dataset.path, target.path);
+  if (kind === "task") flipFrom.set("t:" + src.dataset.id, ghostRect);
   if (kind === "step") {
     const t = D.tasks.find((x) => String(x.id) === src.parentElement.dataset.task);
     const [s] = t.steps.splice(Number(src.dataset.id), 1);
@@ -1388,8 +1443,8 @@ function calendarTile() {
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, fmtMonth.format(m)),
       h("span", {},
-        h("button", { class: "btn icon", "aria-label": "Previous month", onclick: () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); render(); } }, ic("left")),
-        h("button", { class: "btn icon", "aria-label": "Next month", onclick: () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); render(); } }, ic("right")))),
+        h("button", { class: "btn icon", "aria-label": "Previous month", onclick: () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); ui.calDir = -1; render(); } }, ic("left")),
+        h("button", { class: "btn icon", "aria-label": "Next month", onclick: () => { ui.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); ui.calDir = 1; render(); } }, ic("right")))),
     calGrid(m, { selected: null, mark: hasDue, heat, extraClass: (k) => (k === ui.calPick ? "picked" : ""), onPick: (k) => { ui.calPick = k; render(); } }),
     h("div", { class: "day-detail" },
       h("b", {}, ui.calPick === TODAY ? "Today" : fmtDue.format(parseIso(ui.calPick))),
@@ -1423,8 +1478,8 @@ function rhythmTile() {
   const grid = Array.from({ length: yMax / 30 + 1 }, (_, i) => i * 30);
   const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Lock-in sessions through the day">
     ${grid.map((g) => `<line x1="${L}" x2="${W - 8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1"/><text class="axis" x="0" y="${Y(g) + 3}">${g}m</text>`).join("")}
-    <path d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
-    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <path class="area" d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
+    <path class="line" pathLength="1" stroke-dasharray="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
     <line x1="${X(now)}" x2="${X(now)}" y1="${top}" y2="${H - B}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
     <text class="axis" x="${L}" y="${H - 6}">${fmtClock.format(new Date(x0))}</text>
     <text class="axis" x="${W - 8}" y="${H - 6}" text-anchor="end">${fmtClock.format(new Date(now))}</text></svg>`;
@@ -1445,7 +1500,7 @@ function sessionsTile() {
         const saveIt = () => { const v = Number(inp.value); if (!Number.isInteger(v) || v < 1 || v > 600) return toast({ kind: "err", title: "Use a whole number of minutes, 1 to 600." }); s.minutes = v; s.label = lab.value.trim() || null; ui.editSession = null; render(); toast({ kind: "ok", title: "Session updated" }); };
         return h("div", { class: "sess", style: "flex-wrap:wrap" }, inp, h("span", { class: "faint" }, "min"), lab, h("button", { class: "btn accent sm", onclick: saveIt }, "Save"), h("button", { class: "btn ghost sm", onclick: () => { ui.editSession = null; render(); } }, "Cancel"));
       }
-      return h("div", { class: "sess", style: ui.delSession === s.id ? "flex-wrap:wrap" : "" },
+      return h("div", { class: "sess", "data-flip": "sess:" + s.id, style: ui.delSession === s.id ? "flex-wrap:wrap" : "" },
         h("span", { class: "t" }, fmtClock.format(s.start)), h("span", { class: "to" }, "to"), h("span", { class: "t" }, fmtClock.format(end)),
         h("span", { class: "lbl" }, s.label || ""),
         h("div", { class: "tools" },
@@ -1509,14 +1564,14 @@ function consistencyTile() {
     h("div", { class: "cons-body" },
       h("div", { class: "gh-wrap" }, h("div", { class: "gh", role: "img", "aria-label": `${one ? one.name : "All habits"}: ${hit} of ${sched} scheduled` }, cells)),
       h("div", { class: "cons-figs" },
-        h("div", {}, h("b", {}, `${sched ? Math.round((hit / sched) * 100) : 0}%`), h("span", {}, "of scheduled days")),
-        h("div", {}, h("b", {}, String(hit)), h("span", {}, one ? "days done" : "habit ticks"))),
+        h("div", {}, h("b", { "data-count": "1" }, `${sched ? Math.round((hit / sched) * 100) : 0}%`), h("span", {}, "of scheduled days")),
+        h("div", {}, h("b", { "data-count": "1" }, String(hit)), h("span", {}, one ? "days done" : "habit ticks"))),
       h("div", { class: "cons-habits", "aria-label": "Per habit" }, D.habits.map((x) => {
         let s = 0, d = 0;
         for (let i = 0; i < weeks * 7; i++) { const k = iso(addDays(NOW0, -i)); const dh = dayHabits(k); if (dh && x.slug in dh) { s++; if (dh[x.slug]) d++; } }
         const pct = s ? Math.round((d / s) * 100) : 0;
         return h("button", { class: "hr", style: `border:0;background:none;padding:2px 0;cursor:pointer;text-align:left;${S.consView === x.slug ? "color:var(--accent)" : ""}`, title: `Show ${x.name}`, onclick: () => { S.consView = S.consView === x.slug ? "all" : x.slug; save(); render(); } },
-          h("span", {}, x.name), h("span", { class: "hb" }, h("i", { style: `width:${pct}%` })), h("span", { class: "mono", style: "text-align:right" }, `${pct}%`));
+          h("span", {}, x.name), h("span", { class: "hb" }, h("i", { style: `width:${pct}%` })), h("span", { class: "mono", style: "text-align:right", "data-count": "1" }, `${pct}%`));
       }))),
     h("div", { class: "cons-foot" },
       h("span", {}, one ? "Filled: done. Outline: scheduled, not done. Blank: not scheduled." : "Share of that day's scheduled habits done. No streaks, on purpose."),
@@ -1552,7 +1607,7 @@ function habitDialog() {
       f("Habit", name), f("Smallest version that still counts", min), f("Who you're becoming (optional)", who, "Shown under the habit on Today as a reminder of why."),
       h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:12px" }, f("Cue (optional)", cue), f("Time of day", time)),
       h("div", { class: "field" }, h("span", {}, "How often"),
-        h("div", { class: "seg", style: "align-self:flex-start" }, [["every", "Every day"], ["some", "Some days"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String((v === "every") === every), onclick: (e) => { every = v === "every"; dayBox.hidden = every; e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } }, l))),
+        h("div", { class: "seg", style: "align-self:flex-start" }, [["every", "Every day"], ["some", "Some days"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": String((v === "every") === every), onclick: (e) => { every = v === "every"; dayBox.hidden = every; e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); layoutSegs(); } }, l))),
         dayBox),
       err,
       h("div", { style: "display:flex;gap:8px;justify-content:flex-end;margin-top:20px" }, h("button", { class: "btn ghost", onclick: close }, "Cancel"), h("button", { class: "btn accent", onclick: save }, "Save habit")))];
@@ -1569,11 +1624,12 @@ function settingsDrawer() {
   const mode = resolvedMode();
   const tagInput = h("input", { class: "input", placeholder: "Add a word, press Enter", style: "flex:1;height:28px", onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { set("distractions", [...S.distractions, e.target.value.trim()]); } } });
   return [h("div", { class: "scrim", onclick: close }),
-    h("aside", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Settings", onkeydown: (e) => e.key === "Escape" && close() },
+    h("aside", { class: "drawer", "data-flip": "drawer", "data-exit": "slide", "data-noenter": "1", role: "dialog", "aria-modal": "true", "aria-label": "Settings", onkeydown: (e) => e.key === "Escape" && close() },
       h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
       h("div", { class: "drawer-body" },
         h("div", { class: "sec" }, h("h3", {}, "Appearance"),
           row("Mode", null, seg("mode", [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode")),
+          row("Motion", "System follows the Windows animation setting.", seg("motion", [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion")),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
               ACCENTS.map(([v, l]) => h("button", { class: "sw", role: "radio", "aria-checked": String(S.accent === v), "aria-label": l, title: l, style: `background:${v === "mono" ? (mode === "light" ? "#1a1a19" : "#f2f1ec") : v}`, onclick: () => set("accent", v) })),
@@ -1613,9 +1669,304 @@ function settingsDrawer() {
           h("div", { class: "set" }, h("span", { class: "faint" }, "Reset look and timer settings"), h("button", { class: "btn sm danger", onclick: () => { S = { ...DEFAULTS }; save(); applyTheme(); render(); toast({ kind: "info", title: "Settings reset" }); } }, "Reset")))))];
 }
 
+// ---------- motion: FLIP moves, scroll reveals, ripples, digit rolls. Web Animations, no library ----------
+const reduceMQ = matchMedia("(prefers-reduced-motion: reduce)");
+const motion = () => (S.motion === "system" ? (reduceMQ.matches ? "off" : "full") : S.motion);
+const EASE = "cubic-bezier(.16,1,.3,1)";
+const SPRING = "cubic-bezier(.34,1.56,.64,1)";
+/** Where a moved item should fly from instead of its old spot (e.g. the drag ghost). */
+const flipFrom = new Map();
+let firstPaint = true;
+const FLIP_SEL = "[data-flip], .trow[data-id], .tcard[data-id], summary[data-drop-group]";
+const flipKey = (n) => n.dataset.flip || (n.matches(".trow[data-id], .tcard[data-id]") ? "t:" + n.dataset.id : n.matches("summary[data-drop-group]") ? "s:" + n.dataset.dropGroup : null);
+
+function flipSnapshot() {
+  const snap = new Map();
+  if (motion() === "off") { flipFrom.clear(); return snap; }
+  document.querySelectorAll(FLIP_SEL).forEach((n) => {
+    const k = flipKey(n);
+    if (!k || snap.has(k) || n.closest(".drag-ghost, .exit-ghost")) return;
+    snap.set(k, { rect: n.getBoundingClientRect(), node: n, seg: n.classList.contains("seg-ind") ? { l: n.offsetLeft, w: n.offsetWidth } : null });
+  });
+  for (const [k, rect] of flipFrom) snap.set(k, { ...(snap.get(k) || {}), rect });
+  flipFrom.clear();
+  return snap;
+}
+
+function flipPlay(snap) {
+  const m = motion();
+  if (m === "off" || !snap.size) return;
+  const dur = m === "full" ? 480 : 240;
+  const seen = new Set();
+  const delta = new Map();
+  let entered = 0;
+  document.querySelectorAll(FLIP_SEL).forEach((n) => {
+    const k = flipKey(n);
+    if (!k || seen.has(k)) return;
+    const r = n.getBoundingClientRect();
+    if (!r.width) return; // hidden (a closed fold): counts as gone below
+    seen.add(k);
+    const old = snap.get(k);
+    if (n.classList.contains("seg-ind")) {
+      if (old?.seg) n.animate([{ left: `${old.seg.l}px`, width: `${old.seg.w}px` }, { left: `${n.offsetLeft}px`, width: `${n.offsetWidth}px` }], { duration: dur, easing: SPRING });
+      return;
+    }
+    if (old && old.rect.width) {
+      // A keyed parent moving the same way already carries this node: only animate the rest.
+      const parent = n.parentElement?.closest(FLIP_SEL);
+      const pd = (parent && delta.get(parent)) || [0, 0];
+      const dx = old.rect.left - r.left - pd[0], dy = old.rect.top - r.top - pd[1];
+      delta.set(n, [dx + pd[0], dy + pd[1]]);
+      if (Math.abs(dx) + Math.abs(dy) > 1) n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: dur, easing: EASE });
+    } else if (!firstPaint && !n.dataset.noenter && entered < 40) {
+      n.animate([{ opacity: 0, transform: "translateY(10px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: dur, delay: Math.min(entered++, 10) * 28, easing: EASE, fill: "backwards" });
+    }
+  });
+  // Gone since the last paint: a copy fades out where it stood.
+  let gone = 0;
+  for (const [k, { rect, node }] of snap) {
+    if (seen.has(k) || !node || !rect?.width || gone++ > 24) continue;
+    const c = node.cloneNode(true);
+    c.classList.add("exit-ghost");
+    c.removeAttribute("data-flip");
+    Object.assign(c.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    document.body.append(c);
+    const out = node.dataset.exit === "slide" ? "translateX(40px)" : "translateX(16px) scale(.97)";
+    c.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: out }], { duration: dur * 0.75, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }).onfinish = () => c.remove();
+  }
+}
+
+/** The pressed state of every segmented control, as one sliding highlight. */
+function layoutSegs() {
+  document.querySelectorAll(".seg").forEach((seg) => {
+    const on = seg.querySelector(":scope > button[aria-pressed='true']");
+    let ind = seg.querySelector(":scope > .seg-ind");
+    if (!on) { ind?.remove(); return; }
+    if (!ind) { ind = h("span", { class: "seg-ind", "aria-hidden": "true" }); seg.prepend(ind); }
+    ind.dataset.flip = "seg:" + [...seg.querySelectorAll(":scope > button")].map((b) => b.textContent).join("|");
+    ind.style.left = `${on.offsetLeft}px`;
+    ind.style.width = `${on.offsetWidth}px`;
+  });
+}
+
+/** Clock text where only the characters that changed roll in. */
+function setDigits(el, text) {
+  if (!el) return;
+  if (motion() !== "full") { if (el.textContent !== text) el.textContent = text; return; }
+  if (el.childElementCount !== text.length || !el.firstElementChild?.classList.contains("dg")) {
+    el.replaceChildren(...[...text].map((c) => h("span", { class: "dg" }, c)));
+    return;
+  }
+  [...text].forEach((c, i) => {
+    const d = el.children[i];
+    if (d.textContent === c) return;
+    d.textContent = c;
+    d.animate([{ transform: "translateY(-40%)", opacity: 0.1, filter: "blur(2px)" }, { transform: "none", opacity: 1, filter: "blur(0)" }], { duration: 280, easing: EASE });
+  });
+}
+
+// Tiles reveal once, as they scroll into view; their numbers, chart and grid play in with them.
+const revealed = new Set();
+let revealIO = null;
+function setupReveal() {
+  const tiles = [...document.querySelectorAll(".grid .tile")];
+  revealIO?.disconnect();
+  if (motion() !== "full") { tiles.forEach((t) => revealed.add(t.getAttribute("aria-label"))); return; }
+  let batch = 0;
+  revealIO = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const t = e.target;
+      revealIO.unobserve(t);
+      const key = t.getAttribute("aria-label");
+      if (revealed.has(key)) continue;
+      revealed.add(key);
+      revealTile(t, batch++ * 90);
+    }
+    setTimeout(() => (batch = 0), 250);
+  }, { threshold: 0.12 });
+  tiles.forEach((t) => { if (!revealed.has(t.getAttribute("aria-label"))) { t.classList.add("pre"); revealIO.observe(t); } });
+}
+function revealTile(t, delay) {
+  t.classList.remove("pre");
+  t.animate([{ opacity: 0, transform: "translateY(32px) scale(.985)", filter: "blur(8px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 820, delay, easing: EASE, fill: "backwards" });
+  t.querySelectorAll("[data-count]").forEach((n) => countUp(n, delay + 200));
+  t.querySelector("path.line")?.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1500, delay: delay + 250, easing: "cubic-bezier(.65,0,.35,1)", fill: "backwards" });
+  t.querySelector("path.area")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: delay + 1300, fill: "backwards" });
+  t.querySelectorAll(".gh > *").forEach((c, i) => {
+    if (c.classList.contains("c")) c.animate([{ opacity: 0, transform: "scale(.2)" }, { opacity: 1, transform: "none" }], { duration: 460, delay: delay + 150 + Math.floor(i / 8) * 16 + (i % 8) * 12, easing: SPRING, fill: "backwards" });
+  });
+  t.querySelectorAll(".hb > i").forEach((b, i) => b.animate([{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 900, delay: delay + 250 + i * 70, easing: EASE, fill: "backwards" }));
+  t.querySelectorAll(".dots i").forEach((d, i) => d.animate([{ transform: "scale(0)" }, { transform: "none" }], { duration: 380, delay: delay + 200 + i * 14, easing: SPRING, fill: "backwards" }));
+  t.querySelectorAll(".row, .trow, .sess").forEach((r, i) => i < 14 && r.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: delay + 160 + i * 45, easing: EASE, fill: "backwards" }));
+}
+function countUp(n, delay) {
+  const final = n.textContent;
+  const nums = final.match(/\d+/g);
+  if (!nums) return;
+  const start = performance.now() + delay;
+  n.textContent = final.replace(/\d+/g, "0");
+  const step = (now) => {
+    const p = Math.min(1, Math.max(0, (now - start) / 1100));
+    const e = 1 - Math.pow(1 - p, 4);
+    let i = 0;
+    n.textContent = final.replace(/\d+/g, () => String(Math.round(Number(nums[i++]) * e)));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Press feedback: a ripple from the pointer, and a spring pop on the button the next paint draws.
+let lastPress = null;
+const pressKey = (b) => b.getAttribute("aria-label") || b.textContent.trim();
+document.addEventListener("pointerdown", (e) => {
+  if (motion() !== "full" || e.button !== 0) return;
+  const b = e.target.closest(".btn, .seg button, .pb, .quick button, .newrow, .menu-item, .addcol, .sw, .bgt, .tname");
+  if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect();
+  lastPress = { key: pressKey(b), x: r.left + r.width / 2, y: r.top + r.height / 2, at: performance.now() };
+  if (b.matches(".tname, .sw, .bgt")) return;
+  const size = Math.max(r.width, r.height) * 2.4;
+  const s = h("span", { class: "ripple", style: `width:${size}px;height:${size}px;left:${e.clientX - r.left - size / 2}px;top:${e.clientY - r.top - size / 2}px` });
+  b.append(s);
+  s.animate([{ transform: "scale(0)", opacity: 0.28 }, { transform: "scale(1)", opacity: 0 }], { duration: 700, easing: EASE }).onfinish = () => s.remove();
+}, true);
+function popPressed() {
+  if (!lastPress || performance.now() - lastPress.at > 800 || motion() !== "full") return;
+  const { key, x, y } = lastPress;
+  lastPress = null;
+  let best = null, bestD = Infinity;
+  document.querySelectorAll("button").forEach((b) => {
+    if (pressKey(b) !== key) return;
+    const r = b.getBoundingClientRect();
+    const d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
+    if (d < bestD) { best = b; bestD = d; }
+  });
+  if (best && bestD < 160) best.animate([{ transform: "scale(.93)" }, { transform: "none" }], { duration: 520, easing: SPRING });
+}
+
+/** A ticked habit: the box pops, a ring bursts, the strike-through draws across. */
+function pulse(row) {
+  row.querySelector(".check i")?.animate([{ transform: "scale(.5)" }, { transform: "scale(1.2)" }, { transform: "none" }], { duration: 460, easing: EASE });
+  if (motion() === "full") {
+    const ring = h("span", { class: "burst" });
+    row.querySelector(".check")?.append(ring);
+    ring.animate([{ transform: "scale(.5)", opacity: 0.7 }, { transform: "scale(2.4)", opacity: 0 }], { duration: 620, easing: EASE }).onfinish = () => ring.remove();
+  }
+  if (row.classList.contains("done")) row.querySelector(".name")?.animate([{ backgroundSize: "0% 1.5px" }, { backgroundSize: "100% 1.5px" }], { duration: 480, delay: 120, easing: EASE, fill: "backwards" });
+}
+
+// Folds open and close by height instead of snapping.
+document.addEventListener("click", (e) => {
+  const sum = e.target.closest("details.fold > summary");
+  if (!sum || e.defaultPrevented || motion() === "off" || e.target.closest(".btn, input, .btools")) return;
+  const d = sum.parentElement;
+  const kids = [...d.children].filter((c) => c !== sum);
+  e.preventDefault();
+  if (d.open) {
+    if (!kids.length) { d.open = false; return; }
+    kids.forEach((c, i) => {
+      c.style.overflow = "hidden";
+      const a = c.animate([{ height: `${c.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 260, easing: EASE });
+      if (i === kids.length - 1) a.onfinish = () => { kids.forEach((k) => (k.style.overflow = "")); d.open = false; };
+    });
+  } else {
+    d.open = true;
+    kids.forEach((c) => {
+      c.style.overflow = "hidden";
+      c.animate([{ height: "0px", opacity: 0 }, { height: `${c.offsetHeight}px`, opacity: 1 }], { duration: 380, easing: EASE }).onfinish = () => (c.style.overflow = "");
+    });
+  }
+});
+
+// Scroll: the header turns to glass with a mini clock, and the big clock eases back as it leaves.
+let scrollQueued = false;
+addEventListener("scroll", () => { if (!scrollQueued) { scrollQueued = true; requestAnimationFrame(onScroll); } }, { passive: true });
+function onScroll() {
+  scrollQueued = false;
+  document.querySelector(".top")?.classList.toggle("stuck", scrollY > 8);
+  const hero = document.querySelector(".hero");
+  const clock = document.getElementById("big-clock");
+  if (!hero || !clock) return;
+  const r = hero.getBoundingClientRect();
+  document.body.classList.toggle("hero-out", r.bottom < 80);
+  if (motion() !== "full") { clock.style.transform = ""; clock.style.opacity = ""; return; }
+  const p = Math.min(1, Math.max(0, -r.top / (r.height * 0.85)));
+  clock.style.transform = `translateY(${p * 28}px) scale(${1 - p * 0.12})`;
+  clock.style.opacity = String(1 - p * 0.6);
+}
+
+function afterRender(snap) {
+  flipPlay(snap);
+  firstPaint = false;
+  const m = motion();
+  if (ui.pulse) { const row = document.querySelector(`[data-flip="${CSS.escape(ui.pulse)}"]`); ui.pulse = null; if (row && m !== "off") pulse(row); }
+  if (ui.calDir) {
+    const g = document.querySelector(".month .cal-grid");
+    if (g && m !== "off") g.animate([{ opacity: 0, transform: `translateX(${ui.calDir * 26}px)` }, { opacity: 1, transform: "none" }], { duration: 340, easing: EASE });
+    ui.calDir = 0;
+  }
+  popPressed();
+  setupReveal();
+  onScroll();
+}
+
+// ---------- moving buckets (drag one onto another, or ⋯ → Move into…) ----------
+/** Rename or move a bucket: every path under it, its tasks, open folds and the filter follow. */
+function relocate(from, into) {
+  const re = (p) => (p === from || p.startsWith(from + "/") ? into + p.slice(from.length) : p);
+  D.buckets = D.buckets.map(re);
+  for (const t of D.tasks) t.bucket = re(t.bucket);
+  ui.folds = new Set([...ui.folds].map(re));
+  S.bucketFilter = S.bucketFilter.map(re);
+  if (ui.add.bucket) ui.add.bucket = re(ui.add.bucket);
+  sortBuckets();
+  save();
+}
+function moveBucket(from, parent) {
+  if (parent === from || parent.startsWith(from + "/")) return toast({ kind: "err", title: "A bucket can't go inside itself." });
+  if (parentOf(from) === parent) return;
+  const name = from.split("/").pop();
+  const err = bucketNameError(name, parent);
+  if (err) return toast({ kind: "err", title: err });
+  const to = parent ? `${parent}/${name}` : name;
+  relocate(from, to);
+  openPath(to);
+  render();
+  toast({ kind: "ok", title: `Moved ${name} ${parent ? `into ${pretty(parent)}` : "to the top level"}`, undo: () => { relocate(to, from); render(); } });
+}
+function moveMenu(anchor, path) {
+  const up = parentOf(path);
+  const targets = [["", "Top level"], ...D.buckets.map((b) => [b, pretty(b)])].filter(([v]) => v !== up && v !== path && !v.startsWith(path + "/"));
+  const node = popover(anchor, h("div", { class: "menu", role: "menu", "aria-label": `Move ${pretty(path)} into` },
+    h("div", { class: "menu-title" }, `Move ${path.split("/").pop()} into`),
+    targets.map(([v, l]) => h("button", { class: "menu-item", role: "menuitem", onclick: () => { closePop(); moveBucket(path, v); } }, ic(v ? "folder" : "move", 14), l))));
+  node.querySelector(".menu-item")?.focus();
+}
+/** Board columns plus, for buckets, the new-bucket column: after its parent's columns, or a "+ New bucket" at the end. */
+function boardCols(cols, mk, byBucket) {
+  const out = cols.map(mk);
+  if (!byBucket) return out;
+  const p = ui.newBucketIn;
+  if (p === null) {
+    out.push(h("button", { class: "bcol addcol", "data-flip": "col:add", onclick: () => { ui.newBucketIn = ""; render(); } }, ic("folderPlus", 15), "New bucket"));
+    return out;
+  }
+  let at = out.length;
+  if (p) {
+    const last = cols.reduce((k, g, i) => (g.path === p || g.path.startsWith(p + "/") ? i : k), -1);
+    if (last >= 0) at = last + 1;
+  }
+  out.splice(at, 0, h("div", { class: "bcol newcol", "data-flip": "col:new" },
+    h("div", { class: "bcol-head" }, ic("folderPlus", 14), p ? `Inside ${pretty(p)}` : "New bucket"),
+    newBucketRow(p)));
+  return out;
+}
+
 // ---------- render ----------
 function render() {
   closePop();
+  const snap = flipSnapshot();
   const y = scrollY;
   const app = document.getElementById("app");
   const focusId = document.activeElement && document.activeElement.getAttribute("aria-label");
@@ -1624,13 +1975,14 @@ function render() {
   app.replaceChildren(...[
     h("main", { class: "page" },
       h("header", { class: "top" },
-        h("div", { class: "brand" }, h("span", { class: "wordmark" }, "KEEL"), h("span", { class: "date" }, fmtTop.format(NOW0))),
+        h("div", { class: "brand" }, h("span", { class: "wordmark" }, "KEEL"), h("span", { class: "date" }, fmtTop.format(NOW0)), h("span", { class: "mini mono", id: "mini-clock", "aria-hidden": "true" })),
         h("div", { style: "display:flex;gap:8px" }, h("button", { class: "btn", onclick: () => { ui.drawer = true; render(); } }, ic("gear"), "Settings"))),
       // Board needs the full width, so it moves below Habits and the calendar.
       h("div", { class: `grid ${S.taskView === "board" ? "boardmode" : ""}` }, heroTile(), sideTiles(), habitsTile(),
         ...(S.taskView === "board" ? [calendarTile(), tasksTile()] : [tasksTile(), calendarTile()]),
         rhythmTile(), sessionsTile(), consistencyTile())),
     h("div", { id: "live", class: "sr", "aria-live": "polite" }),
+    h("div", { class: "root-drop", "data-bucket-drop": "" }, ic("folder", 15), "Drop here to move it to the top level"),
     S.pill && h("div", { class: "pill", "aria-label": "Timer" },
       h("span", { class: "ptimer" },
         h("span", { class: "pd" }), h("span", { class: "pt mono" }, "--:--"),
@@ -1654,7 +2006,9 @@ function render() {
   if (body) body.scrollTop = drawerScroll;
   if (wasOpen) document.querySelectorAll(".drawer, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));
   scrollTo(0, y);
+  layoutSegs();
   paintClocks();
+  afterRender(snap);
   if (focusId) document.querySelector(`[aria-label="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
 }
 
