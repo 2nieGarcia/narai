@@ -1,4 +1,4 @@
-//! Keel's days: parse_days(days)?,esktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
+//! Keel's desktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
 //! keel-fs load, and everything it changes goes through keel-fs's safe edit.
 
 // Release builds are a GUI app with no console window behind them.
