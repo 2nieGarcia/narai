@@ -1201,11 +1201,41 @@ function nowItem(t: TodayView): { name: string; detail: string; tick: () => void
   return task ? asTask(task) : null;
 }
 
+// Survives re-renders (the screen redraws every 60 s and on focus).
+let customMinutes = "";
+
 function lockInButtons(label: () => string | null): HTMLElement {
+  const custom = () => {
+    const m = Number(customMinutes);
+    if (customMinutes.trim() === "" || !Number.isInteger(m) || m < 1 || m > 600) {
+      notice = "A lock-in lasts a whole number of minutes, from 1 to 600.";
+      show(current!);
+      return;
+    }
+    act("focus_start", { minutes: m, label: label() });
+  };
+  const input = el("input", {
+    type: "number",
+    min: "1",
+    max: "600",
+    step: "1",
+    placeholder: "Minutes",
+    ariaLabel: "Lock-in length in minutes",
+    class: "minutes",
+    value: customMinutes,
+    oninput: () => {
+      customMinutes = input.value;
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === "Enter") custom();
+    },
+  });
   return el(
     "div",
     { class: "row" },
     ...[25, 50, 90].map((m) => el("button", { onclick: () => act("focus_start", { minutes: m, label: label() }) }, `Lock in ${m}m`)),
+    input,
+    el("button", { onclick: custom }, "Lock in"),
   );
 }
 
