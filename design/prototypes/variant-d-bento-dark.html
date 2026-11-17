@@ -401,6 +401,35 @@ body.dragging .bcol .dnd-list:empty { outline: 1px dashed var(--line-2); outline
 .grid.boardmode .col-tasks { grid-column: span 12; }
 @media (max-width: 760px) { .bcol { flex-basis: 236px; } .grid.boardmode > * { grid-column: span 12 !important; } }
 
+/* Bucket header tools, menu, new-bucket field, filter */
+.fold > summary .btools { margin-left: auto; }
+.btools { display: inline-flex; gap: 0; opacity: 0; transition: opacity 120ms; }
+.btools .btn.icon { width: 26px; height: 26px; }
+summary:hover .btools, summary:focus-within .btools, .bcol-head:hover .btools, .bcol-head:focus-within .btools { opacity: 1; }
+@media (hover: none) { .btools { opacity: 1; } }
+.fold > summary .input { font-weight: 400; }
+.bname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.newbucket { display: flex; align-items: center; gap: 8px; padding: 4px 0 6px; color: var(--muted); }
+.bcol .newbucket { padding: 0; }
+.menu { display: flex; flex-direction: column; padding: 4px; min-width: 190px; }
+.menu-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 5px; background: none; text-align: left; cursor: pointer; color: var(--text); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item.danger { color: var(--bad); }
+.lb-trigger.on { border-color: var(--accent-line); color: var(--accent); }
+.fl { width: 280px; display: flex; flex-direction: column; }
+.fl-head, .fl-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; }
+.fl-head { border-bottom: 1px solid var(--line); }
+.fl-foot { border-top: 1px solid var(--line); font-size: 12px; }
+.fl-list { max-height: 280px; overflow: auto; padding: 4px; }
+.fl-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; cursor: pointer; }
+.fl-row:hover { background: var(--hover); }
+.fl-row input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.fl-row.covered { color: var(--muted); cursor: default; }
+.fchips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 10px; font-size: 12.5px; }
+.fchip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 9px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.fchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 3px; }
+.fchip button:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+
 /* Demo bar: prototype only */
 .demo { position: fixed; z-index: 95; top: 12px; right: 12px; display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 11.5px; opacity: 0.9; }
 .demo button, .demo a { border: 0; background: transparent; color: inherit; padding: 5px 9px; border-radius: 6px; cursor: pointer; text-decoration: none; }
@@ -450,6 +479,9 @@ const P = {
   alert: '<path d="M8 4.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.8" r="1.1" fill="currentColor"/>',
   info: '<circle cx="8" cy="4.6" r="1.1" fill="currentColor"/><path d="M8 7.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   grip: '<g fill="currentColor"><circle cx="6" cy="3.5" r="1.25"/><circle cx="10" cy="3.5" r="1.25"/><circle cx="6" cy="8" r="1.25"/><circle cx="10" cy="8" r="1.25"/><circle cx="6" cy="12.5" r="1.25"/><circle cx="10" cy="12.5" r="1.25"/></g>',
+  dots: '<g fill="currentColor"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></g>',
+  folderPlus: '<path d="M2 4.5V12.5h12V5.5H7.5L6 4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 7.3v3.6M6.2 9.1h3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  filter: '<path d="M2.5 3.5h11L9.3 8.6v4l-2.6 1.2V8.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   folder: '<path d="M2 4.5V12.5h12V5.5H7.5L6 4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
 };
 const ic = (name, size = 16) => h("span", { html: `<svg viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true">${P[name]}</svg>`, style: "display:inline-flex" });
@@ -473,10 +505,10 @@ const WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const DEFAULTS = {
   mode: "dark", bg: "charcoal", accent: "#f2602b",
   timerMode: "up", length: 25, goal: 8, chime: true, pill: true,
-  toast: "pill", toastSecs: 5,
+  toast: "stack", toastSecs: 5,
   idle: 20, pause: 15, drift: 30, pauseOnDrift: true, distractions: ["YouTube", "Reddit", "X.com", "Netflix"],
   defaultDue: "none", weekStart: 1, gridWeeks: 26, consView: "all", autoSteps: false, model: "qwen2.5:1.5b",
-  taskView: "list", taskGroup: "bucket",
+  taskView: "list", taskGroup: "bucket", bucketFilter: [],
 };
 let S = { ...DEFAULTS };
 try { S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("keel-d") || "{}") }; } catch {}
@@ -549,7 +581,7 @@ function dayHabits(k) {
 }
 
 // ---------- UI state ----------
-const ui = { folds: new Set(["School", "School/Thesis"]), open: null, newIn: null, focusStep: null, deleting: null, delSession: null, editSession: null,
+const ui = { folds: new Set(["School", "School/Thesis"]), open: null, newIn: null, newBucketIn: null, renaming: null, delBucket: null, focusStep: null, deleting: null, delSession: null, editSession: null,
   calMonth: new Date(NOW0.getFullYear(), NOW0.getMonth(), 1), calPick: TODAY, sessSort: "latest", drawer: false, habitDialog: false,
   add: { due: S.defaultDue === "today" ? TODAY : "", bucket: "" }, customLen: "" };
 
@@ -590,8 +622,15 @@ function finishTimer(log, auto) {
 
 // ---------- popovers ----------
 let openPop = null;
-function closePop() { if (openPop) { openPop.cleanup(); openPop.node.remove(); openPop = null; } }
-function popover(anchor, content, { onKey } = {}) {
+function closePop() {
+  if (!openPop) return;
+  const p = openPop;
+  openPop = null;
+  p.cleanup();
+  p.node.remove();
+  if (p.onClose) p.onClose();
+}
+function popover(anchor, content, { onKey, onClose } = {}) {
   closePop();
   const node = h("div", { class: "pop" }, content);
   document.body.append(node);
@@ -605,7 +644,7 @@ function popover(anchor, content, { onKey } = {}) {
   document.addEventListener("pointerdown", outside, true);
   document.addEventListener("keydown", key, true);
   addEventListener("resize", closePop);
-  openPop = { node, cleanup: () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key, true); removeEventListener("resize", closePop); } };
+  openPop = { node, onClose, cleanup: () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key, true); removeEventListener("resize", closePop); } };
   return node;
 }
 
@@ -714,7 +753,8 @@ function toast({ kind = "ok", title, body = "", undo, action }) {
   pos === "top" ? box.append(n) : box.prepend(n);
   while (box.children.length > 4) (pos === "top" ? box.firstElementChild : box.lastElementChild).remove();
 }
-function pillToast(t) { pillQueue.push(t); if (!pillBusy) nextPill(); }
+// A sticky error must not hold back newer messages: the next one replaces it.
+function pillToast(t) { pillQueue.push(t); if (!pillBusy || !pillBusy.secs) nextPill(); }
 function nextPill() {
   const pill = document.querySelector(".pill");
   const t = pillQueue.shift();
@@ -872,7 +912,11 @@ function bucketGroupDefs() {
     .map((g) => ({ ...g, test: (t) => t.bucket === g.path, apply: (t) => (t.bucket = g.path) }));
 }
 const groupDefs = () => (S.taskGroup === "due" ? dueGroupDefs() : bucketGroupDefs());
-const openTasks = () => D.tasks.filter((t) => !t.done);
+/** The bucket filter: empty shows everything; a bucket includes the buckets inside it; "" is the root. */
+const inFilter = (path) => !S.bucketFilter.length || S.bucketFilter.some((f) => (f === "" ? path === "" : path === f || path.startsWith(f + "/")));
+/** Shown as a fold: in the filter itself, or a parent of something that is. */
+const showBucket = (b) => inFilter(b) || S.bucketFilter.some((f) => f && f.startsWith(b + "/"));
+const openTasks = () => D.tasks.filter((t) => !t.done && inFilter(t.bucket));
 const tasksIn = (g) => openTasks().filter(g.test);
 const groupName = (g) => (g === "done" ? "Done" : S.taskGroup === "due" ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label);
 
@@ -989,37 +1033,201 @@ function newRow(g) {
   return h("button", { class: "newrow", "data-new": g.key, onclick: () => { ui.newIn = g.key; render(); } }, ic("plus", 14), "New task");
 }
 
+// ---------- buckets: create inside, rename, delete (the same rules the Rust side enforces) ----------
+const pretty = (p) => (p ? p.replaceAll("/", " › ") : "Tasks");
+const parentOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+const kidsOf = (p) => D.buckets.filter((b) => b.startsWith(p + "/") && !b.slice(p.length + 1).includes("/"));
+const sortBuckets = () => D.buckets.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+function bucketNameError(name, parent, except) {
+  const n = name.trim();
+  if (!n) return "Name the bucket first.";
+  if (/[\\/:*?"<>|]/.test(n)) return "A bucket name can't contain / \\ : * ? \" < > |";
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(n) || /[. ]$/.test(n)) return "Windows doesn't allow that name.";
+  const path = parent ? `${parent}/${n}` : n;
+  if (D.buckets.some((b) => b !== except && b.toLowerCase() === path.toLowerCase())) return `There's already a bucket called ${n} in ${pretty(parent)}.`;
+  return null;
+}
+function openPath(p) { p.split("/").forEach((_, i, a) => ui.folds.add(a.slice(0, i + 1).join("/"))); }
+function createBucket(parent, name) {
+  const err = bucketNameError(name, parent);
+  if (err) { toast({ kind: "err", title: err }); return false; }
+  const path = parent ? `${parent}/${name.trim()}` : name.trim();
+  D.buckets.push(path);
+  sortBuckets();
+  openPath(path);
+  ui.newBucketIn = null;
+  render();
+  toast({ kind: "ok", title: "Bucket created", body: pretty(path),
+    undo: () => { if (!D.tasks.some((t) => t.bucket === path) && !kidsOf(path).length) { D.buckets.splice(D.buckets.indexOf(path), 1); render(); } } });
+  return true;
+}
+function renameBucket(path, name) {
+  const parent = parentOf(path);
+  const err = bucketNameError(name, parent, path);
+  if (err) { toast({ kind: "err", title: err }); return false; }
+  const to = parent ? `${parent}/${name.trim()}` : name.trim();
+  ui.renaming = null;
+  if (to === path) { render(); return true; }
+  const swap = (from, into) => {
+    const re = (p) => (p === from || p.startsWith(from + "/") ? into + p.slice(from.length) : p);
+    D.buckets = D.buckets.map(re);
+    for (const t of D.tasks) t.bucket = re(t.bucket);
+    ui.folds = new Set([...ui.folds].map(re));
+    S.bucketFilter = S.bucketFilter.map(re);
+    if (ui.add.bucket) ui.add.bucket = re(ui.add.bucket);
+    sortBuckets(); save(); render();
+  };
+  swap(path, to);
+  toast({ kind: "ok", title: `Renamed to ${name.trim()}`, undo: () => swap(to, path) });
+  return true;
+}
+function deleteBucket(path) {
+  if (kidsOf(path).length) return toast({ kind: "err", title: `Move or delete the buckets inside ${path.split("/").pop()} first.` });
+  const up = parentOf(path);
+  const moved = D.tasks.filter((t) => t.bucket === path);
+  const at = D.buckets.indexOf(path);
+  moved.forEach((t) => (t.bucket = up));
+  D.buckets.splice(at, 1);
+  S.bucketFilter = S.bucketFilter.filter((f) => f !== path);
+  ui.delBucket = null;
+  save(); render();
+  toast({ kind: "ok", title: `Deleted ${path.split("/").pop()}`, body: moved.length ? `${moved.length} task${moved.length > 1 ? "s" : ""} moved up to ${pretty(up)}.` : "",
+    undo: () => { D.buckets.splice(at, 0, path); moved.forEach((t) => (t.bucket = path)); render(); } });
+}
+
+/** Small icon buttons on a bucket header. They never toggle the fold they sit in. */
+function bucketTools(path) {
+  const stop = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(e); };
+  const name = pretty(path);
+  return h("span", { class: "btools" },
+    h("button", { class: "btn icon", title: "New task here", "aria-label": `New task in ${name}`, onclick: stop(() => { ui.newIn = "b:" + path; openPath(path); render(); }) }, ic("plus", 14)),
+    h("button", { class: "btn icon", title: "New bucket inside", "aria-label": `New bucket inside ${name}`, onclick: stop(() => { ui.newBucketIn = path; openPath(path); render(); }) }, ic("folderPlus", 15)),
+    h("button", { class: "btn icon", title: "More", "aria-label": `More for ${name}`, "aria-haspopup": "menu", onclick: stop((e) => bucketMenu(e.currentTarget, path)) }, ic("dots", 15)));
+}
+function bucketMenu(anchor, path) {
+  const item = (label, icon, fn, cls = "") => h("button", { class: `menu-item ${cls}`, role: "menuitem", onclick: () => { closePop(); fn(); } }, ic(icon, 14), label);
+  const node = popover(anchor, h("div", { class: "menu", role: "menu", "aria-label": pretty(path) },
+    item("New task here", "plus", () => { ui.newIn = "b:" + path; openPath(path); render(); }),
+    item("New bucket inside", "folderPlus", () => { ui.newBucketIn = path; openPath(path); render(); }),
+    item("Rename", "edit", () => { ui.renaming = path; render(); }),
+    item("Show only this", "filter", () => { S.bucketFilter = [path]; save(); render(); }),
+    item("Delete…", "trash", () => { ui.delBucket = path; openPath(path); render(); }, "danger")));
+  node.querySelector("button")?.focus();
+}
+/** The inline name field for a new bucket (inside `parent`) or a rename of `path`. */
+function bucketNameField(label, value, onDone) {
+  const inp = h("input", { class: "input", value, placeholder: "Bucket name, then Enter", "aria-label": label, style: "height:30px;width:100%" });
+  inp.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
+  inp.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // Space must not toggle the fold around it
+    if (e.key === "Enter") onDone(inp.value);
+    if (e.key === "Escape") onDone(null);
+  });
+  inp.addEventListener("blur", () => setTimeout(() => { if (document.body.contains(inp)) onDone(inp.value.trim() ? inp.value : null, true); }, 100));
+  queueMicrotask(() => { inp.focus(); inp.select(); });
+  return inp;
+}
+function newBucketRow(parent) {
+  if (ui.newBucketIn !== parent) return null;
+  let finished = false;
+  return h("div", { class: "newbucket" }, ic("folderPlus", 14),
+    bucketNameField(parent ? `Name of the new bucket inside ${pretty(parent)}` : "Name of the new bucket", "", (v, blurred) => {
+      if (finished) return;
+      // A bad name keeps the field open so it can be fixed; clicking away from one just cancels.
+      if (v === null || (blurred && bucketNameError(v, parent))) { finished = true; ui.newBucketIn = null; render(); } else if (createBucket(parent, v)) finished = true;
+    }));
+}
+function bucketLabel(path, count) {
+  if (ui.renaming === path) {
+    let finished = false;
+    return bucketNameField(`New name for ${pretty(path)}`, path.split("/").pop(), (v, blurred) => {
+      if (finished) return;
+      if (v === null || (blurred && bucketNameError(v, parentOf(path), path))) { finished = true; ui.renaming = null; render(); } else if (renameBucket(path, v)) finished = true;
+    });
+  }
+  return [h("span", { class: "bname" }, path.split("/").pop()), h("span", { class: "count" }, String(count))];
+}
+function deleteConfirm(path) {
+  if (ui.delBucket !== path) return null;
+  const n = D.tasks.filter((t) => !t.done && t.bucket === path).length;
+  const kids = kidsOf(path).length;
+  return h("div", { class: "confirm", role: "alert" },
+    h("span", { style: "flex:1" }, kids ? `Move or delete the ${kids} bucket${kids > 1 ? "s" : ""} inside ${path.split("/").pop()} first.` : `Delete ${path.split("/").pop()}?${n ? ` Its ${n} task${n > 1 ? "s" : ""} move up to ${pretty(parentOf(path))}.` : ""}`),
+    !kids && h("button", { class: "btn sm yes", onclick: () => deleteBucket(path) }, "Delete"),
+    h("button", { class: "btn sm", onclick: () => { ui.delBucket = null; render(); } }, kids ? "OK" : "Keep"));
+}
+
+/** Filter by bucket: a checklist in a popover; the board and the list both follow it. */
+function bucketFilter() {
+  const f = S.bucketFilter;
+  const label = !f.length ? "All buckets" : f.length === 1 ? pretty(f[0]) : `${f.length} buckets`;
+  const trigger = h("button", { type: "button", class: `lb-trigger ${f.length ? "on" : ""}`, "aria-haspopup": "dialog", "aria-label": `Filter by bucket: ${label}` }, ic("filter", 14), h("span", { class: "v" }, label), ic("chev", 14));
+  trigger.onclick = () => {
+    const picked = new Set(f);
+    const before = JSON.stringify([...picked].sort());
+    const rows = h("div", { class: "fl-list" });
+    const paint = () => rows.replaceChildren(...[["", "Tasks (no bucket)"], ...D.buckets.map((b) => [b, b.split("/").pop()])].map(([v, l]) => {
+      const depth = v ? v.split("/").length : 1;
+      const covered = v && [...picked].some((p) => p && v.startsWith(p + "/"));
+      return h("label", { class: `fl-row ${covered ? "covered" : ""}`, style: `padding-left:${8 + (depth - 1) * 16}px` },
+        h("input", { type: "checkbox", checked: picked.has(v) || covered, disabled: covered, onchange: (e) => { e.target.checked ? picked.add(v) : picked.delete(v); paint(); } }), l,
+        covered && h("span", { class: "faint", style: "font-size:11px" }, "included"));
+    }));
+    paint();
+    popover(trigger, h("div", { class: "fl", role: "dialog", "aria-label": "Filter by bucket" },
+      h("div", { class: "fl-head" }, h("b", {}, "Show buckets"), h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); paint(); } }, "All")),
+      rows,
+      h("div", { class: "fl-foot" }, h("span", { class: "faint" }, "A bucket includes the ones inside it."), h("button", { class: "btn accent sm", onclick: () => closePop() }, "Done"))),
+      { onClose: () => {
+        const next = [...picked].filter((v) => !(v && [...picked].some((p) => p && v.startsWith(p + "/"))));
+        if (JSON.stringify([...next].sort()) !== before) { S.bucketFilter = next; save(); setTimeout(render, 0); }
+      } });
+  };
+  return trigger;
+}
+
 function tasksTile() {
   const open = openTasks();
-  const done = D.tasks.filter((t) => t.done);
+  const done = D.tasks.filter((t) => t.done && inFilter(t.bucket));
   const board = S.taskView === "board";
+  const byBucket = S.taskGroup !== "due";
   const groups = groupDefs();
   const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
   const list = (g) => h(board ? "div" : "ul", { class: "dnd-list", "data-kind": "task", "data-group": g.key, "data-accept": g.accept === false ? "false" : null, "aria-label": groupName(g) }, tasksIn(g).map((t) => taskRow(t, board)));
+  const count = (b) => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
   let body;
   if (board) {
+    const cols = byBucket ? groups.filter((g) => inFilter(g.path)) : groups.filter((g) => g.accept !== false || tasksIn(g).length);
     body = h("div", { class: "board" },
-      groups.filter((g) => g.accept !== false || tasksIn(g).length).map((g) => h("div", { class: "bcol" },
-        h("div", { class: "bcol-head" }, h("span", { class: g.tone === "bad" ? "bad-t" : "" }, g.full || g.label), h("span", { class: "count" }, String(tasksIn(g).length))),
+      cols.map((g) => h("div", { class: "bcol" },
+        h("div", { class: "bcol-head" },
+          byBucket && g.path && ui.renaming === g.path
+            ? bucketLabel(g.path)
+            : [h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, g.full || g.label), h("span", { class: "count" }, String(tasksIn(g).length))],
+          byBucket && g.path && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(g.path)),
+          byBucket && !g.path && h("button", { class: "btn icon", style: "margin-left:auto", title: "New bucket", "aria-label": "New bucket", onclick: () => { ui.newBucketIn = ""; render(); } }, ic("folderPlus", 15))),
+        byBucket && g.path && deleteConfirm(g.path),
+        byBucket && newBucketRow(g.path),
         list(g), newRow(g))),
       h("div", { class: "bcol done-col" },
         h("div", { class: "bcol-head" }, ic("check", 14), "Done", h("span", { class: "count" }, String(done.length))),
         h("div", { class: "dnd-list", "data-kind": "task", "data-group": "done", "aria-label": "Done" }, done.map((t) => taskRow(t, true)))));
-  } else if (S.taskGroup === "due") {
+  } else if (!byBucket) {
     body = groups.filter((g) => g.accept !== false || tasksIn(g).length).map((g) => h("section", { class: "dgroup" },
       h("div", { class: `group-head ${g.tone === "bad" ? "bad-t" : ""}`, "data-drop-group": g.accept === false ? null : g.key }, g.label, h("span", { class: "count" }, String(tasksIn(g).length))),
       list(g), newRow(g)));
   } else {
-    const count = (b) => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
     const node = (b) => {
       const g = byKey["b:" + b];
+      const own = inFilter(b);
       const d = h("details", { class: "fold", open: ui.folds.has(b) },
-        h("summary", { "data-drop-group": g.key }, h("span", { class: "pm" }), b.split("/").pop(), h("span", { class: "count" }, String(count(b)))),
-        h("div", { class: "fold-body" }, list(g), newRow(g), D.buckets.filter((x) => x.startsWith(b + "/") && !x.slice(b.length + 1).includes("/")).map(node)));
+        h("summary", { "data-drop-group": own ? g.key : null }, h("span", { class: "pm" }), bucketLabel(b, count(b)), ui.renaming !== b && bucketTools(b)),
+        deleteConfirm(b),
+        h("div", { class: "fold-body" }, newBucketRow(b), own && list(g), own && newRow(g), kidsOf(b).filter(showBucket).map(node)));
       d.addEventListener("toggle", () => (d.open ? ui.folds.add(b) : ui.folds.delete(b)));
       return d;
     };
-    body = [list(byKey["b:"]), newRow(byKey["b:"]), D.buckets.filter((b) => !b.includes("/")).map(node)];
+    body = [newBucketRow(""), inFilter("") && [list(byKey["b:"]), newRow(byKey["b:"])], D.buckets.filter((b) => !b.includes("/") && showBucket(b)).map(node)];
   }
   const doneFold = !board && done.length > 0 && h("details", { class: "fold" },
     h("summary", { "data-drop-group": "done" }, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))),
@@ -1030,22 +1238,29 @@ function tasksTile() {
     const v = text.value.trim();
     if (!v) return text.focus();
     D.tasks.unshift({ id: Date.now(), text: v, due: ui.add.due || null, bucket: ui.add.bucket, done: false, steps: [] });
-    ui.folds.add(ui.add.bucket);
+    openPath(ui.add.bucket || "");
     ui.add.due = S.defaultDue === "today" ? TODAY : "";
+    const hidden = !inFilter(ui.add.bucket);
     render();
-    toast({ kind: "ok", title: "Task added", body: v });
+    toast({ kind: "ok", title: "Task added", body: hidden ? `${v} · in ${pretty(ui.add.bucket)}, hidden by the bucket filter` : v,
+      action: hidden ? { label: "Show all", run: () => { S.bucketFilter = []; save(); render(); } } : null });
   } }, text,
     duePicker(ui.add.due, (k) => { ui.add.due = k; render(); }),
     listbox(bucketOpts(), { label: "Bucket", prefix: "In", value: ui.add.bucket, onChange: (v) => { ui.add.bucket = v; render(); } }),
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
+  const chips = S.bucketFilter.length > 0 && h("div", { class: "fchips" },
+    h("span", { class: "faint" }, "Showing"),
+    S.bucketFilter.map((p) => h("span", { class: "fchip" }, pretty(p), h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { S.bucketFilter = S.bucketFilter.filter((x) => x !== p); save(); render(); } }, ic("x", 10)))),
+    h("button", { class: "btn ghost sm", onclick: () => { S.bucketFilter = []; save(); render(); } }, "Show all"));
   return h("section", { class: `tile col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)),
       h("div", { class: "task-tools" },
+        bucketFilter(),
         h("div", { class: "seg", role: "group", "aria-label": "View" }, [["list", "List"], ["board", "Board"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskView === v), onclick: () => { S.taskView = v; save(); render(); } }, l))),
         h("div", { class: "seg", role: "group", "aria-label": "Group by" }, [["bucket", "Bucket"], ["due", "Due"]].map(([v, l]) => h("button", { "aria-pressed": String(S.taskGroup === v), onclick: () => { S.taskGroup = v; save(); render(); } }, l))),
-        h("button", { class: "btn ghost sm", "aria-label": "New bucket", title: "New bucket" }, ic("plus", 14), "Bucket"))),
-    quick, body, doneFold);
+        h("button", { class: "btn ghost sm", "aria-label": "New bucket", title: "New bucket", onclick: () => { ui.newBucketIn = ""; if (!byBucket) { S.taskGroup = "bucket"; save(); } render(); } }, ic("folderPlus", 14), "Bucket"))),
+    chips, quick, body, doneFold);
 }
 
 // ---------- drag engine (pointer events: mouse, pen and touch alike) ----------
