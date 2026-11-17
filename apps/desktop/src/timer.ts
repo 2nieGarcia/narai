@@ -66,9 +66,10 @@ function render(): void {
   controls.className = "row";
   if (confirmingStop) {
     controls.append(
-      line("meta", "Stop now? The minutes you did still count."),
+      line("meta", "Stop now? Log the minutes you did, or throw this session away."),
       button("Keep going", () => { confirmingStop = false; render(); }, true),
       button("Stop and log", () => act("focus_stop")),
+      button("Stop, don't log", () => act("focus_discard")),
     );
   } else {
     controls.append(

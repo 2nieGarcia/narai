@@ -35,6 +35,7 @@ use tauri_plugin_opener::OpenerExt;
 
 const TASKS_FILE: &str = "# Tasks\n";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
+const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
 const TASK_MOVED: &str =
     "That task changed in the file, so nothing was saved. Here is the latest version.";
 
@@ -785,7 +786,7 @@ fn watch(app: &AppHandle, id: u64) {
         };
         if s.is_done(now) {
             drop(guard);
-            let _ = finish_focus(app);
+            let _ = finish_focus(app, true);
             return;
         }
         let before = (s.nudge.clone(), s.is_drift_paused());
@@ -941,8 +942,78 @@ fn focus_dismiss(app: AppHandle) -> Screen {
 
 #[tauri::command]
 fn focus_stop(app: AppHandle) -> Result<Screen, String> {
-    finish_focus(&app)?;
+    finish_focus(&app, true)?;
     Ok(build_screen(&app, &app.state::<Keel>()))
+}
+
+/// Stop the session and throw it away: nothing is logged.
+#[tauri::command]
+fn focus_discard(app: AppHandle) -> Result<Screen, String> {
+    finish_focus(&app, false)?;
+    Ok(build_screen(&app, &app.state::<Keel>()))
+}
+
+/// Apply `change` to the session the view showed, in today's file only (past days are read-only,
+/// spec section 4).
+fn edit_session(
+    keel: &Keel,
+    line: usize,
+    minutes: u32,
+    label: Option<&str>,
+    change: impl Fn(&str, usize) -> EditResult,
+) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let path = vault.join("daily").join(format!("{}.md", keel_fs::today()));
+    let mut gone = false;
+    keel_fs::edit(&path, None, |file| {
+        match edits::locate_focus(file, line, minutes, label) {
+            Some(i) => change(file, i),
+            None => {
+                gone = true;
+                EditResult {
+                    text: file.to_string(),
+                    changed: false,
+                }
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    if gone {
+        Err(FOCUS_MOVED.into())
+    } else {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn edit_focus(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    minutes: u32,
+    label: Option<String>,
+    new_minutes: u32,
+    new_label: Option<String>,
+) -> Result<Screen, String> {
+    if !(1..=600).contains(&new_minutes) {
+        return Err("A session lasts a whole number of minutes, from 1 to 600.".into());
+    }
+    edit_session(&keel, line, minutes, label.as_deref(), |file, i| {
+        edits::set_focus(file, i, new_minutes, new_label.as_deref())
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn delete_focus(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    minutes: u32,
+    label: Option<String>,
+) -> Result<Screen, String> {
+    edit_session(&keel, line, minutes, label.as_deref(), edits::remove_focus)?;
+    Ok(build_screen(&app, &keel))
 }
 
 /// Keep the window above others while locked in, like a desk clock.
@@ -958,16 +1029,21 @@ async fn focus_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
 #[derive(Clone, Serialize)]
 struct FocusDone {
     minutes: u32,
+    discarded: bool,
     error: Option<String>,
 }
 
-/// End the session and log it to today's file. Unpins the window.
-fn finish_focus(app: &AppHandle) -> Result<u32, String> {
+/// End the session and, when `log` is set, log it to today's file. Unpins the window.
+fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     let keel = app.state::<Keel>();
     let Some(session) = keel.session.lock().unwrap().take() else {
         return Ok(0);
     };
-    let minutes = session.logged_minutes(Instant::now());
+    let minutes = if log {
+        session.logged_minutes(Instant::now())
+    } else {
+        0
+    };
     let result = if minutes == 0 {
         Ok(())
     } else {
@@ -979,7 +1055,14 @@ fn finish_focus(app: &AppHandle) -> Result<u32, String> {
     close_card(app);
     close_timer(app);
     let error = result.as_ref().err().cloned();
-    let _ = app.emit("focus-finished", FocusDone { minutes, error });
+    let _ = app.emit(
+        "focus-finished",
+        FocusDone {
+            minutes,
+            discarded: !log,
+            error,
+        },
+    );
     result.map(|()| minutes)
 }
 
@@ -1238,7 +1321,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "quit" => {
                 // Quitting mid-session still logs the minutes already done.
-                let _ = finish_focus(app);
+                let _ = finish_focus(app, true);
                 app.exit(0)
             }
             _ => {}
@@ -1325,6 +1408,9 @@ fn main() {
             focus_resume,
             focus_dismiss,
             focus_stop,
+            focus_discard,
+            edit_focus,
+            delete_focus,
             focus_pin,
             focus_status,
             timer_open,

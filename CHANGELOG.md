@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Stop, don't log** ends a lock-in without writing it to the day's file.
+  ([#21](https://github.com/2nieGarcia/keel/issues/21))
+- Edit or delete today's logged lock-in sessions from the Last 30 days card. Past days stay
+  read-only. ([#21](https://github.com/2nieGarcia/keel/issues/21))
+
 ## 0.3.0 beta — November 2026
 
 Buckets for tasks, themes, a first-run welcome, Check for updates, and Linux packages. Your files and their format stay compatible: a vault without buckets is unchanged.

@@ -66,6 +66,12 @@ A bucket is a Markdown file under `tasks/` (`School/Math` is `tasks/School/Math.
 stays the root. Moving a task writes it to the target file first, then removes it from the source,
 so a crash or a sync conflict can leave a double but never lose the task.
 
+### Only today's sessions can be edited
+
+Spec section 4 makes a past day immutable, so a logged lock-in session can be corrected or deleted
+only in today's file. Each edit is a one-line splice, found again by its line, minutes and label,
+and refused with "changed somewhere else" if the file moved underneath the screen.
+
 ### Sync is a filesystem problem, not a server problem
 
 The app ships no sync code and knows about no provider. It runs on top of Syncthing, iCloud Drive,
