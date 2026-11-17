@@ -6,14 +6,6 @@
 
 - Lock in for any length from 1 to 600 minutes: type the minutes next to the 25, 50 and 90 minute
   buttons. ([#17](https://github.com/2nieGarcia/keel/issues/17))
-### Fixed
-
-- The habit field "Who this makes you" is now "Who you're becoming", with a hint saying what it is
-  for. On Today it shows on its own line under the habit instead of being joined to the minimum.
-  ([#18](https://github.com/2nieGarcia/keel/issues/18))
-- Form input fixes: editing a task no longer saves on Escape or twice, "Some days" with no day
-  ticked is refused instead of saving every day, unknown weekday names are rejected, and double
-  clicks no longer send a save twice. ([#18](https://github.com/2nieGarcia/keel/issues/18))
 - Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))
 - Habits can have an optional time of day, such as 07:30. Today lists timed habits first, earliest
   first, and the habit form has a field for it. The file format gains an optional `time` key;
@@ -25,6 +17,15 @@
 - Delete a task (with its steps) or a single step from the app, and restore or delete an archived
   habit. A habit with ticks in the last 30 days can't be deleted: keep it archived so they still
   count. ([#22](https://github.com/2nieGarcia/keel/issues/22))
+
+### Fixed
+
+- The habit field "Who this makes you" is now "Who you're becoming", with a hint saying what it is
+  for. On Today it shows on its own line under the habit instead of being joined to the minimum.
+  ([#18](https://github.com/2nieGarcia/keel/issues/18))
+- Form input fixes: editing a task no longer saves on Escape or twice, "Some days" with no day
+  ticked is refused instead of saving every day, unknown weekday names are rejected, and double
+  clicks no longer send a save twice. ([#18](https://github.com/2nieGarcia/keel/issues/18))
 
 ## 0.3.0 beta — November 2026
 
