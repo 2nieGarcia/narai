@@ -14,6 +14,7 @@
 - Form input fixes: editing a task no longer saves on Escape or twice, "Some days" with no day
   ticked is refused instead of saving every day, unknown weekday names are rejected, and double
   clicks no longer send a save twice. ([#18](https://github.com/2nieGarcia/keel/issues/18))
+- Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))
 
 ## 0.3.0 beta — November 2026
 
