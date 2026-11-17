@@ -5,7 +5,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use crate::dates::{NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_weekday};
+use crate::dates::{
+    NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
+};
 use crate::frontmatter::{Value, as_boolean, as_string, as_string_list, parse_frontmatter};
 use crate::text::split_lines;
 
@@ -25,6 +27,8 @@ pub struct Habit {
     pub schedule: Schedule,
     pub identity: Option<String>,
     pub minimum: Option<String>,
+    /// Local `HH:MM` hint for display and ordering; never an instant.
+    pub time: Option<String>,
     pub created: Option<NaiveDate>,
     pub archived: bool,
 }
@@ -44,6 +48,7 @@ pub fn parse_habit(text: &str, slug: &str) -> Option<Habit> {
         schedule: parse_schedule(field("days")),
         identity: as_string(field("identity")),
         minimum: as_string(field("minimum")),
+        time: as_string(field("time")).and_then(|t| parse_time_of_day(&t)),
         created: as_string(field("created")).and_then(|c| parse_iso_date(&c)),
         archived: as_boolean(field("archived")),
     })

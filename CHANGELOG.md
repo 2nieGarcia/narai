@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Habits can have an optional time of day, such as 07:30. Today lists timed habits first, earliest
+  first, and the habit form has a field for it. The file format gains an optional `time` key;
+  older versions keep it untouched. ([#20](https://github.com/2nieGarcia/keel/issues/20))
+
 ## 0.3.0 beta — November 2026
 
 Buckets for tasks, themes, a first-run welcome, Check for updates, and Linux packages. Your files and their format stay compatible: a vault without buckets is unchanged.

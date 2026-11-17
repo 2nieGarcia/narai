@@ -68,7 +68,7 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   Group tasks into **buckets** (School, School/Math) with **New bucket**; each is a file under
   `tasks/`. Pick a bucket when adding a task, or move one later with **Move to…**.
 - **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
-  and when you will do it, right in the Habits card. Rename one and its history still counts;
+  and when you will do it, right in the Habits card. Give a habit an optional time of day (for example 07:30) and Today lists the timed ones first, earliest first. It is only a hint for order and display, not a reminder. Rename one and its history still counts;
   archive one and nothing is deleted.
 - **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,
   then anything due, then the next open item. Everything else stays quietly below.
