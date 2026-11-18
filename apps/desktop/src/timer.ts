@@ -5,7 +5,8 @@ import "./theme.js";
 
 interface Focus {
   label: string | null;
-  planned_minutes: number;
+  planned_minutes: number | null;
+  elapsed_ms: number;
   remaining_ms: number;
   paused: boolean;
   nudge: unknown | null;

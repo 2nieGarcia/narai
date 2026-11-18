@@ -4,6 +4,8 @@
 
 ### New
 
+- Lock in can count up with no end instead of down from a set length, toward a daily goal of 1 to 16 hours.
+  Settings gain a timer mode, a default length and the goal. ([#24](https://github.com/2nieGarcia/keel/issues/24))
 - Lock in for any length from 1 to 600 minutes: type the minutes next to the 25, 50 and 90 minute
   buttons. ([#17](https://github.com/2nieGarcia/keel/issues/17))
 - Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))

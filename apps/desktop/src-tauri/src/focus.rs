@@ -41,7 +41,8 @@ pub enum Alert {
 pub struct Session {
     pub id: u64,
     pub label: Option<String>,
-    pub planned: Duration,
+    /// `None` counts up and never finishes by itself.
+    pub planned: Option<Duration>,
     pub nudge: Option<Nudge>,
     /// Times a distracting window came to the front this session.
     pub drifts: u32,
@@ -63,8 +64,10 @@ pub struct Session {
 #[derive(Clone, Debug, Serialize)]
 pub struct FocusStatus {
     pub label: Option<String>,
-    pub planned_minutes: u64,
-    /// Time left on the clock; frozen while paused.
+    pub planned_minutes: Option<u64>,
+    /// Active time so far (pauses and drift pauses excluded), the rule logged time uses.
+    pub elapsed_ms: u64,
+    /// Time left on the clock; frozen while paused. 0 when counting up.
     pub remaining_ms: u64,
     pub paused: bool,
     /// Paused by Keel because a distraction is in front, not by the user.
@@ -74,7 +77,7 @@ pub struct FocusStatus {
 }
 
 impl Session {
-    pub fn new(id: u64, label: Option<String>, planned: Duration, now: Instant) -> Self {
+    pub fn new(id: u64, label: Option<String>, planned: Option<Duration>, now: Instant) -> Self {
         Session {
             id,
             label,
@@ -146,7 +149,7 @@ impl Session {
     }
 
     pub fn is_done(&self, now: Instant) -> bool {
-        !self.is_paused() && self.active(now) >= self.planned
+        !self.is_paused() && self.planned.is_some_and(|p| self.active(now) >= p)
     }
 
     pub fn pause_overdue(&self, now: Instant, limit: Duration) -> bool {
@@ -157,7 +160,8 @@ impl Session {
     /// Whole minutes done, never more than planned: a laptop asleep through the end must not
     /// inflate the record, and pauses never count.
     pub fn logged_minutes(&self, now: Instant) -> u32 {
-        (self.active(now).min(self.planned).as_secs() / 60) as u32
+        let active = self.active(now);
+        (self.planned.map_or(active, |p| active.min(p)).as_secs() / 60) as u32
     }
 
     /// One watcher second. `idle` is the PC's idle time when it was probed this second; `drift` is
@@ -227,8 +231,11 @@ impl Session {
     pub fn status(&self, now: Instant) -> FocusStatus {
         FocusStatus {
             label: self.label.clone(),
-            planned_minutes: self.planned.as_secs() / 60,
-            remaining_ms: self.planned.saturating_sub(self.active(now)).as_millis() as u64,
+            planned_minutes: self.planned.map(|p| p.as_secs() / 60),
+            elapsed_ms: self.active(now).as_millis() as u64,
+            remaining_ms: self
+                .planned
+                .map_or(0, |p| p.saturating_sub(self.active(now)).as_millis() as u64),
             paused: self.is_paused(),
             drift_paused: self.is_drift_paused(),
             nudge: self.nudge.clone(),
@@ -455,7 +462,7 @@ mod tests {
             pause_on_drift: false,
         };
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         assert_eq!(s.step(t0, Some(min(60)), None, off), None, "idle check off");
         assert_eq!(
             s.step(t0, None, Some(Some("instagram")), off),
@@ -463,7 +470,7 @@ mod tests {
         );
         assert_eq!(s.drifts, 1);
 
-        let mut p = Session::new(2, None, min(25), t0);
+        let mut p = Session::new(2, None, Some(min(25)), t0);
         p.pause(t0);
         assert_eq!(
             p.step(t0 + min(90), None, None, off),
@@ -475,7 +482,7 @@ mod tests {
     #[test]
     fn a_distracting_window_flashes_first_and_brings_keel_back_after_the_grace() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, Some("Essay".into()), min(25), t0);
+        let mut s = Session::new(1, Some("Essay".into()), Some(min(25)), t0);
         assert_eq!(
             s.step(t0 + secs(2), None, Some(Some("instagram")), LIMITS),
             Some(Alert::Flash)
@@ -513,7 +520,7 @@ mod tests {
     #[test]
     fn only_the_drift_that_brings_keel_back_shows_a_notification() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let at = |t: u64, s: &mut Session| {
             let alert = s.step(t0 + secs(t), None, Some(Some("instagram")), LIMITS);
             toast(alert.as_ref(), s.nudge.as_ref())
@@ -535,7 +542,7 @@ mod tests {
     #[test]
     fn leaving_the_distraction_resets_the_grace_and_a_return_counts_again() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         s.step(t0 + secs(2), None, Some(Some("facebook")), LIMITS);
         s.step(t0 + secs(4), None, Some(None), LIMITS);
         assert_eq!(
@@ -554,7 +561,7 @@ mod tests {
     #[test]
     fn a_drift_past_the_grace_stops_the_clock_from_the_first_sight_of_it() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let insta = Some(Some("instagram"));
         s.step(t0 + secs(2), None, insta, LIMITS);
         assert!(
@@ -577,7 +584,7 @@ mod tests {
     #[test]
     fn a_drift_pause_never_meets_the_pause_limit_or_the_idle_check() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let insta = Some(Some("instagram"));
         s.step(t0, None, insta, LIMITS);
         s.step(t0 + secs(20), None, insta, LIMITS);
@@ -595,7 +602,7 @@ mod tests {
     #[test]
     fn a_drift_pause_holds_until_the_user_answers_it() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let insta = Some(Some("instagram"));
         s.step(t0 + min(5), None, insta, LIMITS);
         s.step(t0 + min(5) + secs(20), None, insta, LIMITS);
@@ -616,7 +623,7 @@ mod tests {
     #[test]
     fn back_to_work_restarts_the_clock_and_clears_the_prompt() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let insta = Some(Some("instagram"));
         s.step(t0 + min(1), None, insta, LIMITS);
         s.step(t0 + min(2), None, insta, LIMITS);
@@ -635,7 +642,7 @@ mod tests {
     #[test]
     fn a_manual_pause_and_a_drift_never_take_the_same_time_out_twice() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let insta = Some(Some("instagram"));
         s.step(t0 + min(1), None, insta, LIMITS);
         s.pause(t0 + min(1) + secs(5));
@@ -654,7 +661,7 @@ mod tests {
     #[test]
     fn with_the_setting_off_a_drift_only_brings_keel_back() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         let limits = Limits {
             pause_on_drift: false,
             ..LIMITS
@@ -672,7 +679,7 @@ mod tests {
     #[test]
     fn idle_nudges_once_per_idle_stretch() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(50), t0);
+        let mut s = Session::new(1, None, Some(min(50)), t0);
         assert_eq!(s.step(t0, Some(min(4)), None, LIMITS), None);
         assert_eq!(s.step(t0, Some(min(6)), None, LIMITS), Some(Alert::Flash));
         assert_eq!(s.nudge, Some(Nudge::Idle { minutes: 6 }));
@@ -693,7 +700,7 @@ mod tests {
     #[test]
     fn a_paused_session_only_ever_asks_about_the_pause() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         s.pause(t0);
         assert_eq!(
             s.step(t0 + min(1), Some(min(30)), Some(Some("instagram")), LIMITS),
@@ -714,7 +721,7 @@ mod tests {
     #[test]
     fn pauses_do_not_count_as_locked_in_time() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         s.pause(t0 + min(10));
         // Pausing twice does not restart the pause clock.
         s.pause(t0 + min(11));
@@ -730,7 +737,7 @@ mod tests {
     #[test]
     fn a_session_is_done_only_when_running_and_out_of_time() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         assert!(!s.is_done(t0 + min(24)));
         s.pause(t0 + min(24));
         assert!(
@@ -744,7 +751,7 @@ mod tests {
     #[test]
     fn a_pause_is_overdue_after_the_limit_and_resuming_clears_the_prompt() {
         let t0 = Instant::now();
-        let mut s = Session::new(1, None, min(25), t0);
+        let mut s = Session::new(1, None, Some(min(25)), t0);
         s.pause(t0);
         assert!(!s.pause_overdue(t0 + PAUSE_LIMIT - Duration::from_secs(1), PAUSE_LIMIT));
         assert!(s.pause_overdue(t0 + PAUSE_LIMIT, PAUSE_LIMIT));
@@ -757,11 +764,45 @@ mod tests {
     #[test]
     fn logged_minutes_counts_whole_minutes_done_and_never_more_than_planned() {
         let t0 = Instant::now();
-        let s = Session::new(1, None, min(25), t0);
+        let s = Session::new(1, None, Some(min(25)), t0);
         assert_eq!(s.logged_minutes(t0 + Duration::from_secs(12 * 60 + 59)), 12);
         assert_eq!(s.logged_minutes(t0 + Duration::from_secs(59)), 0);
         // Laptop slept through the end: the session counts as planned, not as hours.
         assert_eq!(s.logged_minutes(t0 + min(180)), 25);
+    }
+
+    #[test]
+    fn a_count_up_session_never_finishes_by_itself_and_keeps_counting() {
+        let t0 = Instant::now();
+        let s = Session::new(1, None, None, t0);
+        assert!(!s.is_done(t0 + min(600)));
+        assert_eq!(s.logged_minutes(t0 + min(90)), 90);
+    }
+
+    #[test]
+    fn a_count_up_leaves_pauses_out_of_elapsed_and_logged_time() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, None, t0);
+        s.pause(t0 + min(10));
+        s.resume(t0 + min(15));
+        let now = t0 + min(30);
+        assert_eq!(s.status(now).elapsed_ms, 25 * 60_000);
+        assert_eq!(s.logged_minutes(now), 25);
+        s.pause(now);
+        assert_eq!(s.status(now + min(40)).elapsed_ms, 25 * 60_000, "frozen");
+    }
+
+    #[test]
+    fn a_count_up_status_has_no_plan_and_no_remaining_time() {
+        let t0 = Instant::now();
+        let st = Session::new(1, None, None, t0).status(t0 + min(3));
+        assert_eq!(st.planned_minutes, None);
+        assert_eq!(st.remaining_ms, 0);
+        assert_eq!(st.elapsed_ms, 3 * 60_000);
+        let st = Session::new(1, None, Some(min(25)), t0).status(t0 + min(3));
+        assert_eq!(st.planned_minutes, Some(25));
+        assert_eq!(st.remaining_ms, 22 * 60_000);
+        assert_eq!(st.elapsed_ms, 3 * 60_000);
     }
 
     #[test]

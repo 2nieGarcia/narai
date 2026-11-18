@@ -70,6 +70,36 @@ struct Settings {
     /// The look of every Keel window: one of `THEMES`. "system" follows Windows light or dark.
     #[serde(deserialize_with = "theme_or_system")]
     theme: String,
+    /// How a lock-in runs: "up" counts up with no end, "down" counts a set length down.
+    #[serde(deserialize_with = "timer_mode_or_up")]
+    timer_mode: String,
+    /// Minutes a countdown lock-in starts with, 1-600.
+    default_length: u64,
+    /// Hours of lock-in to aim for each day, 1-16.
+    daily_goal_hours: u64,
+}
+
+/// A timer mode from the page: "up" or "down".
+fn parse_timer_mode(value: &serde_json::Value) -> Result<String, String> {
+    value
+        .as_str()
+        .filter(|m| ["up", "down"].contains(m))
+        .map(str::to_string)
+        .ok_or_else(|| "Use up or down.".into())
+}
+
+/// An unknown stored timer_mode means up, not lost settings.
+fn timer_mode_or_up<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(parse_timer_mode(&value).unwrap_or_else(|_| "up".into()))
+}
+
+/// A whole number from `lo` to `hi`, for settings that have no off position.
+fn parse_between(value: &serde_json::Value, lo: u64, hi: u64) -> Result<u64, String> {
+    value
+        .as_u64()
+        .filter(|n| (lo..=hi).contains(n))
+        .ok_or_else(|| format!("Use a whole number from {lo} to {hi}."))
 }
 
 /// The themes `ui/style.css` defines, in the order Settings lists them.
@@ -137,6 +167,9 @@ impl Default for Settings {
             default_due: DefaultDue::None,
             timer_window: None,
             theme: "system".into(),
+            timer_mode: "up".into(),
+            default_length: 25,
+            daily_goal_hours: 8,
         }
     }
 }
@@ -786,15 +819,15 @@ fn now_id() -> u64 {
 #[tauri::command]
 async fn focus_start(
     app: AppHandle,
-    minutes: u64,
+    minutes: Option<u64>,
     label: Option<String>,
 ) -> Result<Screen, String> {
     start_focus(&app, minutes, label)?;
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
 
-fn start_focus(app: &AppHandle, minutes: u64, label: Option<String>) -> Result<(), String> {
-    if !(1..=600).contains(&minutes) {
+fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> Result<(), String> {
+    if minutes.is_some_and(|m| !(1..=600).contains(&m)) {
         return Err("A lock-in lasts between 1 and 600 minutes.".into());
     }
     let keel = app.state::<Keel>();
@@ -809,7 +842,7 @@ fn start_focus(app: &AppHandle, minutes: u64, label: Option<String>) -> Result<(
         *session = Some(Session::new(
             id,
             label,
-            Duration::from_secs(minutes * 60),
+            minutes.map(|m| Duration::from_secs(m * 60)),
             Instant::now(),
         ));
         id
@@ -1190,6 +1223,18 @@ fn set_preference(
             let n = number(100)?.max(10);
             keel.update(|s| s.clock_size = n)?
         }
+        "timer_mode" => {
+            let mode = parse_timer_mode(&value)?;
+            keel.update(|s| s.timer_mode = mode.clone())?
+        }
+        "default_length" => {
+            let n = parse_between(&value, 1, 600)?;
+            keel.update(|s| s.default_length = n)?
+        }
+        "daily_goal_hours" => {
+            let n = parse_between(&value, 1, 16)?;
+            keel.update(|s| s.daily_goal_hours = n)?
+        }
         "auto_steps" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.auto_steps = on)?
@@ -1415,7 +1460,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_main(app),
             "lock_in" => {
                 show_main(app);
-                match start_focus(app, 25, None) {
+                match start_focus(app, Some(25), None) {
                     Ok(()) => {
                         let _ = app.emit("focus-changed", ());
                     }
@@ -1625,6 +1670,28 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(serde_json::to_value(s).unwrap()["default_due"], "today");
+    }
+
+    #[test]
+    fn timer_settings_default_when_missing_and_reject_bad_values() {
+        let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
+        assert_eq!(
+            (s.timer_mode.as_str(), s.default_length, s.daily_goal_hours),
+            ("up", 25, 8)
+        );
+        let s: Settings = serde_json::from_value(json!({ "timer_mode": "sideways" })).unwrap();
+        assert_eq!(s.timer_mode, "up");
+        assert_eq!(parse_timer_mode(&json!("down")), Ok("down".to_string()));
+        for bad in [json!("Up"), json!(""), json!(1), json!(null)] {
+            assert!(parse_timer_mode(&bad).is_err(), "{bad} was accepted");
+        }
+        for (lo, hi) in [(1, 600), (1, 16)] {
+            assert_eq!(parse_between(&json!(lo), lo, hi), Ok(lo));
+            assert_eq!(parse_between(&json!(hi), lo, hi), Ok(hi));
+            for bad in [json!(0), json!(hi + 1), json!(-1), json!("5"), json!(2.5)] {
+                assert!(parse_between(&bad, lo, hi).is_err(), "{bad} was accepted");
+            }
+        }
     }
 
     #[test]

@@ -87,6 +87,8 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   under Last 30 days, where you can edit or delete them (today only: past days are read-only).
   **Pop out** moves the clock into its own window you can drag to a second monitor and
   resize; it reopens where you left it, and the main screen stays fully usable meanwhile.
+  A lock-in can also count up with no end, toward a daily goal of 1 to 16 hours that you set
+  in Settings (default 8).
 - **Pull me back.** During a lock-in, Keel checks the title of the window in front against a short
   list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
   icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
