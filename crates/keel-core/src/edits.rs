@@ -465,17 +465,32 @@ pub fn habit_slug(name: &str, taken: &[String]) -> String {
         .unwrap()
 }
 
-/// Log a finished lock-in session as `- 25m` or `- 25m — label` under `## Focus`, after the last
-/// session already there, creating the section on the day's first session.
-pub fn append_focus(text: &str, minutes: u32, label: Option<&str>) -> EditResult {
+/// The writer form of a session line: `- 25m`, `- 25m — 21:46`, `- 25m — label` or
+/// `- 25m — 21:46 · label`.
+fn focus_line(minutes: u32, label: Option<&str>, start: Option<&str>) -> String {
+    let label = label
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty());
+    match (start, label) {
+        (Some(s), Some(l)) => format!("- {minutes}m — {s} · {l}"),
+        (Some(s), None) => format!("- {minutes}m — {s}"),
+        (None, Some(l)) => format!("- {minutes}m — {l}"),
+        (None, None) => format!("- {minutes}m"),
+    }
+}
+
+/// Log a finished lock-in session under `## Focus` (see `focus_line`), after the last session
+/// already there, creating the section on the day's first session.
+pub fn append_focus(
+    text: &str,
+    minutes: u32,
+    label: Option<&str>,
+    start: Option<&str>,
+) -> EditResult {
     if minutes == 0 {
         return unchanged(text);
     }
-    let label = label.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
-    let line = match label.filter(|l| !l.is_empty()) {
-        Some(label) => format!("- {minutes}m — {label}"),
-        None => format!("- {minutes}m"),
-    };
+    let line = focus_line(minutes, label, start);
     let mut doc = split_lines(text);
     match find_section(&doc, SectionName::Focus) {
         None => append_section(&mut doc, "Focus", line),
@@ -508,17 +523,20 @@ pub fn locate_focus(
         .map(|e| e.line_index)
 }
 
-/// Rewrite one session line in writer form, `- 25m` or `- 25m — label`.
+/// Rewrite one session line in writer form, keeping its start time.
 pub fn set_focus(text: &str, line_index: usize, minutes: u32, label: Option<&str>) -> EditResult {
     let mut doc = split_lines(text);
+    let start = find_section(&doc, SectionName::Focus)
+        .and_then(|s| {
+            focus_in(&doc, Some(&s))
+                .into_iter()
+                .find(|e| e.line_index == line_index)
+        })
+        .and_then(|e| e.start);
     let Some(line) = doc.lines.get_mut(line_index).filter(|_| minutes > 0) else {
         return unchanged(text);
     };
-    let label = label.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
-    let next = match label.filter(|l| !l.is_empty()) {
-        Some(label) => format!("- {minutes}m — {label}"),
-        None => format!("- {minutes}m"),
-    };
+    let next = focus_line(minutes, label, start.as_deref());
     if next == line.text {
         return unchanged(text);
     }

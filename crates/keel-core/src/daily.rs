@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::checkbox::parse_checkbox;
-use crate::dates::NaiveDate;
+use crate::dates::{NaiveDate, parse_time_of_day};
 use crate::text::{Doc, split_lines};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,13 +59,15 @@ pub struct DailyLog {
     pub focus: Vec<FocusEntry>,
 }
 
-/// One logged lock-in session: a duration, never a start time (spec section 6).
+/// One logged lock-in session: a duration, plus an optional local start time of day (spec section 4).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct FocusEntry {
     /// Index of the line in the file, as `split_lines` counts.
     pub line_index: usize,
     pub minutes: u32,
     pub label: Option<String>,
+    /// Local wall-clock `HH:MM` the session started, when the line says so. A display hint.
+    pub start: Option<String>,
 }
 
 static HEADING_RE: LazyLock<Regex> =
@@ -166,14 +168,20 @@ pub(crate) fn focus_in(doc: &Doc, section: Option<&Section>) -> Vec<FocusEntry> 
     (section.start_index..section.end_index)
         .filter_map(|i| {
             let m = FOCUS_RE.captures(&doc.lines[i].text)?;
-            let label = m
-                .get(2)
-                .map(|l| l.as_str().trim())
-                .filter(|l| !l.is_empty());
+            let note = m.get(2).map_or("", |l| l.as_str().trim());
+            let (start, label) = match (parse_time_of_day(note), note.split_once(" · ")) {
+                (Some(t), _) => (Some(t), ""),
+                (None, Some((t, rest))) if parse_time_of_day(t).is_some() => {
+                    (parse_time_of_day(t), rest.trim())
+                }
+                _ => (None, note),
+            };
+            let label = Some(label).filter(|l| !l.is_empty());
             Some(FocusEntry {
                 line_index: i,
                 minutes: m[1].parse().ok()?,
                 label: label.map(String::from),
+                start,
             })
         })
         .collect()

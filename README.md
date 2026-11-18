@@ -78,7 +78,7 @@ then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
   then anything due, then the next open item. Everything else stays quietly below.
 - **Lock in.** 25, 50 or 90 minutes, or any length from 1 to 600 minutes you type, in the same
   window. Pick any open task or habit from the Now card (or type something else), and change it
-  mid-session with **Change**; the logged line uses the label it ends with. Focus Mode folds everything away except
+  mid-session with **Change**; the logged line uses the label it ends with. The log line also records the local time the session started. Focus Mode folds everything away except
   the task and the clock, which you can make as big as the window (tick **Keep on top** to keep
   it over other apps). Pauses don't count toward your time, and a long pause gets a gentle
   "resume or finish?". If the PC sees no keyboard or mouse input for a while, Keel asks whether to

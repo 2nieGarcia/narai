@@ -1121,7 +1121,12 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     let result = if minutes == 0 {
         Ok(())
     } else {
-        log_focus(&keel, minutes, session.label.as_deref())
+        log_focus(
+            &keel,
+            minutes,
+            session.label.as_deref(),
+            Some(&session.started_at),
+        )
     };
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(false);
@@ -1141,12 +1146,17 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
 }
 
 /// Written to the day the session ends, so a past day is never written (spec section 4).
-fn log_focus(keel: &Keel, minutes: u32, label: Option<&str>) -> Result<(), String> {
+fn log_focus(
+    keel: &Keel,
+    minutes: u32,
+    label: Option<&str>,
+    start: Option<&str>,
+) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
     let today = keel_fs::today();
     let path = vault.join("daily").join(format!("{today}.md"));
     keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |t| {
-        edits::append_focus(t, minutes, label)
+        edits::append_focus(t, minutes, label, start)
     })
     .map(|_| ())
     .map_err(|e| e.to_string())
