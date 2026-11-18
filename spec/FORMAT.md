@@ -75,6 +75,7 @@ name: Read
 identity: Someone who reads every day
 frequency: daily
 minimum: 2 pages
+time: "07:30"
 created: 2026-09-08
 ---
 
@@ -92,6 +93,7 @@ Cue: after I put my phone on the charger.
 | `aliases` | no | Former names. Used to match historical completions after a rename. |
 | `identity` | no | Free text. The "who this makes me" statement. |
 | `minimum` | no | Free text. The smallest version that still counts, e.g. `2 pages`. |
+| `time` | no | Local wall-clock time of day, `HH:MM` 24-hour, quoted. A hint for ordering and display only: never an instant, never a reminder (sections 6 and 12). Readers ignore a value they can't parse. |
 | `created` | no | `YYYY-MM-DD`. |
 | `archived` | no | `true` hides the habit from today's list without deleting anything. |
 
@@ -139,11 +141,16 @@ An optional `Focus` section logs lock-in sessions, one list item per session:
 - 25m
 ```
 
-- Writers emit `- <minutes>m`, followed by ` — <label>` when there is a label.
+- Writers emit `- <minutes>m`, then ` — <start>` when the start is known, then ` · <label>` when there
+  is a label (` — <label>` with no start). `<start>` is local `HH:MM`, 24-hour, zero-padded, taken
+  when the session began, e.g. `- 25m — 21:46 · Thesis chapter 3`. `·` is U+00B7.
 - Readers must accept `m`, `min`, `mins` and `minutes` in any case, with or without a space
-  after the number, and the same note separators as habit lines. Any other line in the section
+  after the number, and the same note separators as habit lines. After the separator, a note
+  that is exactly `H:MM` or `HH:MM` (00:00 to 23:59) is the start; a note beginning with such a time
+  and ` · ` is the start and a label; any other note is just a label (`9:00 standup` stays a
+  label). Lines with no start remain valid. Any other line in the section
   is preserved and not counted.
-- Only durations are stored, never start times (section 6). A session is written once, when it
+- The start is a display-only hint, never used for matching and never an instant (section 6). A session is written once, when it
   ends, to the file for the day it ended, so a past day is never written.
 
 ### Files are created lazily
@@ -234,6 +241,8 @@ than by careful handling.
 Weekday names are the lowercase three-letter English abbreviations `mon tue wed thu fri sat sun`,
 regardless of the user's display locale.
 
+A focus session's start (section 4) is a local time-of-day hint like a habit's `time`: it has no date
+and no timezone, and is never an instant.
 ---
 
 ## 7. Matching completions to habits

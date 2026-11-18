@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::daily::DailyLog;
+use crate::daily::{DailyLog, FocusEntry};
 use crate::dates::{Datelike, NaiveDate, add_days, days_ending_at};
 use crate::frontmatter::{as_string, parse_frontmatter};
 use crate::habit::{Habit, find_duplicate_keys};
@@ -77,6 +77,7 @@ pub struct HabitToday {
     pub name: String,
     pub identity: Option<String>,
     pub minimum: Option<String>,
+    pub time: Option<String>,
     pub done: bool,
     /// The never-miss-twice nudge (see `should_nudge`).
     pub nudge: bool,
@@ -94,6 +95,8 @@ pub struct TodayView {
     pub date: NaiveDate,
     /// Minutes of lock-in logged today.
     pub focus_minutes: u32,
+    /// Today's sessions in file order, so the screen can edit or delete one.
+    pub focus_log: Vec<FocusEntry>,
     pub habits: Vec<HabitToday>,
     pub tasks: Vec<Task>,
     /// Every bucket path, sorted, implicit parents included.
@@ -145,10 +148,20 @@ fn completions(vault: &Vault) -> HashMap<&str, HashSet<NaiveDate>> {
     done
 }
 
+/// True when any habit line in the loaded days belongs to this habit, so deleting it would orphan them.
+pub fn habit_has_history(vault: &Vault, slug: &str) -> bool {
+    vault.days.iter().any(|day| {
+        resolve_entries(&day.habits, &vault.habits)
+            .matched
+            .iter()
+            .any(|m| m.habit.slug == slug)
+    })
+}
+
 pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
     let done = completions(vault);
     let none = HashSet::new();
-    let habits = vault
+    let mut habits: Vec<HabitToday> = vault
         .habits
         .iter()
         .filter(|h| is_scheduled_on(h, today))
@@ -159,11 +172,19 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
                 name: h.name.clone(),
                 identity: h.identity.clone(),
                 minimum: h.minimum.clone(),
+                time: h.time.clone(),
                 done: completed.contains(&today),
                 nudge: should_nudge(h, completed, today),
             }
         })
         .collect();
+    // Timed habits first, earliest first; untimed keep their order (the sort is stable).
+    habits.sort_by(|a, b| match (&a.time, &b.time) {
+        (Some(x), Some(y)) => x.cmp(y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        _ => std::cmp::Ordering::Equal,
+    });
 
     // Open tasks due by today come first, soonest first; then other open tasks, then done ones.
     // The sort is stable, so everything else keeps its file order.
@@ -198,6 +219,12 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
             .flat_map(|d| &d.focus)
             .map(|f| f.minutes)
             .sum(),
+        focus_log: vault
+            .days
+            .iter()
+            .filter(|d| d.date == today)
+            .flat_map(|d| d.focus.clone())
+            .collect(),
         habits,
         tasks,
         buckets: vault.buckets.clone(),
@@ -263,6 +290,40 @@ pub fn stats(vault: &Vault, today: NaiveDate) -> Stats {
             .sum(),
         open_tasks: vault.tasks.iter().filter(|t| !t.done).count(),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct HabitDay {
+    pub slug: String,
+    pub scheduled: bool,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DayHabits {
+    pub date: NaiveDate,
+    pub habits: Vec<HabitDay>,
+}
+
+/// Every non-archived habit on each of the last `days` days, oldest first.
+pub fn habit_history(vault: &Vault, today: NaiveDate, days: u32) -> Vec<DayHabits> {
+    let done = completions(vault);
+    let live: Vec<&Habit> = vault.habits.iter().filter(|h| !h.archived).collect();
+    (0..days)
+        .rev()
+        .map(|back| {
+            let date = add_days(today, -(back as i64));
+            let habits = live
+                .iter()
+                .map(|h| HabitDay {
+                    slug: h.slug.clone(),
+                    scheduled: is_scheduled_on(h, date),
+                    done: done.get(h.slug.as_str()).is_some_and(|d| d.contains(&date)),
+                })
+                .collect();
+            DayHabits { date, habits }
+        })
+        .collect()
 }
 
 /// The first day the views need: the stats window, which also covers the nudge lookback.

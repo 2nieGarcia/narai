@@ -1,0 +1,150 @@
+// The Settings drawer. Every change goes through `set_preference` (or `set_autostart`); a refusal
+// from Rust becomes an error toast and the drawer shows the saved value again.
+import { act, invoke, render, saveUi, ui, view } from "./app.js";
+import { h, ic } from "./ui/dom.js";
+import { toast } from "./ui/toast.js";
+import type { TodayScreen } from "./types.js";
+
+const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
+// value, label, dark page, dark card, light page, light card
+const BGS: [string, string, string, string, string, string][] = [
+  ["charcoal", "Charcoal", "#141414", "#1c1c1c", "#efeeea", "#fff"],
+  ["black", "Black", "#000", "#0d0d0d", "#f7f7f7", "#fff"],
+  ["graphite", "Graphite", "#161412", "#1f1c19", "#f1ece5", "#fffdf9"],
+  ["navy", "Navy", "#0c1016", "#131a22", "#eaeff5", "#fff"],
+];
+
+type Update = { status: "current" } | { status: "available"; version: string } | { status: "failed" };
+let installed = "";
+let update: Update | "checking" | null = null;
+void window.__TAURI__.app.getVersion().then((v) => {
+  installed = v;
+  redrawUpdates();
+});
+
+/** Asked only when the button is clicked; never at startup or in the background. */
+function checkUpdates(): void {
+  update = "checking";
+  redrawUpdates();
+  invoke<Update>("check_updates")
+    .catch((): Update => ({ status: "failed" }))
+    .then((answer) => {
+      update = answer;
+      redrawUpdates();
+    });
+}
+/** Redraw only this part of Settings, so nothing being typed elsewhere is lost. */
+function redrawUpdates(): void {
+  document.getElementById("updates")?.replaceWith(updatesView());
+}
+function updatesView(): HTMLElement {
+  const answer =
+    update === "checking" ? "Checking…"
+    : update && update.status === "current" ? "You're up to date."
+    : update && update.status === "available" ? `${update.version} is available.`
+    : update && update.status === "failed" ? "Couldn't check for updates."
+    : "";
+  const available = typeof update === "object" && update !== null && update.status === "available";
+  return h("div", { id: "updates", class: "set stackd" },
+    h("div", { class: "l" },
+      h("span", {}, installed ? `Keel ${installed}` : "Keel"),
+      h("small", {}, answer || "Only when you click: asks GitHub for the latest version number. Nothing about you or your vault is sent.")),
+    h("div", { style: "display:flex;gap:6px" },
+      h("button", { class: "btn sm", disabled: update === "checking", onclick: checkUpdates }, "Check for updates"),
+      available && h("button", { class: "btn sm accent", onclick: () => void invoke("download_update") }, "Download")));
+}
+
+export function settingsDrawer(s: TodayScreen): Node[] {
+  const p = s.prefs;
+  const close = (): void => {
+    view.drawer = false;
+    render();
+  };
+  const set = (key: string, value: unknown): void => void act("set_preference", { key, value });
+  const seg = <T extends string | number>(cur: T, opts: [T, string][], label: string, pick: (v: T) => void) =>
+    h("div", { class: "seg", role: "group", "aria-label": label }, opts.map(([v, l]) => h("button", { "aria-pressed": String(cur === v), onclick: () => pick(v) }, l)));
+  const sw = (on: boolean, label: string, pick: (v: boolean) => void) =>
+    h("span", { class: "switch" }, h("input", { type: "checkbox", checked: on, "aria-label": label, onchange: (e) => pick(e.target.checked) }), h("i"));
+  const num = (key: string, cur: number, min: number, max: number, label: string) =>
+    h("input", {
+      class: "input num", type: "number", min, max, value: String(cur), "aria-label": label,
+      onchange: (e) => {
+        const v = Number(e.target.value);
+        if (Number.isInteger(v) && v >= min && v <= max) set(key, v);
+        else {
+          toast({ kind: "err", title: `${label}: use ${min} to ${max}.` });
+          render();
+        }
+      },
+    });
+  const row = (label: string, hint: string | null, control: Node) =>
+    h("div", { class: "set" }, h("div", { class: "l" }, h("span", {}, label), hint && h("small", {}, hint)), control);
+  const unit = (n: Node, u: string) => h("span", { style: "display:flex;gap:6px;align-items:center" }, n, h("span", { class: "faint" }, u));
+  const isLight = document.documentElement.dataset.mode === "light";
+  const customAccent = !ACCENTS.some(([v]) => v === p.accent);
+  const distractionInput = h("input", {
+    class: "input", placeholder: "Add a word, press Enter", style: "flex:1;height:28px", "aria-label": "Add a distraction word",
+    onkeydown: (e) => {
+      if (e.key === "Enter" && e.target.value.trim()) set("distractions", [...p.distractions, e.target.value.trim()].join(", "));
+    },
+  });
+
+  return [
+    h("div", { class: "scrim", onclick: close }),
+    h("aside", { class: "drawer", "data-flip": "drawer", "data-exit": "slide", "data-noenter": "1", role: "dialog", "aria-modal": "true", "aria-label": "Settings", onkeydown: (e) => { if (e.key === "Escape") close(); } },
+      h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
+      h("div", { class: "drawer-body" },
+        h("div", { class: "sec" }, h("h3", {}, "Appearance"),
+          row("Mode", "Applies at once to every Keel window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
+          row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
+          h("div", { class: "set stackd" }, h("span", {}, "Accent"),
+            h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
+              ACCENTS.map(([v, l]) => h("button", { class: "sw", role: "radio", "aria-checked": String(p.accent === v), "aria-label": l, title: l, style: `background:${v === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : v}`, onclick: () => set("accent", v) })),
+              h("label", { class: "sw custom", title: "Custom colour", "aria-checked": String(customAccent) },
+                h("input", { type: "color", "aria-label": "Custom accent colour", value: p.accent.startsWith("#") ? p.accent : "#f2602b", onchange: (e) => set("accent", e.target.value.toLowerCase()) })))),
+          h("div", { class: "set stackd" }, h("span", {}, "Background"),
+            h("div", { class: "bgs", role: "radiogroup", "aria-label": "Background" }, BGS.map(([v, l, db, dc, lb, lc]) => h("button", { class: "bgt", role: "radio", "aria-checked": String(p.background === v), onclick: () => set("background", v) },
+              h("span", { class: "pv", style: `background:${isLight ? lb : db};--pv-card:${isLight ? lc : dc};border:1px solid var(--line)` }), l))))),
+        h("div", { class: "sec" }, h("h3", {}, "Timer"),
+          row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
+          row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
+          row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
+          row("Floating timer pill", "The small clock at the bottom of the window", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
+          row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
+        h("div", { class: "sec" }, h("h3", {}, "Notifications"),
+          row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
+          row("Hide after", "Errors stay until you close them", unit(num("toast_seconds", p.toast_seconds, 2, 15, "Seconds"), "s")),
+          h("div", { class: "set" }, h("span", {}, "Test"), h("div", { style: "display:flex;gap:6px" },
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "ok", title: "Moved to School › Math", body: "Buy printer ink", undo: () => undefined }) }, "Success"),
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "info", title: "Sync conflict copy found", body: "tasks (DESKTOP-7Q2).md" }) }, "Info"),
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => void invoke("open_vault") } }) }, "Error")))),
+        h("div", { class: "sec" }, h("h3", {}, "Staying locked in"),
+          row("Ask “still working?” after", "Idle minutes, anywhere on the PC. 0 is off.", num("idle_minutes", p.idle_minutes, 0, 240, "Idle minutes")),
+          row("Ask to resume after a pause of", "Minutes. 0 is off.", num("pause_minutes", p.pause_minutes, 0, 120, "Pause minutes")),
+          row("Pull me back after", "Seconds in a distraction. 0 is at once.", num("drift_seconds", p.drift_seconds, 0, 600, "Drift seconds")),
+          row("Pause the timer while drifted", null, sw(p.pause_on_drift, "Pause while drifted", (v) => set("pause_on_drift", v))),
+          h("div", { class: "set stackd" },
+            h("div", { class: "l" }, h("span", {}, "Distractions"),
+              h("small", {}, s.drift_available
+                ? "Words in a window title. Only checked during a lock-in; nothing is saved."
+                : "Drift detection isn't available on Wayland: it doesn't let apps read other windows' titles.")),
+            h("div", { class: "chips" },
+              p.distractions.map((w, i) => h("span", { class: "chip" }, w, h("button", { "aria-label": `Remove ${w}`, onclick: () => set("distractions", p.distractions.filter((_, j) => j !== i).join(", ")) }, "×"))),
+              distractionInput))),
+        h("div", { class: "sec" }, h("h3", {}, "Tasks and calendar"),
+          row("New tasks are due", "The date picker on a task changes it for one task.", seg(p.default_due, [["none", "No date"], ["today", "Today"]], "Default due", (v) => set("default_due", v))),
+          row("Weeks start on", "Calendar and consistency grid", seg(p.week_start, [["mon", "Monday"], ["sun", "Sunday"]], "Week start", (v) => set("week_start", v))),
+          row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
+          row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); }))),
+        h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
+          h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
+            h("div", { style: "display:flex;gap:6px" },
+              h("button", { class: "btn sm", onclick: () => void invoke("open_vault") }, ic("folder", 14), "Open folder"),
+              h("button", { class: "btn sm", onclick: async () => {
+                const picked = await invoke<string | null>("pick_folder");
+                if (picked) await act("use_vault", { path: picked, autostart: s.autostart });
+              } }, "Use another folder…"))),
+          row("Open Keel when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
+          updatesView()))),
+  ];
+}

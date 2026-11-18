@@ -62,6 +62,7 @@ fn new_habit_file_writes_a_habit_the_parser_reads_back_with_the_cue_in_the_body(
         name: "Read: fiction".into(),
         identity: Some("Someone who reads".into()),
         minimum: Some("2 pages".into()),
+        time: Some("07:30".into()),
         days: Some(vec![Weekday::Mon, Weekday::Fri]),
         created: date("2026-11-10"),
         cue: Some("After I put my phone on the charger".into()),
@@ -70,6 +71,8 @@ fn new_habit_file_writes_a_habit_the_parser_reads_back_with_the_cue_in_the_body(
     assert_eq!(habit.name, "Read: fiction");
     assert_eq!(habit.identity.as_deref(), Some("Someone who reads"));
     assert_eq!(habit.minimum.as_deref(), Some("2 pages"));
+    assert_eq!(habit.time.as_deref(), Some("07:30"));
+    assert!(text.contains("\ntime: \"07:30\"\n"), "{text}");
     assert_eq!(
         habit.schedule,
         Schedule::Days(vec![Weekday::Mon, Weekday::Fri])
@@ -88,6 +91,7 @@ fn new_habit_file_writes_daily_when_no_days_are_chosen_and_skips_empty_fields() 
         name: "Walk".into(),
         identity: None,
         minimum: None,
+        time: None,
         days: None,
         created: date("2026-11-10"),
         cue: None,
@@ -148,6 +152,7 @@ fn fields(name: &str, minimum: Option<&str>, days: Option<Vec<Weekday>>) -> Habi
         name: name.into(),
         identity: None,
         minimum: minimum.map(Into::into),
+        time: None,
         days,
         created: date("2026-11-10"),
         cue: None,
@@ -195,6 +200,24 @@ fn update_habit_file_switches_schedule_and_clears_emptied_fields() {
 #[test]
 fn update_habit_file_with_nothing_changed_writes_nothing() {
     assert!(!update_habit_file(READ, &fields("Read", Some("2 pages"), None)).changed);
+}
+
+#[test]
+fn update_habit_file_adds_changes_and_removes_the_time_touching_only_that_line() {
+    let timed = |t: &str| HabitFields {
+        time: Some(t.into()),
+        ..fields("Read", Some("2 pages"), None)
+    };
+    let added = update_habit_file(READ, &timed("07:30"));
+    assert_eq!(
+        added.text,
+        READ.replace("mood: calm\n", "mood: calm\ntime: \"07:30\"\n")
+    );
+    let changed = update_habit_file(&added.text, &timed("21:05"));
+    assert_eq!(changed.text, added.text.replace("07:30", "21:05"));
+    assert!(!update_habit_file(&added.text, &timed("07:30")).changed);
+    let removed = update_habit_file(&changed.text, &fields("Read", Some("2 pages"), None));
+    assert_eq!(removed.text, READ);
 }
 
 #[test]

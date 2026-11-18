@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keel · A · Ledger</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* Ledger: one quiet document. No card boxes; hierarchy comes from type and hairlines. */
+  .page { max-width: 1120px; margin: 0 auto; padding: 48px 40px 120px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+  .head .date { color: var(--muted); margin-top: 6px; }
+  .summary { display: flex; gap: 28px; }
+  .summary div { display: flex; flex-direction: column; gap: 6px; }
+  .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 40px; align-items: end; padding: 32px 0; border-bottom: 1px solid var(--line); }
+  .now .what { display: flex; flex-direction: column; gap: 8px; }
+  .now .what .title { font: 400 30px/1.15 var(--serif); letter-spacing: -0.02em; }
+  .now .launcher { justify-content: flex-end; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 64px; padding-top: 32px; }
+  section + section { margin-top: 40px; }
+  .sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .sec-head .meta { font-variant-numeric: tabular-nums; }
+  .add-row { padding: 8px 0 12px; }
+  .done-fold { margin-top: 8px; }
+  .sessions li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .sessions li:last-child { border-bottom: 0; }
+  .stat-line { display: flex; gap: 28px; margin: 12px 0 16px; }
+  .habit-stat { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 7rem 1fr 3rem; align-items: center; gap: 12px; }
+  .habit-stat .pct { text-align: right; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .topbar { display: flex; gap: 4px; }
+  @media (max-width: 900px) {
+    .page { padding: 32px 20px 120px; }
+    .now { grid-template-columns: 1fr; }
+    .now .launcher { justify-content: flex-start; }
+    .cols { grid-template-columns: 1fr; gap: 40px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="kit.js"></script>
+<script>
+  const { h, state, mount, habitRow, taskRow, bucketTree, addTask, launcher, bars, heat, parse, dayName, longDate, hours, icon } = Kit;
+  const app = document.getElementById("app");
+
+  mount(() => {
+    const day = parse(state.today);
+    const open = state.tasks.filter((t) => !t.done);
+    const done = state.tasks.filter((t) => t.done);
+    const habitsDone = state.habits.filter((x) => x.done).length;
+    const minutes = state.sessions.reduce((a, s) => a + s.minutes, 0);
+    const now = Kit.nowItem();
+    const habits = [...state.habits].sort((a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || "").localeCompare(b.time || ""));
+
+    app.replaceChildren(h("main", { class: "page" },
+      h("header", { class: "head enter" },
+        h("div", {}, h("h1", { class: "display" }, dayName.format(day)), h("p", { class: "date" }, longDate.format(day))),
+        h("div", { style: "display:flex;gap:32px;align-items:flex-end" },
+          h("div", { class: "summary" },
+            h("div", {}, h("span", { class: "num" }, `${habitsDone}/${state.habits.length}`), h("span", { class: "eyebrow" }, "Habits")),
+            h("div", {}, h("span", { class: "num" }, String(open.length)), h("span", { class: "eyebrow" }, "Open tasks")),
+            h("div", {}, h("span", { class: "num" }, hours(minutes)), h("span", { class: "eyebrow" }, "Locked in"))),
+          h("div", { class: "topbar" },
+            h("button", { class: "btn icon", title: "Open folder", "aria-label": "Open folder" }, icon("folder")),
+            h("button", { class: "btn icon", title: "Settings", "aria-label": "Settings" }, icon("gear"))))),
+
+      h("section", { class: "now enter", style: "--i:1", "aria-label": "Now" },
+        h("div", { class: "what" },
+          h("span", { class: "eyebrow" }, "Now"),
+          h("p", { class: "title" }, now ? now.item.name || now.item.text : "All clear."),
+          now && h("span", { class: "sub meta", style: "display:flex;gap:8px;align-items:center" },
+            now.kind === "habit" ? [now.item.nudge && h("span", { class: "tag yellow" }, "Missed last time"), `Smallest version: ${now.item.minimum}`] : Kit.dueTag(now.item.due))),
+        launcher({ suggested: now && now.value })),
+
+      h("div", { class: "cols" },
+        h("div", {},
+          h("section", { class: "enter", style: "--i:2", "aria-label": "Tasks" },
+            h("div", { class: "sec-head" }, h("h2", { class: "section-title" }, "Tasks"), h("span", { class: "meta" }, `${open.length} open`)),
+            h("div", { class: "add-row" }, addTask()),
+            bucketTree(),
+            done.length > 0 && h("details", { class: "fold done-fold" },
+              h("summary", {}, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))),
+              h("ul", { class: "list" }, done.map((t) => taskRow(t, { showBucket: true })))))),
+        h("div", {},
+          h("section", { class: "enter", style: "--i:3", "aria-label": "Habits" },
+            h("div", { class: "sec-head" }, h("h2", { class: "section-title" }, "Habits"), h("button", { class: "btn ghost sm" }, icon("plus"), "New")),
+            h("ul", { class: "list" }, habits.map((x) => habitRow(x)))),
+          h("section", { class: "enter", style: "--i:4", "aria-label": "Lock-in time" },
+            h("div", { class: "sec-head" }, h("h2", { class: "section-title" }, "Today's lock-ins"), h("span", { class: "meta" }, hours(minutes))),
+            h("ul", { class: "list sessions" }, state.sessions.map((s) =>
+              h("li", {}, h("span", {}, s.label || "Lock-in"), h("span", { class: "mono meta" }, `${s.minutes}m`)))),
+            h("div", { class: "stat-line" },
+              h("div", {}, h("span", { class: "num", style: "font-size:20px" }, hours(state.focusDays.slice(-7).reduce((a, b) => a + b, 0))), h("p", { class: "meta" }, "this week")),
+              h("div", {}, h("span", { class: "num", style: "font-size:20px" }, String(state.focusDays.filter(Boolean).length)), h("p", { class: "meta" }, "days with a lock-in"))),
+            bars(),
+            h("p", { class: "meta", style: "margin-top:6px" }, "Last 30 days")),
+          h("section", { class: "enter", style: "--i:5", "aria-label": "Consistency" },
+            h("div", { class: "sec-head" }, h("h2", { class: "section-title" }, "Consistency"), h("span", { class: "meta" }, "scheduled days only")),
+            state.habits.map((x) => {
+              const g = state.grids[x.slug];
+              const pct = Math.round((g.filter((s) => s === "done").length / g.filter((s) => s !== "off").length) * 100);
+              return h("div", { class: "habit-stat" }, h("span", {}, x.name), heat(x.slug), h("span", { class: "pct" }, `${pct}%`));
+            }))))));
+  });
+  Kit.demoBar();
+</script>
+</body>
+</html>

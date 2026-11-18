@@ -33,6 +33,18 @@ pub fn parse_iso_date(value: &str) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(part(1)? as i32, part(2)?, part(3)?)
 }
 
+/// Parse a wall-clock time of day, `H:MM` or `HH:MM` (24-hour), into zero-padded `HH:MM`. Not an
+/// instant: there is no timezone and no seconds.
+pub fn parse_time_of_day(s: &str) -> Option<String> {
+    let (h, m) = s.trim().split_once(':')?;
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    if !digits(h) || h.len() > 2 || m.len() != 2 || !digits(m) {
+        return None;
+    }
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
+}
+
 pub fn is_iso_date(value: &str) -> bool {
     parse_iso_date(value).is_some()
 }

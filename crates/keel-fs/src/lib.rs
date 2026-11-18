@@ -7,7 +7,9 @@
 
 mod bucket_ops;
 
-pub use bucket_ops::{MoveError, create_file, delete_bucket, move_task, rename_bucket};
+pub use bucket_ops::{
+    MoveError, create_file, delete_bucket, move_task, move_task_at, rename_bucket,
+};
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -94,6 +96,11 @@ const LAST_DELAY: Duration = Duration::from_millis(800);
 /// Today on the local calendar, the only date this format knows about (spec section 6).
 pub fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
+}
+
+/// The local time of day as `HH:MM`, for the display-only start of a focus session (spec section 6).
+pub fn now_hhmm() -> String {
+    chrono::Local::now().format("%H:%M").to_string()
 }
 
 /// Start a vault at `root`. A vault is identified by its `habits/` folder; everything else is
@@ -284,6 +291,14 @@ pub fn edit(
         return Ok(true);
     }
     Err(Error::KeptChanging(path.to_path_buf()))
+}
+
+/// Remove a file, waiting out the same transient locks as writes. A file already gone is fine.
+pub fn delete_file(path: &Path) -> Result<(), Error> {
+    match with_retry(|| fs::remove_file(path)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_error(path, e)),
+        _ => Ok(()),
+    }
 }
 
 enum Read {

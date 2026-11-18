@@ -66,6 +66,12 @@ A bucket is a Markdown file under `tasks/` (`School/Math` is `tasks/School/Math.
 stays the root. Moving a task writes it to the target file first, then removes it from the source,
 so a crash or a sync conflict can leave a double but never lose the task.
 
+### Only today's sessions can be edited
+
+Spec section 4 makes a past day immutable, so a logged lock-in session can be corrected or deleted
+only in today's file. Each edit is a one-line splice, found again by its line, minutes and label,
+and refused with "changed somewhere else" if the file moved underneath the screen.
+
 ### Sync is a filesystem problem, not a server problem
 
 The app ships no sync code and knows about no provider. It runs on top of Syncthing, iCloud Drive,
@@ -106,11 +112,9 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **Tasks are addressed by line and text.** The screen sends back the line number and text it
   showed; `locate_task` finds that task again if lines moved, and refuses to guess if it is gone or
   ambiguous. Ticking the wrong task is worse than asking the user to try again.
-- **One window, one screen.** Tasks, habits, the timer and stats all live in the main window,
-  on one screen with no page switching: a three-column grid from 60rem wide, stacked below it.
-  Stats load with a second `get_stats` call after the screen paints, so first paint stays fast.
-  Focus Mode folds the rest away instead of opening anything new. Two small windows are the
-  exceptions:
+- **One window, one screen.** Tasks, habits, the timer and the history all live in the main window,
+  on one grid of tiles with no page switching. Habit history loads with a second `habit_history`
+  call after the screen paints, so first paint stays fast. Two small windows are the exceptions:
   - the **drift card** (`ui/drift.html`), always on top, built by the watcher thread and
     destroyed when the drift is answered;
   - the optional **pop-out timer** (label `timer`, `ui/timer.html`), a frameless big clock for a
@@ -153,8 +157,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   `ci.yml` runs fmt, clippy, the tests and tsc on Ubuntu and Windows for every push and pull
   request. `release.yml` runs on a `v*` tag: it builds the NSIS installer on Windows and the
   .deb, .rpm and AppImage on Ubuntu 22.04 (the oldest supported, for the widest glibc reach),
-  renames them to fixed names (`Keel_x64-setup.exe`, `Keel_amd64.deb`, `Keel_x86_64.rpm`,
-  `Keel_amd64.AppImage`) so `releases/latest/download/...` links never change, and uploads them
+  renames them to fixed names (`Keel-Windows-Setup.exe`, `Keel-Linux-Ubuntu-Debian.deb`, `Keel-Linux-Fedora-openSUSE.rpm`,
+  `Keel-Linux-Any.AppImage`, plus a legacy `Keel_x64-setup.exe` copy until 0.5.0) so `releases/latest/download/...` links never change, and uploads them
   to the tag's release, creating it only if it is missing so hand-written notes survive. Run by
   hand with `dry_run`, it only keeps the files as workflow artifacts.
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
@@ -167,9 +171,31 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   ring, a 10 s timeout, no cookies, no identifiers beyond what any HTTPS request carries), reads
   `tag_name` and compares it as numbers (0.10.0 > 0.9.0). Any failure (no network, a timeout, a
   404 while the repository is private) shows "Couldn't check for updates".
-  **Download** opens `releases/latest/download/Keel_x64-setup.exe` in the browser; updates are
+  **Download** opens `releases/latest/download/Keel-Windows-Setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
+
+### The screen is a set of small modules
+
+`apps/desktop/src` compiles with `tsc` alone (strict, no bundler) to `ui/js/`:
+
+- `main.ts` wires Tauri events to the render loop; `app.ts` holds the current `Screen`, the
+  remembered view state (`keel-ui` in localStorage), `act()` (run a command, show the fresh
+  screen) and `render()`, which rebuilds the page and then restores scroll, focus and animation.
+- `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
+  due picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`
+  (the pointer drag engine, which calls back to commit).
+- `tiles/` has one file per tile (`hero`, `habits`, `tasks*`, `calendar`, `rhythm`, `sessions`,
+  `consistency`); `history.ts` caches `habit_history` for the calendar and the grid.
+- `settings.ts` is the drawer and `welcome.ts` the first-run and missing-folder screens.
+- `theme.ts` applies mode, background, accent and motion to every window, including the pop-out
+  timer and the drift card.
+
+The clock never re-renders the page: `show()` anchors the end time when a fresh screen arrives and
+only the clock text updates every 250 ms. Motion level comes from `html[data-motion]`.
+
+**Step suggestions are disabled in the screen** (issue #29): no button, no setting. `breakdown.rs`
+and its command stay in Rust so the feature can come back without a rewrite.
 
 ## Roadmap
 

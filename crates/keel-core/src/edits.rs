@@ -9,12 +9,12 @@
 //! replacing it atomically are the filesystem layer's job, not this module's.
 
 use crate::checkbox::{parse_checkbox, set_checkbox_done};
-use crate::daily::{Section, SectionName, entries_in, find_section, split_note};
+use crate::daily::{Section, SectionName, entries_in, find_section, focus_in, split_note};
 use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
 use crate::habit::normalise_key;
 use crate::habit::{Schedule, parse_habit};
-use crate::tasks::{DueFormat, format_task_line};
+use crate::tasks::{DueFormat, extract_due, format_due, format_task_line};
 use crate::text::{
     Doc, insert_lines, is_continuation, join_lines, one_line, remove_lines, split_lines,
 };
@@ -137,6 +137,16 @@ pub fn remove_task(text: &str, line_index: usize) -> EditResult {
     changed(&doc)
 }
 
+/// Remove the single line at `line_index`; every other line and line ending stays byte-identical.
+pub fn remove_line(text: &str, line_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    if line_index >= doc.lines.len() {
+        return unchanged(text);
+    }
+    remove_lines(&mut doc, line_index, line_index + 1);
+    changed(&doc)
+}
+
 /// Append an entry (as returned by `task_entry`) after the last task in the file, exactly where
 /// `append_task` would put a new task line.
 pub fn append_entry(text: &str, entry: &[String]) -> EditResult {
@@ -243,6 +253,8 @@ pub struct HabitFields {
     pub name: String,
     pub identity: Option<String>,
     pub minimum: Option<String>,
+    /// Already validated `HH:MM`, or `None`.
+    pub time: Option<String>,
     pub days: Option<Vec<crate::dates::Weekday>>,
     pub created: NaiveDate,
     pub cue: Option<String>,
@@ -257,6 +269,10 @@ pub fn new_habit_file(fields: &HabitFields) -> String {
         if let Some(v) = value.as_deref().filter(|v| !v.trim().is_empty()) {
             lines.push(format!("{key}: {}", yaml_scalar(v)));
         }
+    }
+    if let Some(t) = &fields.time {
+        // Quoted so a YAML 1.1 reader does not turn 07:30 into a number.
+        lines.push(format!("time: \"{t}\""));
     }
     match &fields.days {
         Some(days) if !days.is_empty() => lines.push(format!("days: {}", days_yaml(days))),
@@ -372,6 +388,9 @@ pub fn update_habit_file(text: &str, fields: &HabitFields) -> EditResult {
             changes.push((key, wanted.as_deref().map(yaml_scalar)));
         }
     }
+    if current.time != fields.time {
+        changes.push(("time", fields.time.as_ref().map(|t| format!("\"{t}\""))));
+    }
     let wanted = match &fields.days {
         Some(days) if !days.is_empty() => Schedule::Days(
             WEEKDAYS
@@ -446,17 +465,32 @@ pub fn habit_slug(name: &str, taken: &[String]) -> String {
         .unwrap()
 }
 
-/// Log a finished lock-in session as `- 25m` or `- 25m — label` under `## Focus`, after the last
-/// session already there, creating the section on the day's first session.
-pub fn append_focus(text: &str, minutes: u32, label: Option<&str>) -> EditResult {
+/// The writer form of a session line: `- 25m`, `- 25m — 21:46`, `- 25m — label` or
+/// `- 25m — 21:46 · label`.
+fn focus_line(minutes: u32, label: Option<&str>, start: Option<&str>) -> String {
+    let label = label
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty());
+    match (start, label) {
+        (Some(s), Some(l)) => format!("- {minutes}m — {s} · {l}"),
+        (Some(s), None) => format!("- {minutes}m — {s}"),
+        (None, Some(l)) => format!("- {minutes}m — {l}"),
+        (None, None) => format!("- {minutes}m"),
+    }
+}
+
+/// Log a finished lock-in session under `## Focus` (see `focus_line`), after the last session
+/// already there, creating the section on the day's first session.
+pub fn append_focus(
+    text: &str,
+    minutes: u32,
+    label: Option<&str>,
+    start: Option<&str>,
+) -> EditResult {
     if minutes == 0 {
         return unchanged(text);
     }
-    let label = label.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
-    let line = match label.filter(|l| !l.is_empty()) {
-        Some(label) => format!("- {minutes}m — {label}"),
-        None => format!("- {minutes}m"),
-    };
+    let line = focus_line(minutes, label, start);
     let mut doc = split_lines(text);
     match find_section(&doc, SectionName::Focus) {
         None => append_section(&mut doc, "Focus", line),
@@ -470,6 +504,53 @@ pub fn append_focus(text: &str, minutes: u32, label: Option<&str>) -> EditResult
             insert_lines(&mut doc, at, &[line]);
         }
     }
+    changed(&doc)
+}
+
+/// The line of the session the view showed, if it is still that session in `## Focus`.
+pub fn locate_focus(
+    text: &str,
+    line_index: usize,
+    minutes: u32,
+    label: Option<&str>,
+) -> Option<usize> {
+    let doc = split_lines(text);
+    let section = find_section(&doc, SectionName::Focus)?;
+    focus_in(&doc, Some(&section))
+        .iter()
+        .find(|e| e.line_index == line_index)
+        .filter(|e| e.minutes == minutes && e.label.as_deref() == label)
+        .map(|e| e.line_index)
+}
+
+/// Rewrite one session line in writer form, keeping its start time.
+pub fn set_focus(text: &str, line_index: usize, minutes: u32, label: Option<&str>) -> EditResult {
+    let mut doc = split_lines(text);
+    let start = find_section(&doc, SectionName::Focus)
+        .and_then(|s| {
+            focus_in(&doc, Some(&s))
+                .into_iter()
+                .find(|e| e.line_index == line_index)
+        })
+        .and_then(|e| e.start);
+    let Some(line) = doc.lines.get_mut(line_index).filter(|_| minutes > 0) else {
+        return unchanged(text);
+    };
+    let next = focus_line(minutes, label, start.as_deref());
+    if next == line.text {
+        return unchanged(text);
+    }
+    line.text = next;
+    changed(&doc)
+}
+
+/// Remove one session line.
+pub fn remove_focus(text: &str, line_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    if line_index >= doc.lines.len() {
+        return unchanged(text);
+    }
+    remove_lines(&mut doc, line_index, line_index + 1);
     changed(&doc)
 }
 
@@ -522,4 +603,99 @@ pub fn locate_step(text: &str, task_line: usize, task_raw: &str, step: &str) -> 
         (Some(i), None) => Some(i),
         _ => None,
     }
+}
+
+/// Move `span` so it sits before original line `dest` (outside `span`). Lines keep their own
+/// endings, except that the one with no ending (a file's last line) stays last, so no line is ever
+/// glued to the next.
+fn relocate(doc: &mut Doc, span: std::ops::Range<usize>, dest: usize) {
+    let len = span.len();
+    let block: Vec<_> = doc.lines.drain(span.clone()).collect();
+    let at = if dest > span.start { dest - len } else { dest };
+    doc.lines.splice(at..at, block);
+    let last = doc.lines.len() - 1;
+    if let Some(p) = doc.lines.iter().position(|l| l.ending.is_empty())
+        && p != last
+    {
+        doc.lines[p].ending = doc.lines[last].ending;
+        // A blank last line cannot be unterminated: the file then simply ends with a newline.
+        if !doc.lines[last].text.is_empty() {
+            doc.lines[last].ending = "";
+        }
+    }
+}
+
+/// Move the top-level task entry at `line_index` so it is the `to_index`-th task of the file
+/// (counted among the others; past the end means last). Unchanged when it is already there or the
+/// line is not a top-level task.
+pub fn move_entry(text: &str, line_index: usize, to_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(span) = entry_span(&doc, line_index) else {
+        return unchanged(text);
+    };
+    let tasks: Vec<usize> = (0..doc.lines.len())
+        .filter(|&i| parse_checkbox(&doc.lines[i].text).is_some_and(|b| b.is_top_level()))
+        .collect();
+    let others: Vec<usize> = tasks.iter().copied().filter(|&i| i != span.start).collect();
+    let to = to_index.min(others.len());
+    if tasks.iter().position(|&i| i == span.start) == Some(to) {
+        return unchanged(text);
+    }
+    let dest = match others.get(to) {
+        Some(&i) => i,
+        None => end_of_entry(&doc, others[to - 1], doc.lines.len()),
+    };
+    relocate(&mut doc, span, dest);
+    changed(&doc)
+}
+
+/// Move one step of the task at `task_line` so it is that task's `to_index`-th step (past the end
+/// means last). Unchanged when it is already there or `step_line` is not a step of that task.
+pub fn move_step(text: &str, task_line: usize, step_line: usize, to_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(task) = entry_span(&doc, task_line) else {
+        return unchanged(text);
+    };
+    let steps: Vec<usize> = (task.start + 1..task.end)
+        .filter(|&i| parse_checkbox(&doc.lines[i].text).is_some())
+        .collect();
+    let Some(rank) = steps.iter().position(|&i| i == step_line) else {
+        return unchanged(text);
+    };
+    let others: Vec<usize> = steps.iter().copied().filter(|&i| i != step_line).collect();
+    let to = to_index.min(others.len());
+    if rank == to {
+        return unchanged(text);
+    }
+    let dest = others.get(to).copied().unwrap_or(task.end);
+    relocate(&mut doc, step_line..step_line + 1, dest);
+    changed(&doc)
+}
+
+/// Replace, add or remove the due marker of the checkbox at `line_index`, keeping its indent,
+/// marker, status character and the rest of the text. Unchanged when the date is already that.
+pub fn set_task_due(
+    text: &str,
+    line_index: usize,
+    due: Option<NaiveDate>,
+    format: DueFormat,
+) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(line) = doc.lines.get_mut(line_index) else {
+        return unchanged(text);
+    };
+    let Some(b) = parse_checkbox(&line.text) else {
+        return unchanged(text);
+    };
+    let (body, old) = extract_due(b.text);
+    if old == due {
+        return unchanged(text);
+    }
+    let pad = if b.pad.is_empty() { " " } else { b.pad };
+    let mut next = format!("{}{}{}[{}]{pad}{body}", b.indent, b.marker, b.gap, b.status);
+    if let Some(due) = due {
+        next = format!("{} {}", next.trim_end(), format_due(due, format));
+    }
+    line.text = next;
+    changed(&doc)
 }

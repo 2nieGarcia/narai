@@ -9,7 +9,7 @@ use serde_json::Value;
 const LATEST: &str = "https://api.github.com/repos/2nieGarcia/keel/releases/latest";
 /// Every release uploads its installer under this same name, so the link never changes.
 pub const DOWNLOAD: &str =
-    "https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x64-setup.exe";
+    "https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Windows-Setup.exe";
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]

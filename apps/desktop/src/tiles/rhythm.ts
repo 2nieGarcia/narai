@@ -1,0 +1,64 @@
+// Today's lock-in sessions as a sawtooth: each session climbs to its length, then drops.
+import { today } from "../app.js";
+import { h } from "../ui/dom.js";
+import { fmtClock, parseIso } from "../ui/fmt.js";
+import type { TodayScreen } from "../types.js";
+import { elapsedMs } from "./hero.js";
+
+/** Local ms of a "HH:MM" start on the screen's date. */
+export function startMs(date: string, hhmm: string): number {
+  const [hh = 0, mm = 0] = hhmm.split(":").map(Number);
+  const d = parseIso(date);
+  d.setHours(hh, mm, 0, 0);
+  return d.getTime();
+}
+
+function chart(s: TodayScreen): string {
+  const now = Date.now();
+  const parts: { a: number; b: number; m: number; live?: boolean }[] = [];
+  for (const e of s.today.focus_log) {
+    if (!e.start) continue;
+    const a = startMs(s.today.date, e.start);
+    parts.push({ a, b: a + e.minutes * 60000, m: e.minutes });
+  }
+  parts.sort((p, q) => p.a - q.a);
+  const liveMs = s.focus ? elapsedMs(s.focus) : 0;
+  if (liveMs > 0) parts.push({ a: now - liveMs, b: now, m: liveMs / 60000, live: true });
+  const x0 = Math.min(...parts.map((p) => p.a), now - 3600000) - 15 * 60000;
+  // The clock may be set behind a logged session; widen the axis so nothing draws off the chart.
+  const x1 = Math.max(now, ...parts.map((p) => p.b));
+  const W = 600, H = 220, L = 34, B = 22, top = 10;
+  const yMax = Math.ceil(Math.max(90, ...parts.map((p) => p.m)) / 30) * 30;
+  const X = (t: number): number => L + ((t - x0) / (x1 - x0)) * (W - L - 8);
+  const Y = (m: number): number => H - B - (m / yMax) * (H - B - top);
+  let d = `M ${X(x0)} ${Y(0)}`;
+  for (const p of parts) {
+    d += ` L ${X(p.a)} ${Y(0)} Q ${X(p.a + (p.b - p.a) * 0.75)} ${Y(p.m * 0.15)} ${X(p.b)} ${Y(p.m)}`;
+    if (!p.live) d += ` L ${X(p.b)} ${Y(0)}`;
+  }
+  const area = `${d} L ${X(parts[parts.length - 1]?.b ?? now)} ${Y(0)} Z`;
+  const grid = Array.from({ length: yMax / 30 + 1 }, (_, i) => i * 30);
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Lock-in sessions through the day">
+    ${grid.map((g) => `<line x1="${L}" x2="${W - 8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1"/><text class="axis" x="0" y="${Y(g) + 3}">${g}m</text>`).join("")}
+    <path class="area" d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
+    <path class="line" pathLength="1" stroke-dasharray="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <line x1="${X(now)}" x2="${X(now)}" y1="${top}" y2="${H - B}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+    <text class="axis" x="${L}" y="${H - 6}">${fmtClock.format(new Date(x0))}</text>
+    <text class="axis" x="${W - 8}" y="${H - 6}" text-anchor="end">${fmtClock.format(new Date(x1))}</text></svg>`;
+}
+
+export function rhythmTile(s: TodayScreen): HTMLElement {
+  const n = s.today.focus_log.length;
+  return h("section", { class: "tile col-rhythm rhythm", "aria-label": "Session rhythm" },
+    h("div", { class: "tile-head" },
+      h("span", { class: "tile-title" }, "Session rhythm"),
+      h("span", { class: "mono faint", style: "font-size:12px" }, `${n} ${n === 1 ? "session" : "sessions"} today`)),
+    h("div", { class: "chart", html: chart(s) }));
+}
+
+// A running session grows with the clock: redraw only the chart, every 15 s.
+setInterval(() => {
+  const s = today();
+  const box = document.querySelector<HTMLElement>(".rhythm .chart");
+  if (s?.focus && box) box.innerHTML = chart(s);
+}, 15_000);

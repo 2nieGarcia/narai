@@ -3,28 +3,36 @@
 Habits, tasks and focus time, kept as plain Markdown files in a folder you own.
 
 No account. No subscription. No server. No telemetry: nothing about you, your vault or
-your use ever leaves your PC. (The optional task breakdown talks to a model running on this PC,
-never to the internet. The one request Keel makes to the internet is the **Check for updates**
+your use ever leaves your PC. (The one request Keel makes to the internet is the **Check for updates**
 button in Settings, only when you click it: one HTTPS `GET` asking GitHub for the latest version
 number.) If you delete the app, you still have a readable, hand-editable record of what you did
 every day.
 
-> **Status: 0.3.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
+> **Status: 0.4.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
 > folder synced or backed up. Not yet code-signed. "Keel" is a working title.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
-**[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x64-setup.exe)**
+**[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Windows-Setup.exe)**
 (about 3 MB). Linux:
-[.deb](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_amd64.deb) (Ubuntu, Debian,
-Mint), [.rpm](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x86_64.rpm) (Fedora,
-openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_amd64.AppImage)
+[.deb](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Ubuntu-Debian.deb) (Ubuntu, Debian,
+Mint), [.rpm](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Fedora-openSUSE.rpm) (Fedora,
+openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Any.AppImage)
 (any distro). Older versions and notes: [Releases](https://github.com/2nieGarcia/keel/releases).
+
+**Which file do I need?**
+
+| Your system | File |
+| --- | --- |
+| Windows 10 or 11 | `Keel-Windows-Setup.exe` |
+| Ubuntu, Debian, Mint | `Keel-Linux-Ubuntu-Debian.deb` |
+| Fedora, openSUSE | `Keel-Linux-Fedora-openSUSE.rpm` |
+| Any other Linux | `Keel-Linux-Any.AppImage` |
 
 ---
 
 ## Install
 
-1. Run the downloaded `Keel_x64-setup.exe`. It installs for your user only and needs no admin rights.
+1. Run the downloaded `Keel-Windows-Setup.exe`. It installs for your user only and needs no admin rights.
    Windows SmartScreen will warn that the publisher is unknown, because the installer is not
    code-signed yet: choose **More info → Run anyway**.
 2. A short welcome walks you through the first run, one step at a time, with **Back** on every
@@ -39,9 +47,9 @@ openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/downlo
 
 ### Linux
 
-- **Ubuntu, Debian, Mint:** `sudo apt install ./Keel_amd64.deb`
-- **Fedora, openSUSE:** `sudo dnf install ./Keel_x86_64.rpm` (or `sudo zypper install`)
-- **Any distro:** `chmod +x Keel_amd64.AppImage`, then run it.
+- **Ubuntu, Debian, Mint:** `sudo apt install ./Keel-Linux-Ubuntu-Debian.deb`
+- **Fedora, openSUSE:** `sudo dnf install ./Keel-Linux-Fedora-openSUSE.rpm` (or `sudo zypper install`)
+- **Any distro:** `chmod +x Keel-Linux-Any.AppImage`, then run it.
 
 Then pick a folder as above. What works depends on the desktop:
 
@@ -58,48 +66,72 @@ Then pick a folder as above. What works depends on the desktop:
 
 ## What it does
 
-Everything is on one screen. On a wide window it reads as three cards side by side: Habits,
-then Now and Tasks, then the last 30 days. On a narrow one the same cards stack.
+Everything is on one screen, made of tiles on a dark (or light) grid: the timer, Habits, a
+Calendar, Tasks, a chart of today's sessions, the sessions themselves, and a Consistency grid.
+On a wide window they sit side by side; on a narrow one they stack. Tiles fade in as you scroll to
+them, and the whole screen stays usable while you work in another window.
 
-- **Today.** The habits due today, each showing its two-minute version and the identity it builds,
-  plus your open tasks, with overdue and due-today ones first. Adding a task takes one click for
-  the date: **Today**, **Tomorrow**, **This week** (this Sunday), **No date**, or **Other…** to
-  pick one, then Enter.
-  Group tasks into **buckets** (School, School/Math) with **New bucket**; each is a file under
-  `tasks/`. Pick a bucket when adding a task, or move one later with **Move to…**.
-- **Habits.** Create them from Atomic Habits prompts: who this makes you, the two-minute version,
-  and when you will do it, right in the Habits card. Rename one and its history still counts;
-  archive one and nothing is deleted.
-- **Now.** The day opens on one thing to do, not a list: a habit you're about to miss twice,
-  then anything due, then the next open item. Everything else stays quietly below.
-- **Lock in.** 25, 50 or 90 minutes, in the same window. Focus Mode folds everything away except
-  the task and the clock, which you can make as big as the window (tick **Keep on top** to keep
-  it over other apps). Pauses don't count toward your time, and a long pause gets a gentle
-  "resume or finish?". If the PC sees no keyboard or mouse input for a while, Keel asks whether to
-  break the task down smaller. When it ends (or you stop early), the minutes are written to that
-  day's file. **Pop out** moves the clock into its own window you can drag to a second monitor and
-  resize; it reopens where you left it, and the main screen stays fully usable meanwhile.
-- **Pull me back.** During a lock-in, Keel checks the title of the window in front against a short
+- **Habits.** The habits due today, each showing its two-minute version and who you're becoming.
+  Create them from Atomic Habits prompts: who you're becoming, the two-minute version, and when
+  you will do it. Give a habit an optional time of day (for example 07:30) and Today lists the
+  timed ones first, earliest first. It is only a hint for order and display, not a reminder.
+  Rename one and its history still counts; archive one and nothing is deleted. Restore an archived
+  habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
+  keep it archived so they still count.
+- **Tasks.** Four views of the same tasks, switched in the tile header:
+  **Board** (a card per task, a column per bucket), **Folders** (a column per level, like a file
+  browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
+  by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
+  Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
+  bucket onto another to nest it. Set a due date from a small calendar with quick picks (Today,
+  Tomorrow, Weekend, Next week). Rename or delete a task (and its steps), or a single step; a
+  delete asks first. Ticks, moves, new dates and renames offer **Undo** in the notification.
+  In Settings, sub-buckets on the board either sit inside their parent's column (the default) or
+  get columns of their own.
+- **Timer.** Count up with no end, toward a daily goal of 1 to 16 hours you set in Settings, or
+  count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Give it a label
+  if you like. It is a plain timer: it does not pick a task for you. Pauses don't count toward
+  your time, and a long pause gets a gentle "resume or finish?". If the PC sees no keyboard or
+  mouse input for a while, Keel asks whether to break the task down smaller (it adds a task; it
+  does not suggest steps). When it ends, or you stop it, the minutes are written to that day's
+  file with the local time the session started. **Don't log** throws a session away, after asking
+  "Throw away N minutes?". Make the clock as big as the window, **Pop out** the clock into its own
+  window you can drag to a second monitor (it reopens where you left it), or keep it **on top** of
+  other apps.
+- **Pull me back.** During a timer, Keel checks the title of the window in front against a short
   list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
   icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
   on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Keel's
-  own window stays where it is. From then on the lock-in clock is paused, counting from the
-  moment you switched, until you click **Back to work** or **Resume**, so time on a distraction
-  is never logged as focus.
-  Nothing is blocked, closed, saved or sent anywhere, and nothing is checked outside a lock-in.
-- **Your settings.** Every threshold is yours to change in Settings: the idle check (default 5
-  minutes, 0 = off), the pause limit (5 minutes), the pull-back delay (20 seconds, 0 = at once),
-  whether the timer pauses while you drift (on), the distraction words, the clock size, the date a
-  new task starts with (No date or Today), and which local model suggests steps. A **Theme**
-  setting changes the look of every Keel window at once: System (the default, light or dark
-  following Windows), Keel light, Keel dark, Paper, Midnight, Forest, Ocean, Sunset, High
-  contrast or Mono.
-- **First steps.** Add a task and a small language model on your own PC (through
-  [Ollama](https://ollama.com)) suggests 3–5 tiny first steps under it. You edit, remove or add
-  your own before anything is saved; they become indented checkboxes in `tasks.md`. Optional:
-  install Ollama, then run `ollama pull llama3.2:1b`.
-- **Stats.** Always in view in their own card. The last 30 days: each habit's completion rate over the days it was scheduled, a
-  day-by-day grid, and your focus time per day.
+  own window stays where it is. From then on the clock is paused, counting from the moment you
+  switched, until you click **Back to work** or **Resume**, so time on a distraction is never
+  logged as focus. Nothing is blocked, closed, saved or sent anywhere, and nothing is checked
+  while the timer is off.
+- **Calendar.** A month grid. Each day is shaded by the share of that day's habits you did, and a
+  dot marks a day with an open task due. Click a day to see what is due and how many habits were
+  done. The arrows slide to the previous or next month.
+- **Session rhythm and Today's sessions.** A chart of today's sessions through the day: each
+  session climbs to its length and drops, and a running one grows live. Below it, the list, newest
+  or longest first. Edit a session's minutes or label, or delete it (only today's: past days are
+  read-only). Sessions logged without a start time are listed but left off the chart.
+- **Consistency.** A GitHub-style grid for the last 12 weeks, 26 weeks or a year. It shows all
+  habits (each day shaded by the share of scheduled habits done) or one habit (done, missed or not
+  scheduled). Beside it: the percentage of scheduled days done, the number of ticks, and a rate bar
+  per habit; click one to show just that habit. There are no streaks, on purpose.
+- **Notifications.** Short messages for what just happened, bottom right by default; Settings can
+  move them to a pill on the floating timer or to the top, and set how long they stay (errors
+  stay until closed).
+- **Settings.** Everything is yours to change, and changes apply to every Keel window at once.
+  Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the dark
+  background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono) and
+  motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
+  down, default length, daily goal, clock size, the floating timer and keeping it on top.
+  Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
+  pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you drift (on) and the
+  distraction words. Tasks and calendar: the date a new task starts with (No date or Today), the
+  first day of the week and how sub-buckets show on the board. Also the folder, and opening at
+  sign-in.
+- **Step suggestions are on hold.** Keel used to suggest first steps for a new task using a small
+  model running on your PC. That is switched off for now while it is reworked; add steps by hand.
 - **Updates.** Settings shows the installed version. **Check for updates** sends one
   `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with the header
   `User-Agent: Keel/<version>` and nothing else about you, your vault or your use. It runs only
@@ -116,10 +148,9 @@ disappears the moment you're back.
 
 - Windows and Linux only. The Windows installer is not code-signed, so SmartScreen warns on
   first run. On Linux, drift detection needs an X11 session (see [Linux](#linux)).
-- No calendar or events yet, no recurring tasks, and no way to delete a task from the app (edit
-  `tasks.md` by hand).
+- No calendar events yet, and no recurring tasks.
 - Past days are read-only in the app. To fix a forgotten tick, edit that day's file.
-- Step suggestions need [Ollama](https://ollama.com) installed; without it, add steps by hand.
+- Step suggestions are on hold: add steps by hand.
 - Keel opens a few seconds after you sign in, because Windows delays sign-in apps.
 
 ## Your files

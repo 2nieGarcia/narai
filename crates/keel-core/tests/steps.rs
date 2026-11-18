@@ -1,6 +1,6 @@
 //! A task's steps: indented checkboxes directly under it (spec section 5).
 
-use keel_core::edits::{add_steps, locate_step};
+use keel_core::edits::{add_steps, locate_step, remove_line};
 use keel_core::tasks::{Step, parse_tasks};
 
 fn step(text: &str, done: bool, line_index: usize) -> Step {
@@ -58,4 +58,23 @@ fn locate_step_finds_the_step_under_its_own_task_even_if_another_task_has_the_sa
     let moved = format!("- [ ] New\n{text}");
     assert_eq!(locate_step(&moved, 2, "B", "Open the doc"), Some(4));
     assert_eq!(locate_step(text, 2, "B", "Missing"), None);
+}
+
+#[test]
+fn remove_line_on_a_step_keeps_the_task_and_other_steps() {
+    let text = "- [ ] Write essay
+    - [x] Open the doc
+    - [ ] Pick a title
+- [ ] Call bank
+";
+    let result = remove_line(text, 1);
+    assert!(result.changed);
+    assert_eq!(
+        result.text,
+        "- [ ] Write essay
+    - [ ] Pick a title
+- [ ] Call bank
+"
+    );
+    assert!(!remove_line(text, 9).changed);
 }

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keel · C · Rail</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* Rail: one view at a time, a sidebar to switch, and lock-in docked at the bottom. */
+  .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+  .rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 24px; padding: 24px 16px; border-right: 1px solid var(--line); background: var(--surface-2); }
+  .brand { font: 400 22px/1 var(--serif); letter-spacing: -0.02em; color: var(--strong); padding: 0 8px; }
+  .rail .date { padding: 0 8px; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; color: var(--muted); text-align: left; }
+  .nav button:hover { background: var(--hover); color: var(--text); }
+  .nav button[aria-current="page"] { background: var(--surface); color: var(--strong); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; }
+  .nav .n { margin-left: auto; font: 12px var(--mono); color: var(--faint); }
+  .rail .foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
+  .main { min-width: 0; display: flex; flex-direction: column; }
+  .view { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 48px 40px 160px; }
+  .view-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 24px; }
+  .block + .block { margin-top: 32px; }
+  .block > .eyebrow { display: block; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .dock { position: sticky; bottom: 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+  .dock-inner { max-width: 760px; margin: 0 auto; padding: 12px 40px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .settings .field { display: grid; grid-template-columns: 14rem 1fr; gap: 6px 24px; padding: 16px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .settings .field .meta { grid-column: 2; }
+  .archived .row-item { align-items: center; }
+  @media (max-width: 820px) {
+    .shell { grid-template-columns: 1fr; }
+    .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .rail .date, .rail .foot { display: none; }
+    .nav { flex-direction: row; overflow-x: auto; }
+    .nav .n, .nav kbd { display: none; }
+    .view { padding: 24px 16px 200px; }
+    .dock-inner { padding: 12px 16px; }
+    .settings .field { grid-template-columns: 1fr; }
+    .settings .field .meta { grid-column: 1; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="kit.js"></script>
+<script>
+  const { h, state, mount, update, render, habitRow, taskRow, bucketTree, addTask, launcher, bars, heat, parse, dayName, longDate, hours, icon, listbox, toast, checkbox } = Kit;
+  const app = document.getElementById("app");
+  let view = "today";
+  const archived = [{ slug: "floss", name: "Floss", days: "Mon, Wed, Fri" }];
+  let confirmDelete = null;
+  const prefs = { theme: "system", due: "none", idle: 20, pause: 15 };
+
+  const VIEWS = [["today", "Today", "1"], ["tasks", "Tasks", "2"], ["habits", "Habits", "3"], ["stats", "Stats", "4"]];
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, textarea, [role=combobox], .lb-pop") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const hit = VIEWS.find((v) => v[2] === e.key);
+    if (hit) { view = hit[0]; render(); }
+  });
+
+  /** Today as an agenda: what's due, then habits by time of day (#20), then anything-time. */
+  function todayView() {
+    const due = state.tasks.filter((t) => !t.done && t.due && t.due <= state.today);
+    const part = (x) => (!x.time ? "Any time" : x.time < "12:00" ? "Morning" : x.time < "17:00" ? "Afternoon" : "Evening");
+    const groups = ["Morning", "Afternoon", "Evening", "Any time"].map((p) => [p, state.habits.filter((x) => part(x) === p).sort((a, b) => (a.time || "").localeCompare(b.time || ""))]);
+    return [
+      h("div", { class: "view-head" }, h("div", {}, h("h1", { class: "display" }, dayName.format(parse(state.today))), h("p", { class: "meta" }, longDate.format(parse(state.today))))),
+      due.length > 0 && h("section", { class: "block enter" }, h("span", { class: "eyebrow" }, "Due"), h("ul", { class: "list" }, due.map((t) => taskRow(t, { showBucket: true })))),
+      ...groups.filter(([, xs]) => xs.length).map(([p, xs], i) =>
+        h("section", { class: "block enter", style: `--i:${i + 1}` }, h("span", { class: "eyebrow" }, p), h("ul", { class: "list" }, xs.map((x) => habitRow(x))))),
+    ];
+  }
+
+  function tasksView() {
+    const done = state.tasks.filter((t) => t.done);
+    return [
+      h("div", { class: "view-head" }, h("h1", { class: "title", style: "font-size:28px" }, "Tasks"), h("button", { class: "btn ghost sm" }, icon("plus"), "New bucket")),
+      h("div", { style: "margin-bottom:16px" }, addTask()),
+      bucketTree(),
+      done.length > 0 && h("details", { class: "fold", style: "margin-top:16px" }, h("summary", {}, h("span", { class: "pm" }), "Done", h("span", { class: "count" }, String(done.length))), h("ul", { class: "list" }, done.map((t) => taskRow(t, { showBucket: true })))),
+    ];
+  }
+
+  function habitsView() {
+    return [
+      h("div", { class: "view-head" }, h("h1", { class: "title", style: "font-size:28px" }, "Habits"), h("button", { class: "btn primary" }, icon("plus"), "New habit")),
+      h("ul", { class: "list" }, state.habits.map((x) => h("li", { class: "row-item", style: "align-items:center" },
+        h("span", { class: "time" }, x.time || "—"),
+        h("div", { class: "body" }, h("span", { class: "name" }, x.name), h("span", { class: "sub" }, "Every day", x.identity && h("span", { class: "why" }, "· " + x.identity))),
+        h("button", { class: "btn sm" }, "Edit")))),
+      h("section", { class: "block archived" }, h("span", { class: "eyebrow" }, `Archived (${archived.length})`),
+        h("ul", { class: "list" }, archived.map((x) => h("li", { class: "row-item", style: "flex-wrap:wrap" },
+          h("div", { class: "body" }, h("span", { class: "name" }, x.name), h("span", { class: "sub" }, x.days)),
+          h("button", { class: "btn sm", onclick: () => { archived.splice(archived.indexOf(x), 1); toast({ title: `${x.name} restored` }); render(); } }, "Restore"),
+          h("button", { class: "btn sm danger", onclick: () => { confirmDelete = x.slug; render(); } }, "Delete…"),
+          confirmDelete === x.slug && h("div", { class: "confirm", role: "alert", style: "flex-basis:100%" },
+            h("span", { style: "flex:1" }, `Delete the file habits/${x.slug}.md? This can't be undone.`),
+            h("button", { class: "btn primary", onclick: () => { confirmDelete = null; toast({ kind: "error", title: "Can't delete Floss", body: "It has ticks from the last 30 days. Keep it archived so they still count." }); render(); } }, "Delete"),
+            h("button", { class: "btn", onclick: () => { confirmDelete = null; render(); } }, "Keep")))))),
+    ];
+  }
+
+  function statsView() {
+    const minutes = state.sessions.reduce((a, s) => a + s.minutes, 0);
+    return [
+      h("div", { class: "view-head" }, h("h1", { class: "title", style: "font-size:28px" }, "Last 30 days"), h("span", { class: "meta" }, "No streaks, on purpose")),
+      h("section", { class: "block" }, h("span", { class: "eyebrow" }, "Lock-in"),
+        h("div", { style: "display:flex;gap:32px;margin:16px 0" },
+          h("div", {}, h("span", { class: "num" }, hours(minutes)), h("p", { class: "meta" }, "today")),
+          h("div", {}, h("span", { class: "num" }, hours(state.focusDays.slice(-7).reduce((a, b) => a + b, 0))), h("p", { class: "meta" }, "this week"))),
+        bars(),
+        h("ul", { class: "list", style: "margin-top:16px" }, state.sessions.map((s) => h("li", { class: "row-item", style: "align-items:center" },
+          h("span", { class: "time" }, `${s.minutes}m`), h("div", { class: "body" }, h("span", {}, s.label || "Lock-in")),
+          h("div", { class: "tools" }, h("button", { class: "btn icon", "aria-label": "Edit session" }, icon("edit")), h("button", { class: "btn icon", "aria-label": "Delete session", onclick: () => { const i = state.sessions.indexOf(s); update(() => state.sessions.splice(i, 1)); toast({ title: "Session deleted", body: `${s.minutes}m · ${s.label || "Lock-in"}`, action: { label: "Undo", run: () => update(() => state.sessions.splice(i, 0, s)) } }); } }, icon("trash"))))))),
+      h("section", { class: "block" }, h("span", { class: "eyebrow" }, "Consistency (scheduled days)"),
+        h("div", { style: "display:flex;flex-direction:column;gap:12px;margin-top:12px" }, state.habits.map((x) => h("div", {}, h("p", { class: "meta", style: "margin-bottom:4px" }, x.name), heat(x.slug))))),
+    ];
+  }
+
+  const THEMES = [["system", "System", "linear-gradient(135deg,#f7f6f3 50%,#191919 50%)"], ["light", "Light", "#f7f6f3"], ["dark", "Dark", "#191919"], ["paper", "Paper", "#f4efe4"], ["forest", "Forest", "#2e5e2a"], ["ocean", "Ocean", "#1d5f8a"], ["sunset", "Sunset", "#a8432a"], ["high-contrast", "High contrast", "#000"]];
+  function settingsView() {
+    const field = (label, control, hint) => h("div", { class: "field" }, h("span", {}, label), control, hint && h("span", { class: "meta" }, hint));
+    return [
+      h("div", { class: "view-head" }, h("h1", { class: "title", style: "font-size:28px" }, "Settings")),
+      h("div", { class: "settings" },
+        field("Theme", listbox(THEMES.map(([v, l, s]) => ({ value: v, label: l, swatch: s })), { label: "Theme", value: prefs.theme, width: "16rem", onChange: (v) => { prefs.theme = v; if (v === "light" || v === "dark" || v === "system") Kit.setTheme(v); toast({ title: "Theme changed", body: "Every Keel window follows at once." }); render(); } }), "Applies to every Keel window."),
+        field("New tasks are due", listbox([{ value: "none", label: "No date" }, { value: "today", label: "Today" }], { label: "Default due date", value: prefs.due, width: "16rem", onChange: (v) => { prefs.due = v; render(); } }), "The date buttons under the task box change it for one task."),
+        field("Ask \u201cstill working?\u201d after", h("span", {}, h("input", { class: "input minutes", type: "number", value: prefs.idle }), h("span", { class: "meta" }, "  idle minutes")), "Counts input anywhere on the PC. 0 turns it off."),
+        field("Ask to resume after", h("span", {}, h("input", { class: "input minutes", type: "number", value: prefs.pause }), h("span", { class: "meta" }, "  minutes paused")), "0 turns it off."),
+        field("Folder", h("code", { class: "mono meta" }, "C:\\Users\\you\\OneDrive\\Keel"), null)),
+    ];
+  }
+
+  mount(() => {
+    const open = state.tasks.filter((t) => !t.done).length;
+    const count = { today: state.habits.filter((x) => !x.done).length + state.tasks.filter((t) => !t.done && t.due && t.due <= state.today).length, tasks: open, habits: state.habits.length, stats: "" };
+    const now = Kit.nowItem();
+    const body = { today: todayView, tasks: tasksView, habits: habitsView, stats: statsView, settings: settingsView }[view]();
+    app.replaceChildren(h("div", { class: "shell" },
+      h("aside", { class: "rail" },
+        h("div", { class: "brand" }, "Keel"),
+        h("nav", { class: "nav", "aria-label": "Views" }, VIEWS.map(([id, label, key]) =>
+          h("button", { "aria-current": view === id ? "page" : null, onclick: () => { view = id; render(); } }, label, h("span", { class: "n" }, String(count[id])), h("kbd", {}, key)))),
+        h("div", { class: "foot nav" },
+          h("button", { "aria-current": view === "settings" ? "page" : null, onclick: () => { view = "settings"; render(); } }, icon("gear"), "Settings"),
+          h("button", {}, icon("folder"), "Open folder"))),
+      h("div", { class: "main" },
+        h("main", { class: "view" }, ...body),
+        h("div", { class: "dock", "aria-label": "Lock in" }, h("div", { class: "dock-inner" }, h("span", { class: "eyebrow" }, "Lock in"), launcher({ suggested: now && now.value }))))));
+  });
+  Kit.demoBar();
+</script>
+</body>
+</html>

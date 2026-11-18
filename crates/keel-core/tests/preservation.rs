@@ -9,7 +9,8 @@ use std::collections::HashMap;
 
 use keel_core::checkbox::parse_checkbox;
 use keel_core::edits::{
-    EditResult, append_task, remove_task, set_habit_done, set_line_done, set_task_text, task_entry,
+    EditResult, append_task, move_entry, remove_line, remove_task, set_habit_done, set_line_done,
+    set_task_text, task_entry,
 };
 use keel_core::tasks::DueFormat;
 use keel_core::text::{join_lines, split_lines};
@@ -292,10 +293,96 @@ proptest! {
             prop_assert_eq!(result.text, text);
             return Ok(());
         }
-        let after = split_lines(&result.text);
-        let mut expected = before.lines.clone();
-        expected.drain(target..target + entry.len());
-        prop_assert_eq!(after.bom, before.bom);
-        prop_assert_eq!(after.lines, expected);
+        let mut expected = before.clone();
+        expected.lines.drain(target..target + entry.len());
+        // Compare bytes, not a re-parse: a stray U+FEFF that becomes the first character after the
+        // removal reads back as a byte-order mark, though every byte is exactly right.
+        prop_assert_eq!(result.text, join_lines(&expected));
     }
+
+    #[test]
+    fn remove_line_drops_exactly_that_line(text in document(), raw_index in any::<usize>()) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+        let mut expected = before.clone();
+        expected.lines.remove(target);
+        prop_assert_eq!(remove_line(&text, target).text, join_lines(&expected));
+    }
+}
+
+/// A stray U+FEFF at the start of a later line must survive the removal of the lines before it.
+#[test]
+fn removing_the_first_line_keeps_a_stray_bom_that_follows() {
+    let text = "- [ ] Read\n\u{feff}\n# 2026-09-08\n";
+    assert_eq!(remove_line(text, 0).text, "\u{feff}\n# 2026-09-08\n");
+    assert_eq!(remove_task(text, 0).text, "\u{feff}\n# 2026-09-08\n");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn move_entry_only_permutes_whole_entries(
+        text in document(),
+        raw_index in any::<usize>(),
+        to in 0usize..8,
+    ) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+        let entry = task_entry(&text, target);
+        let result = move_entry(&text, target, to);
+        if entry.is_empty() {
+            prop_assert!(!result.changed);
+            prop_assert_eq!(result.text, text);
+            return Ok(());
+        }
+        let mut after = split_lines(&result.text);
+        // A stray U+FEFF moved to the very start reads back as a byte-order mark, but it is still
+        // that line's own text: put it back before comparing.
+        if after.bom && !before.bom {
+            after.bom = false;
+            if let Some(first) = after.lines.first_mut() {
+                first.text.insert(0, '﻿');
+            }
+        }
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines.len(), before.lines.len());
+        // A newline is never dropped: only a file that lacked one may still lack it.
+        prop_assert!(
+            !after.lines.last().is_some_and(|l| l.ending.is_empty())
+                || before.lines.last().is_some_and(|l| l.ending.is_empty())
+        );
+        // The result is the rest of the lines, in their old order, with the whole entry
+        // somewhere inside.
+        let mut rest = texts(&text);
+        rest.drain(target..target + entry.len());
+        let got: Vec<String> = after.lines.iter().map(|l| l.text.clone()).collect();
+        let n = entry.len();
+        let ok = (0..=got.len() - n).any(|s| {
+            got[s..s + n] == entry[..] && {
+                let mut r = got.clone();
+                r.drain(s..s + n);
+                r == rest
+            }
+        });
+        prop_assert!(ok);
+    }
+}
+
+/// Moving the first task below a stray U+FEFF line keeps every byte; the U+FEFF just ends up first.
+#[test]
+fn moving_the_first_task_past_a_stray_bom_keeps_the_bytes() {
+    let text = "- [ ] Read
+﻿
+- [ ] Write
+";
+    assert_eq!(
+        move_entry(text, 0, 1).text,
+        "﻿
+- [ ] Write
+- [ ] Read
+"
+    );
 }

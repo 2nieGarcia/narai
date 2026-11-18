@@ -7,7 +7,8 @@ use keel_core::dates::{NaiveDate, parse_iso_date};
 use keel_core::habit::{Habit, parse_habit};
 use keel_core::tasks::{DueFormat, parse_tasks};
 use keel_core::vault::{
-    Config, FocusDay, OrphanLine, Vault, history_start, parse_config, stats, today_view,
+    Config, FocusDay, OrphanLine, Vault, habit_has_history, history_start, parse_config, stats,
+    today_view,
 };
 
 fn date(s: &str) -> NaiveDate {
@@ -68,6 +69,21 @@ fn today_lists_only_non_archived_habits_scheduled_today_with_done_and_nudge() {
     );
     assert_eq!(view.habits[0].minimum.as_deref(), Some("2 pages"));
     assert_eq!(view.habits[0].identity.as_deref(), Some("A reader"));
+}
+
+#[test]
+fn today_orders_timed_habits_first_earliest_first_then_untimed_in_file_order() {
+    let mut vault = vault();
+    vault.habits = vec![
+        habit("---\ntype: habit\nname: A\n---\n", "a"),
+        habit("---\ntype: habit\nname: B\ntime: \"21:00\"\n---\n", "b"),
+        habit("---\ntype: habit\nname: C\n---\n", "c"),
+        habit("---\ntype: habit\nname: D\ntime: \"07:30\"\n---\n", "d"),
+    ];
+    let view = today_view(&vault, date("2026-09-09"));
+    let names: Vec<&str> = view.habits.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["D", "B", "A", "C"]);
+    assert_eq!(view.habits[0].time.as_deref(), Some("07:30"));
 }
 
 #[test]
@@ -233,4 +249,44 @@ fn stats_total_focus_per_day_this_week_from_monday_and_count_open_tasks() {
     assert_eq!(stats.sessions, 3);
     assert_eq!(stats.open_tasks, 4);
     assert_eq!(stats.habits[0].created, Some(date("2026-09-01")));
+}
+
+#[test]
+fn habit_has_history_counts_ticked_unticked_and_alias_lines() {
+    let mut v = Vault::default();
+    v.habits.push(habit(
+        "---
+type: habit
+name: Read
+aliases: [Reading]
+---
+",
+        "read",
+    ));
+    v.habits.push(habit(
+        "---
+type: habit
+name: Run
+---
+",
+        "run",
+    ));
+    v.habits.push(habit(
+        "---
+type: habit
+name: Swim
+---
+",
+        "swim",
+    ));
+    v.days.push(parse_daily(
+        "## Habits
+- [x] Reading
+- [ ] Run
+",
+        date("2026-09-06"),
+    ));
+    assert!(habit_has_history(&v, "read"), "ticked, via alias");
+    assert!(habit_has_history(&v, "run"), "unticked line still counts");
+    assert!(!habit_has_history(&v, "swim"));
 }

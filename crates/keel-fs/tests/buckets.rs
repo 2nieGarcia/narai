@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use keel_core::dates::NaiveDate;
 use keel_fs::{
-    Error, MoveError, create_file, create_vault, delete_bucket, load, move_task, rename_bucket,
+    Error, MoveError, create_file, create_vault, delete_bucket, load, move_task, move_task_at,
+    rename_bucket,
 };
 
 /// A unique vault under the system temp dir, removed on drop.
@@ -340,4 +341,25 @@ fn delete_a_folder_only_bucket() {
     .unwrap();
     assert!(!dir.path("tasks/Empty").exists());
     assert!(!dir.path("tasks.md").exists());
+}
+
+#[test]
+fn move_task_at_places_the_task_at_the_index() {
+    let dir = TempDir::new();
+    dir.write("tasks.md", "# Tasks\n- [ ] a\n    - [ ] s\n- [ ] b\n");
+    dir.write("tasks/S.md", "# S\n- [ ] x\n- [ ] y\n");
+    move_task_at(
+        &dir.path("tasks.md"),
+        1,
+        "a",
+        &dir.path("tasks/S.md"),
+        "# S\n",
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(dir.read("tasks.md"), "# Tasks\n- [ ] b\n");
+    assert_eq!(
+        dir.read("tasks/S.md"),
+        "# S\n- [ ] x\n- [ ] a\n    - [ ] s\n- [ ] y\n"
+    );
 }

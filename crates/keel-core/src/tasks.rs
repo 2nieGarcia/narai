@@ -71,7 +71,7 @@ pub fn extract_due(raw_text: &str) -> (String, Option<NaiveDate>) {
     (raw_text.trim().to_string(), None)
 }
 
-fn format_due(due: NaiveDate, format: DueFormat) -> String {
+pub(crate) fn format_due(due: NaiveDate, format: DueFormat) -> String {
     match format {
         DueFormat::Plain => format!("(due {due})"),
         DueFormat::Emoji => format!("{CALENDAR} {due}"),
