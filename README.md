@@ -8,22 +8,31 @@ button in Settings, only when you click it: one HTTPS `GET` asking GitHub for th
 number.) If you delete the app, you still have a readable, hand-editable record of what you did
 every day.
 
-> **Status: 0.3.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
+> **Status: 0.4.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
 > folder synced or backed up. Not yet code-signed. "Keel" is a working title.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
-**[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x64-setup.exe)**
+**[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Windows-Setup.exe)**
 (about 3 MB). Linux:
-[.deb](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_amd64.deb) (Ubuntu, Debian,
-Mint), [.rpm](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_x86_64.rpm) (Fedora,
-openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/download/Keel_amd64.AppImage)
+[.deb](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Ubuntu-Debian.deb) (Ubuntu, Debian,
+Mint), [.rpm](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Fedora-openSUSE.rpm) (Fedora,
+openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Any.AppImage)
 (any distro). Older versions and notes: [Releases](https://github.com/2nieGarcia/keel/releases).
+
+**Which file do I need?**
+
+| Your system | File |
+| --- | --- |
+| Windows 10 or 11 | `Keel-Windows-Setup.exe` |
+| Ubuntu, Debian, Mint | `Keel-Linux-Ubuntu-Debian.deb` |
+| Fedora, openSUSE | `Keel-Linux-Fedora-openSUSE.rpm` |
+| Any other Linux | `Keel-Linux-Any.AppImage` |
 
 ---
 
 ## Install
 
-1. Run the downloaded `Keel_x64-setup.exe`. It installs for your user only and needs no admin rights.
+1. Run the downloaded `Keel-Windows-Setup.exe`. It installs for your user only and needs no admin rights.
    Windows SmartScreen will warn that the publisher is unknown, because the installer is not
    code-signed yet: choose **More info → Run anyway**.
 2. A short welcome walks you through the first run, one step at a time, with **Back** on every
@@ -38,9 +47,9 @@ openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/downlo
 
 ### Linux
 
-- **Ubuntu, Debian, Mint:** `sudo apt install ./Keel_amd64.deb`
-- **Fedora, openSUSE:** `sudo dnf install ./Keel_x86_64.rpm` (or `sudo zypper install`)
-- **Any distro:** `chmod +x Keel_amd64.AppImage`, then run it.
+- **Ubuntu, Debian, Mint:** `sudo apt install ./Keel-Linux-Ubuntu-Debian.deb`
+- **Fedora, openSUSE:** `sudo dnf install ./Keel-Linux-Fedora-openSUSE.rpm` (or `sudo zypper install`)
+- **Any distro:** `chmod +x Keel-Linux-Any.AppImage`, then run it.
 
 Then pick a folder as above. What works depends on the desktop:
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 beta — November 2026
+
+A redesigned dark screen, a timer that counts up or down toward a daily goal, four ways to browse tasks with drag and drop, a year-long consistency grid and calendar, and appearance settings. Your files stay compatible: the format only gains optional fields.
 
 ### New
 
@@ -40,6 +42,7 @@
 
 ### Changed
 
+- Installers are now named for the system they are for: `Keel-Windows-Setup.exe`, `Keel-Linux-Ubuntu-Debian.deb`, `Keel-Linux-Fedora-openSUSE.rpm` and `Keel-Linux-Any.AppImage`. `Keel_x64-setup.exe` stays one more release so Keel 0.3.0's Download button keeps working.
 - Step suggestions from the local model are on hold: the screen no longer offers them, and the
   Settings fields for the model and automatic steps are gone. The code stays in place for later.
   ([#29](https://github.com/2nieGarcia/keel/issues/29))
