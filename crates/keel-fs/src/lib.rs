@@ -96,6 +96,11 @@ pub fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
+/// The local time of day as `HH:MM`, for the display-only start of a focus session (spec section 6).
+pub fn now_hhmm() -> String {
+    chrono::Local::now().format("%H:%M").to_string()
+}
+
 /// Start a vault at `root`. A vault is identified by its `habits/` folder; everything else is
 /// created lazily on first use (spec section 2).
 pub fn create_vault(root: &Path) -> Result<(), Error> {

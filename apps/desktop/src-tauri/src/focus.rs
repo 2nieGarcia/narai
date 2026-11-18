@@ -52,6 +52,8 @@ pub struct Session {
     pub idle_nudged: bool,
     /// The user ticked "Keep on top".
     pub pinned: bool,
+    /// Local wall-clock `HH:MM` when the session began, written to the log line.
+    pub started_at: String,
     started: Instant,
     paused_total: Duration,
     paused_since: Option<Instant>,
@@ -87,6 +89,7 @@ impl Session {
             drift_since: None,
             idle_nudged: false,
             pinned: false,
+            started_at: keel_fs::now_hhmm(),
             started: now,
             paused_total: Duration::ZERO,
             paused_since: None,

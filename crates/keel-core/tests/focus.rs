@@ -16,6 +16,7 @@ fn entry(line_index: usize, minutes: u32, label: Option<&str>) -> FocusEntry {
         line_index,
         minutes,
         label: label.map(Into::into),
+        start: None,
     }
 }
 
@@ -37,9 +38,9 @@ fn parse_daily_reads_focus_entries_in_every_form_a_person_would_type() {
 #[test]
 fn append_focus_creates_the_section_lazily_and_writes_the_one_conservative_form() {
     let text = new_daily_file(date("2026-11-10"));
-    let first = append_focus(&text, 25, None);
+    let first = append_focus(&text, 25, None, None);
     assert_eq!(first.text, "# 2026-11-10\n\n## Focus\n- 25m\n");
-    let second = append_focus(&first.text, 50, Some(" Write chapter 3 "));
+    let second = append_focus(&first.text, 50, Some(" Write chapter 3 "), None);
     assert_eq!(
         second.text,
         "# 2026-11-10\n\n## Focus\n- 25m\n- 50m — Write chapter 3\n"
@@ -50,14 +51,14 @@ fn append_focus_creates_the_section_lazily_and_writes_the_one_conservative_form(
 fn append_focus_goes_after_the_last_session_even_when_other_sections_follow() {
     let text = "## Focus\r\n- 25m\r\n\r\n## Notes\r\nHi\r\n";
     assert_eq!(
-        append_focus(text, 5, None).text,
+        append_focus(text, 5, None, None).text,
         "## Focus\r\n- 25m\r\n- 5m\r\n\r\n## Notes\r\nHi\r\n"
     );
 }
 
 #[test]
 fn append_focus_writes_nothing_for_zero_minutes() {
-    assert!(!append_focus("## Focus\n", 0, None).changed);
+    assert!(!append_focus("## Focus\n", 0, None, None).changed);
 }
 
 #[test]
@@ -158,7 +159,7 @@ proptest! {
     #[test]
     fn append_focus_keeps_every_existing_line(lines in prop::collection::vec("[^\\r\\n]{0,12}", 0..12), minutes in 1u32..600) {
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
-        let result = append_focus(&text, minutes, Some("x"));
+        let result = append_focus(&text, minutes, Some("x"), None);
         let before: Vec<String> = split_lines(&text).lines.into_iter().map(|l| l.text).collect();
         let after: Vec<String> = split_lines(&result.text).lines.into_iter().map(|l| l.text).collect();
         // Every original line survives, in order, as a subsequence of the result.
@@ -189,4 +190,40 @@ proptest! {
         let got: Vec<String> = split_lines(&del.text).lines.into_iter().map(|l| l.text).collect();
         prop_assert_eq!(got.len() + 1, split_lines(&text).lines.len());
     }
+}
+
+fn with_start(mut e: FocusEntry, start: Option<&str>) -> FocusEntry {
+    e.start = start.map(Into::into);
+    e
+}
+
+#[test]
+fn a_start_time_is_read_only_when_it_stands_alone_or_before_a_middle_dot() {
+    let text = "## Focus\n- 25m — 21:46 · Thesis\n- 25m — 21:46\n- 25m — 9:00 standup\n- 25m — Thesis\n- 25m — 25:00 · x\n";
+    let got = parse_daily(text, date("2026-11-10")).focus;
+    assert_eq!(
+        got,
+        vec![
+            with_start(entry(1, 25, Some("Thesis")), Some("21:46")),
+            with_start(entry(2, 25, None), Some("21:46")),
+            entry(3, 25, Some("9:00 standup")),
+            entry(4, 25, Some("Thesis")),
+            entry(5, 25, Some("25:00 · x")),
+        ]
+    );
+}
+
+#[test]
+fn append_focus_writes_the_start_and_set_focus_keeps_it() {
+    let a = append_focus("## Focus\n", 25, Some("X"), Some("07:05"));
+    assert_eq!(a.text, "## Focus\n- 25m — 07:05 · X\n");
+    let b = append_focus("## Focus\n", 25, None, Some("07:05"));
+    assert_eq!(b.text, "## Focus\n- 25m — 07:05\n");
+    assert_eq!(locate_focus(&a.text, 1, 25, Some("X")), Some(1));
+    let s = set_focus(&a.text, 1, 30, Some("Y"));
+    assert_eq!(s.text, "## Focus\n- 30m — 07:05 · Y\n");
+    assert_eq!(
+        set_focus(&a.text, 1, 30, None).text,
+        "## Focus\n- 30m — 07:05\n"
+    );
 }
