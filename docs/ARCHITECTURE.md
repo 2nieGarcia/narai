@@ -112,11 +112,9 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **Tasks are addressed by line and text.** The screen sends back the line number and text it
   showed; `locate_task` finds that task again if lines moved, and refuses to guess if it is gone or
   ambiguous. Ticking the wrong task is worse than asking the user to try again.
-- **One window, one screen.** Tasks, habits, the timer and stats all live in the main window,
-  on one screen with no page switching: a three-column grid from 60rem wide, stacked below it.
-  Stats load with a second `get_stats` call after the screen paints, so first paint stays fast.
-  Focus Mode folds the rest away instead of opening anything new. Two small windows are the
-  exceptions:
+- **One window, one screen.** Tasks, habits, the timer and the history all live in the main window,
+  on one grid of tiles with no page switching. Habit history loads with a second `habit_history`
+  call after the screen paints, so first paint stays fast. Two small windows are the exceptions:
   - the **drift card** (`ui/drift.html`), always on top, built by the watcher thread and
     destroyed when the drift is answered;
   - the optional **pop-out timer** (label `timer`, `ui/timer.html`), a frameless big clock for a
@@ -176,6 +174,28 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   **Download** opens `releases/latest/download/Keel_x64-setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
+
+### The screen is a set of small modules
+
+`apps/desktop/src` compiles with `tsc` alone (strict, no bundler) to `ui/js/`:
+
+- `main.ts` wires Tauri events to the render loop; `app.ts` holds the current `Screen`, the
+  remembered view state (`keel-ui` in localStorage), `act()` (run a command, show the fresh
+  screen) and `render()`, which rebuilds the page and then restores scroll, focus and animation.
+- `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
+  due picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`
+  (the pointer drag engine, which calls back to commit).
+- `tiles/` has one file per tile (`hero`, `habits`, `tasks*`, `calendar`, `rhythm`, `sessions`,
+  `consistency`); `history.ts` caches `habit_history` for the calendar and the grid.
+- `settings.ts` is the drawer and `welcome.ts` the first-run and missing-folder screens.
+- `theme.ts` applies mode, background, accent and motion to every window, including the pop-out
+  timer and the drift card.
+
+The clock never re-renders the page: `show()` anchors the end time when a fresh screen arrives and
+only the clock text updates every 250 ms. Motion level comes from `html[data-motion]`.
+
+**Step suggestions are disabled in the screen** (issue #29): no button, no setting. `breakdown.rs`
+and its command stay in Rust so the feature can come back without a rewrite.
 
 ## Roadmap
 
