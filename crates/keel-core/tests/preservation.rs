@@ -293,11 +293,11 @@ proptest! {
             prop_assert_eq!(result.text, text);
             return Ok(());
         }
-        let after = split_lines(&result.text);
-        let mut expected = before.lines.clone();
-        expected.drain(target..target + entry.len());
-        prop_assert_eq!(after.bom, before.bom);
-        prop_assert_eq!(after.lines, expected);
+        let mut expected = before.clone();
+        expected.lines.drain(target..target + entry.len());
+        // Compare bytes, not a re-parse: a stray U+FEFF that becomes the first character after the
+        // removal reads back as a byte-order mark, though every byte is exactly right.
+        prop_assert_eq!(result.text, join_lines(&expected));
     }
 
     #[test]
@@ -305,10 +305,29 @@ proptest! {
         let before = split_lines(&text);
         prop_assume!(!before.lines.is_empty());
         let target = raw_index % before.lines.len();
-        let after = split_lines(&remove_line(&text, target).text);
-        let mut expected = before.lines.clone();
-        expected.remove(target);
-        prop_assert_eq!(after.bom, before.bom);
-        prop_assert_eq!(after.lines, expected);
+        let mut expected = before.clone();
+        expected.lines.remove(target);
+        prop_assert_eq!(remove_line(&text, target).text, join_lines(&expected));
     }
+}
+
+/// A stray U+FEFF at the start of a later line must survive the removal of the lines before it.
+#[test]
+fn removing_the_first_line_keeps_a_stray_bom_that_follows() {
+    let text = "- [ ] Read
+﻿
+# 2026-09-08
+";
+    assert_eq!(
+        remove_line(text, 0).text,
+        "﻿
+# 2026-09-08
+"
+    );
+    assert_eq!(
+        remove_task(text, 0).text,
+        "﻿
+# 2026-09-08
+"
+    );
 }
