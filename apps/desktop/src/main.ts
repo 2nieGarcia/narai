@@ -35,21 +35,13 @@ interface Prefs {
   model: string;
   ollama_url: string;
   default_due: "none" | "today";
-  theme: string;
+  mode: string;
 }
 
-/** The themes style.css defines, as Rust's `THEMES` lists them. */
-const THEMES: [string, string][] = [
+const MODES: [string, string][] = [
   ["system", "System (follows Windows light or dark)"],
-  ["keel-light", "Keel light"],
-  ["keel-dark", "Keel dark"],
-  ["paper", "Paper"],
-  ["midnight", "Midnight (dark)"],
-  ["forest", "Forest"],
-  ["ocean", "Ocean"],
-  ["sunset", "Sunset"],
-  ["high-contrast", "High contrast"],
-  ["mono", "Mono"],
+  ["light", "Light"],
+  ["dark", "Dark"],
 ];
 
 interface TodayView {
@@ -850,8 +842,8 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
   const pauseOnDrift = el("input", { type: "checkbox", checked: p.pause_on_drift, onchange: () => set("pause_on_drift", pauseOnDrift.checked) });
   const theme = el(
     "select",
-    { onchange: () => set("theme", theme.value) },
-    ...THEMES.map(([value, label]) => el("option", { value, selected: p.theme === value }, label)),
+    { onchange: () => set("mode", theme.value) },
+    ...MODES.map(([value, label]) => el("option", { value, selected: p.mode === value }, label)),
   );
   return el(
     "details",
@@ -868,7 +860,7 @@ function settings(s: Extract<Screen, { screen: "today" }>): HTMLElement {
     el(
       "label",
       { class: "field" },
-      el("span", { class: "label" }, "Theme"),
+      el("span", { class: "label" }, "Mode"),
       theme,
       el("span", { class: "meta" }, "Applies at once to every Keel window."),
     ),
