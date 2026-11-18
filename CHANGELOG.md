@@ -11,6 +11,7 @@
 - Reorder tasks and steps, move a task to a chosen place in another bucket, and set or clear a
   task's due date in place; only the lines involved change in the file.
   ([#27](https://github.com/2nieGarcia/keel/issues/27))
+- Habit history for up to a year: the backend can now report, for every day, which habits were scheduled and which were done. ([#28](https://github.com/2nieGarcia/keel/issues/28))
 - Lock in for any length from 1 to 600 minutes: type the minutes next to the 25, 50 and 90 minute
   buttons. ([#17](https://github.com/2nieGarcia/keel/issues/17))
 - Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))
