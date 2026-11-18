@@ -5,10 +5,12 @@ import "./theme.js";
 
 interface Focus {
   label: string | null;
+  /** null = counting up. */
   planned_minutes: number | null;
   elapsed_ms: number;
   remaining_ms: number;
   paused: boolean;
+  drift_paused: boolean;
   nudge: unknown | null;
 }
 
@@ -16,6 +18,8 @@ const root = document.getElementById("timer")!;
 let focus: Focus | null = null;
 /** When the clock hits zero, in this page's clock; reset on every answer from Rust. */
 let endsAt = 0;
+/** When the last answer arrived; count-up time is measured from here. */
+let anchorAt = 0;
 let confirmingStop = false;
 
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -39,12 +43,24 @@ function line(cls: string, text: string): HTMLParagraphElement {
 
 function clock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return total >= 3600
+    ? `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`
+    : `${Math.floor(total / 60)}:${pad(total % 60)}`;
+}
+
+const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
+
+/** Time left when counting down, time so far when counting up. */
+function shown(f: Focus): string {
+  if (f.planned_minutes === null) return clock(f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt));
+  return clock(stopped(f) ? f.remaining_ms : endsAt - Date.now());
 }
 
 async function load(): Promise<void> {
   focus = await invoke<Focus | null>("focus_status");
-  if (focus) endsAt = Date.now() + focus.remaining_ms;
+  anchorAt = Date.now();
+  if (focus) endsAt = anchorAt + focus.remaining_ms;
   render();
 }
 
@@ -60,7 +76,7 @@ function render(): void {
     return;
   }
   const f = focus;
-  const time = line("clock", clock(f.paused ? f.remaining_ms : endsAt - Date.now()));
+  const time = line("clock", shown(f));
   time.id = "clock";
   time.setAttribute("role", "timer");
   const controls = document.createElement("div");
@@ -74,7 +90,7 @@ function render(): void {
     );
   } else {
     controls.append(
-      f.paused ? button("Resume", () => act("focus_resume"), true) : button("Pause", () => act("focus_pause")),
+      stopped(f) ? button("Resume", () => act("focus_resume"), true) : button("Pause", () => act("focus_pause")),
       button("Stop", () => { confirmingStop = true; render(); }),
     );
   }
@@ -84,9 +100,9 @@ function render(): void {
   close.title = "Back to the main window";
   const parts: (HTMLElement | false)[] = [
     close,
-    line("focus-label", f.label ?? "Locked in"),
+    line("focus-label", f.label ?? (f.planned_minutes === null ? "Counting up" : "Locked in")),
     time,
-    f.paused && line("meta", "Paused"),
+    stopped(f) && line("meta", f.drift_paused ? "Paused while you drifted" : "Paused"),
     f.nudge !== null && line("meta", "Keel is asking something in the main window."),
     controls,
   ];
@@ -95,7 +111,7 @@ function render(): void {
 
 setInterval(() => {
   const time = document.getElementById("clock");
-  if (time && focus && !focus.paused) time.textContent = clock(endsAt - Date.now());
+  if (time && focus && !stopped(focus)) time.textContent = shown(focus);
 }, 250);
 
 window.__TAURI__.event.listen("focus-changed", () => load());
