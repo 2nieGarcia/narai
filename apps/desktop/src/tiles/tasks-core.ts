@@ -65,6 +65,8 @@ export function inFilter(path: string): boolean {
 export function showBucket(b: string): boolean {
   return inFilter(b) || ui.bucketFilter.some((f) => f && f.startsWith(b + "/"));
 }
+/** File order (line order) within a bucket. The screen sends tasks due-first; reordering needs the file's order. */
+export const byLine = (a: Task, b: Task): number => (a.bucket === b.bucket ? a.line_index - b.line_index : 0);
 export const openTasks = (): Task[] => S().today.tasks.filter((t) => !t.done && inFilter(t.bucket));
 export const inside = (t: Task, b: string): boolean => t.bucket === b || t.bucket.startsWith(b + "/");
 
@@ -153,7 +155,8 @@ function bucketGroupDefs(): Group[] {
 export const byDueNow = (): boolean => ui.taskGroup === "due" && ui.taskView === "board";
 export const groupDefs = (): Group[] => (byDueNow() ? dueGroupDefs() : bucketGroupDefs());
 export const groupByPath = (p: string): Group => bucketGroupDefs().find((g) => g.path === p) as Group;
-export const tasksIn = (g: Group): Task[] => openTasks().filter(g.test);
+// Bucket groups list tasks as they sit in the file, so a drag-reorder shows where it landed; due groups keep due order.
+export const tasksIn = (g: Group): Task[] => { const xs = openTasks().filter(g.test); return g.path === undefined ? xs : xs.sort(byLine); };
 export function groupName(g: Group | "done"): string {
   if (g === "done") return "Done";
   return byDueNow() ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label;
@@ -230,7 +233,7 @@ export async function moveTo(t: Task, g: Group, index: number): Promise<boolean>
   const to = g.path;
   const all = S().today.tasks;
   const visible = tasksIn(g).filter((x) => x !== t);
-  const others = all.filter((x) => x.bucket === to && x !== t);
+  const others = all.filter((x) => x.bucket === to && x !== t).sort(byLine);
   // The command counts every task in the file (done ones too); the view only shows the open ones.
   const anchor = visible[index];
   const last = visible[visible.length - 1];
@@ -238,10 +241,10 @@ export async function moveTo(t: Task, g: Group, index: number): Promise<boolean>
   openPath(to);
   st.open = null;
   if (to === t.bucket) {
-    if (all.filter((x) => x.bucket === to).indexOf(t) === at) return false;
+    if (all.filter((x) => x.bucket === to).sort(byLine).indexOf(t) === at) return false;
     return act("reorder_task", { ...args(t), toIndex: at });
   }
-  const prev = { bucket: t.bucket, at: all.filter((x) => x.bucket === t.bucket).indexOf(t) };
+  const prev = { bucket: t.bucket, at: all.filter((x) => x.bucket === t.bucket).sort(byLine).indexOf(t) };
   const ok = await act("move_task", { ...args(t), to: to || null, index: at });
   if (ok) {
     toast({
