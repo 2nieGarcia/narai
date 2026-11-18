@@ -19,6 +19,9 @@ export function dayHabits(s: TodayScreen, k: string): { slug: string; done: bool
   return d ? d.habits.filter((x) => x.scheduled).map((x) => ({ slug: x.slug, done: x.done })) : null;
 }
 
+/** Names of every habit, archived ones too, so habits not scheduled today show by name, not by file name. */
+export let habitNames = new Map<string, string>();
+
 /** Every slug seen in the history window. */
 export const historySlugs = (): string[] => [...new Set([...(days?.values() ?? [])].flatMap((d) => d.habits.map((x) => x.slug)))];
 
@@ -26,7 +29,11 @@ export async function loadHistory(): Promise<void> {
   const weeks = Math.max(ui.gridWeeks, 6);
   const mine = ++seq;
   try {
-    const list = await invoke<HistoryDay[]>("habit_history", { weeks });
+    const [list, all] = await Promise.all([
+      invoke<HistoryDay[]>("habit_history", { weeks }),
+      invoke<{ slug: string; name: string }[]>("habits").catch(() => []),
+    ]);
+    habitNames = new Map(all.map((x) => [x.slug, x.name]));
     if (mine !== seq) return;
     days = new Map(list.map((d) => [d.date, d]));
     fetchedWeeks = weeks;

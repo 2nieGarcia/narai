@@ -13,7 +13,8 @@ function refresh(): void {
   // The welcome is not file-backed yet, and a refresh would leave it, e.g. after the folder picker closes.
   if (welcomeActive() || view.dialog || view.drawer) return;
   const active = document.activeElement;
-  if (active instanceof HTMLInputElement && active.type === "text" && active.value) return;
+  // Never redraw under someone typing: any field with focus and a value (text, number, time).
+  if ((active instanceof HTMLInputElement && active.type !== "checkbox" && active.type !== "radio" && active.value) || active instanceof HTMLTextAreaElement) return;
   void fetchScreen();
 }
 

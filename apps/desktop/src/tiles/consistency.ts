@@ -4,7 +4,7 @@ import { addDays, fmtDue, iso, parseIso } from "../ui/fmt.js";
 import { h } from "../ui/dom.js";
 import { listbox } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
-import { dayHabits, ensureHistory, historyError, historyReady, historySlugs } from "./history.js";
+import { dayHabits, ensureHistory, habitNames, historyError, historyReady, historySlugs } from "./history.js";
 
 const level = (done: number, of: number): string => (of === 0 || done === 0 ? "" : ` l${Math.min(4, Math.ceil((done / of) * 4))}`);
 
@@ -14,7 +14,7 @@ export function consistencyTile(s: TodayScreen): HTMLElement {
   const now = parseIso(todayKey);
   const ws = s.prefs.week_start === "mon" ? 1 : 0;
   const names = new Map(s.today.habits.map((x) => [x.slug, x.name]));
-  const habits = [...names.keys(), ...historySlugs().filter((x) => !names.has(x))].map((slug) => ({ slug, name: names.get(slug) ?? slug }));
+  const habits = [...names.keys(), ...historySlugs().filter((x) => !names.has(x))].map((slug) => ({ slug, name: names.get(slug) ?? habitNames.get(slug) ?? slug }));
   const one = habits.find((x) => x.slug === ui.consView) ?? null;
   const setView = (v: string): void => {
     ui.consView = v;
