@@ -7,7 +7,9 @@
 
 mod bucket_ops;
 
-pub use bucket_ops::{MoveError, create_file, delete_bucket, move_task, rename_bucket};
+pub use bucket_ops::{
+    MoveError, create_file, delete_bucket, move_task, move_task_at, rename_bucket,
+};
 
 use std::collections::BTreeSet;
 use std::fmt;

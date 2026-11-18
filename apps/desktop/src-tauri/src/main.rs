@@ -581,20 +581,96 @@ fn move_task(
     line: usize,
     raw_text: String,
     to: Option<String>,
+    index: Option<usize>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
     let (source, _) = bucket_target(&vault, bucket.as_deref())?;
     let (target, initial) = bucket_target(&vault, to.as_deref())?;
     if source != target {
-        keel_fs::move_task(&source, line, &raw_text, &target, &initial).map_err(|e| match e {
-            keel_fs::MoveError::Gone => TASK_MOVED.to_string(),
-            keel_fs::MoveError::Failed(e) => e.to_string(),
-            keel_fs::MoveError::Copied(e) => format!(
-                "Copied the task to {} but couldn't remove it from {}: {e}",
-                to.as_deref().unwrap_or("Tasks"),
-                bucket.as_deref().unwrap_or("Tasks")
-            ),
+        keel_fs::move_task_at(&source, line, &raw_text, &target, &initial, index).map_err(|e| {
+            match e {
+                keel_fs::MoveError::Gone => TASK_MOVED.to_string(),
+                keel_fs::MoveError::Failed(e) => e.to_string(),
+                keel_fs::MoveError::Copied(e) => format!(
+                    "Copied the task to {} but couldn't remove it from {}: {e}",
+                    to.as_deref().unwrap_or("Tasks"),
+                    bucket.as_deref().unwrap_or("Tasks")
+                ),
+            }
         })?;
+    } else if let Some(index) = index {
+        edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+            edits::move_entry(file, i, index)
+        })?;
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn reorder_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    bucket: Option<String>,
+    line: usize,
+    raw_text: String,
+    to_index: usize,
+) -> Result<Screen, String> {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edits::move_entry(file, i, to_index)
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn set_task_due(
+    app: AppHandle,
+    keel: State<Keel>,
+    bucket: Option<String>,
+    line: usize,
+    raw_text: String,
+    due: Option<String>,
+) -> Result<Screen, String> {
+    let (_, snapshot) = writable_vault(&keel)?;
+    let due = match due.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
+        None => None,
+    };
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edits::set_task_due(file, i, due, snapshot.config.due_format)
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn reorder_step(
+    app: AppHandle,
+    keel: State<Keel>,
+    bucket: Option<String>,
+    line: usize,
+    raw_text: String,
+    step: String,
+    to_index: usize,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let mut gone = false;
+    keel_fs::edit(&path, None, |file| {
+        let at = edits::locate_task(file, line, &raw_text)
+            .zip(edits::locate_step(file, line, &raw_text, &step));
+        match at {
+            Some((task, step_line)) => edits::move_step(file, task, step_line, to_index),
+            None => {
+                gone = true;
+                EditResult {
+                    text: file.to_string(),
+                    changed: false,
+                }
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    if gone {
+        return Err(TASK_MOVED.into());
     }
     Ok(build_screen(&app, &keel))
 }
@@ -1708,6 +1784,9 @@ fn main() {
             rename_bucket,
             delete_bucket,
             move_task,
+            reorder_task,
+            set_task_due,
+            reorder_step,
             set_autostart,
             open_vault,
             habits,
@@ -1853,7 +1932,6 @@ mod tests {
             }
         }
     }
-
 
     #[test]
     fn accent_is_a_six_digit_hex_or_mono() {

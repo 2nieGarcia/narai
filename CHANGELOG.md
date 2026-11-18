@@ -8,6 +8,9 @@
   Settings gain a timer mode, a default length and the goal. ([#24](https://github.com/2nieGarcia/keel/issues/24))
 - Logged lock-in sessions now record the local time they started, like `- 25m — 21:46 · Thesis`. Older
   lines without a time still read fine. ([#25](https://github.com/2nieGarcia/keel/issues/25))
+- Reorder tasks and steps, move a task to a chosen place in another bucket, and set or clear a
+  task's due date in place; only the lines involved change in the file.
+  ([#27](https://github.com/2nieGarcia/keel/issues/27))
 - Lock in for any length from 1 to 600 minutes: type the minutes next to the 25, 50 and 90 minute
   buttons. ([#17](https://github.com/2nieGarcia/keel/issues/17))
 - Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use keel_core::checkbox::parse_checkbox;
 use keel_core::edits::{
-    EditResult, append_task, remove_line, remove_task, set_habit_done, set_line_done,
+    EditResult, append_task, move_entry, remove_line, remove_task, set_habit_done, set_line_done,
     set_task_text, task_entry,
 };
 use keel_core::tasks::DueFormat;
@@ -314,20 +314,51 @@ proptest! {
 /// A stray U+FEFF at the start of a later line must survive the removal of the lines before it.
 #[test]
 fn removing_the_first_line_keeps_a_stray_bom_that_follows() {
-    let text = "- [ ] Read
-﻿
-# 2026-09-08
-";
-    assert_eq!(
-        remove_line(text, 0).text,
-        "﻿
-# 2026-09-08
-"
-    );
-    assert_eq!(
-        remove_task(text, 0).text,
-        "﻿
-# 2026-09-08
-"
-    );
+    let text = "- [ ] Read\n\u{feff}\n# 2026-09-08\n";
+    assert_eq!(remove_line(text, 0).text, "\u{feff}\n# 2026-09-08\n");
+    assert_eq!(remove_task(text, 0).text, "\u{feff}\n# 2026-09-08\n");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn move_entry_only_permutes_whole_entries(
+        text in document(),
+        raw_index in any::<usize>(),
+        to in 0usize..8,
+    ) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+        let entry = task_entry(&text, target);
+        let result = move_entry(&text, target, to);
+        if entry.is_empty() {
+            prop_assert!(!result.changed);
+            prop_assert_eq!(result.text, text);
+            return Ok(());
+        }
+        let after = split_lines(&result.text);
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines.len(), before.lines.len());
+        // A newline is never dropped: only a file that lacked one may still lack it.
+        prop_assert!(
+            !after.lines.last().is_some_and(|l| l.ending.is_empty())
+                || before.lines.last().is_some_and(|l| l.ending.is_empty())
+        );
+        // The result is the rest of the lines, in their old order, with the whole entry
+        // somewhere inside.
+        let mut rest = texts(&text);
+        rest.drain(target..target + entry.len());
+        let got = texts(&result.text);
+        let n = entry.len();
+        let ok = (0..=got.len() - n).any(|s| {
+            got[s..s + n] == entry[..] && {
+                let mut r = got.clone();
+                r.drain(s..s + n);
+                r == rest
+            }
+        });
+        prop_assert!(ok);
+    }
 }
