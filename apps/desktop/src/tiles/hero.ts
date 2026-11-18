@@ -33,7 +33,7 @@ export function anchorFocus(s: TodayScreen): void {
 }
 
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
-const elapsedMs = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
+export const elapsedMs = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
 const leftMs = (f: Focus): number => (stopped(f) ? f.remaining_ms : Math.max(0, endsAt - Date.now()));
 
 /** Minutes a new count-down would run: the custom box if filled, else the saved default. */

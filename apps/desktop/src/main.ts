@@ -3,6 +3,7 @@
 import "./theme.js";
 import { fetchScreen, invoke, show, view } from "./app.js";
 import { onFocusFinished, onTimerClosed } from "./tiles/hero.js";
+import { initHistory } from "./tiles/history.js";
 import { toast } from "./ui/toast.js";
 import { welcomeActive } from "./welcome.js";
 import type { Screen } from "./types.js";
@@ -16,6 +17,7 @@ function refresh(): void {
   void fetchScreen();
 }
 
+initHistory();
 window.addEventListener("focus", refresh);
 const listen = <T>(name: string, fn: (e: { payload: T }) => void) => window.__TAURI__.event.listen<T>(name, fn);
 void listen<{ minutes: number; discarded: boolean; error: string | null }>("focus-finished", (e) => onFocusFinished(e.payload));
