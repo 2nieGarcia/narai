@@ -31,6 +31,9 @@ interface Prefs {
   drift_seconds: number;
   pause_on_drift: boolean;
   clock_size: number;
+  timer_mode: "up" | "down";
+  default_length: number;
+  daily_goal_hours: number;
   auto_steps: boolean;
   model: string;
   ollama_url: string;
@@ -83,7 +86,8 @@ type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "d
 
 interface Focus {
   label: string | null;
-  planned_minutes: number;
+  planned_minutes: number | null;
+  elapsed_ms: number;
   remaining_ms: number;
   paused: boolean;
   /** Stopped by Keel while a distraction is in front, not by the user. */
@@ -1500,7 +1504,7 @@ function focusPanel(f: Focus, writable: boolean): HTMLElement {
         ? "Paused. Pauses do not count toward your time."
         : f.drift_paused
           ? "Paused while you drifted. Time on a distraction does not count."
-          : `${f.planned_minutes} minute lock-in`,
+          : f.planned_minutes === null ? "Lock-in" : `${f.planned_minutes} minute lock-in`,
     ),
     nudgeBox(f, writable),
     // The pause prompt carries its own Resume and Finish; one set of buttons is enough.
