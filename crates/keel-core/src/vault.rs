@@ -292,6 +292,40 @@ pub fn stats(vault: &Vault, today: NaiveDate) -> Stats {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct HabitDay {
+    pub slug: String,
+    pub scheduled: bool,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DayHabits {
+    pub date: NaiveDate,
+    pub habits: Vec<HabitDay>,
+}
+
+/// Every non-archived habit on each of the last `days` days, oldest first.
+pub fn habit_history(vault: &Vault, today: NaiveDate, days: u32) -> Vec<DayHabits> {
+    let done = completions(vault);
+    let live: Vec<&Habit> = vault.habits.iter().filter(|h| !h.archived).collect();
+    (0..days)
+        .rev()
+        .map(|back| {
+            let date = add_days(today, -(back as i64));
+            let habits = live
+                .iter()
+                .map(|h| HabitDay {
+                    slug: h.slug.clone(),
+                    scheduled: is_scheduled_on(h, date),
+                    done: done.get(h.slug.as_str()).is_some_and(|d| d.contains(&date)),
+                })
+                .collect();
+            DayHabits { date, habits }
+        })
+        .collect()
+}
+
 /// The first day the views need: the stats window, which also covers the nudge lookback.
 pub fn history_start(today: NaiveDate) -> NaiveDate {
     add_days(today, 1 - STATS_WINDOW_DAYS as i64)

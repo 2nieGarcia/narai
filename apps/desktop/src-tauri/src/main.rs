@@ -20,7 +20,9 @@ use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday};
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
-use keel_core::vault::{Stats, TodayView, habit_has_history, history_start, stats, today_view};
+use keel_core::vault::{
+    DayHabits, Stats, TodayView, habit_has_history, history_start, stats, today_view,
+};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -566,6 +568,23 @@ fn download_update(app: AppHandle) -> Result<(), String> {
 }
 
 /// The last 30 days: habit consistency and lock-in time (never streaks).
+#[tauri::command]
+fn habit_history(keel: State<Keel>, weeks: u32) -> Result<Vec<DayHabits>, String> {
+    if !(1..=53).contains(&weeks) {
+        return Err("Pick 1 to 53 weeks.".into());
+    }
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    let today = keel_fs::today();
+    let days = weeks * 7;
+    let since = keel_core::dates::add_days(today, 1 - days as i64);
+    let snapshot = keel_fs::load(&vault, since).map_err(|e| e.to_string())?;
+    Ok(keel_core::vault::habit_history(
+        &snapshot.vault,
+        today,
+        days,
+    ))
+}
+
 #[tauri::command]
 fn get_stats(keel: State<Keel>) -> Result<Stats, String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
@@ -1530,6 +1549,7 @@ fn main() {
             add_steps,
             set_step,
             get_stats,
+            habit_history,
             check_updates,
             download_update
         ])
