@@ -5,8 +5,12 @@ use std::io;
 use std::path::Path;
 
 use keel_core::buckets::only_tasks;
-use keel_core::edits::{EditResult, append_entry, locate_task, remove_task, task_entry};
+use keel_core::checkbox::parse_checkbox;
+use keel_core::edits::{
+    EditResult, append_entry, locate_task, move_entry, remove_task, task_entry,
+};
 use keel_core::tasks::parse_tasks;
+use keel_core::text::split_lines;
 
 use crate::{Error, decode, edit, io_error, read_bytes, with_retry, write_atomic};
 
@@ -43,6 +47,18 @@ pub fn move_task(
     target: &Path,
     target_initial: &str,
 ) -> Result<(), MoveError> {
+    move_task_at(source, line, raw_text, target, target_initial, None)
+}
+
+/// `move_task`, then place the task as the `index`-th task of the target (`None` = last).
+pub fn move_task_at(
+    source: &Path,
+    line: usize,
+    raw_text: &str,
+    target: &Path,
+    target_initial: &str,
+    index: Option<usize>,
+) -> Result<(), MoveError> {
     let bytes = read_bytes(source)
         .map_err(MoveError::Failed)?
         .ok_or(MoveError::Gone)?;
@@ -52,7 +68,23 @@ pub fn move_task(
         .filter(|e| !e.is_empty())
         .ok_or(MoveError::Gone)?;
 
-    edit(target, Some(target_initial), |t| append_entry(t, &entry)).map_err(MoveError::Failed)?;
+    edit(target, Some(target_initial), |t| {
+        let added = append_entry(t, &entry);
+        let Some(to) = index else { return added };
+        // The appended entry is the last top-level task of the result.
+        let doc = split_lines(&added.text);
+        let at = (0..doc.lines.len())
+            .rev()
+            .find(|&i| parse_checkbox(&doc.lines[i].text).is_some_and(|b| b.is_top_level()));
+        match at {
+            Some(at) => EditResult {
+                text: move_entry(&added.text, at, to).text,
+                changed: added.changed,
+            },
+            None => added,
+        }
+    })
+    .map_err(MoveError::Failed)?;
     edit(source, None, |t| match locate_task(t, line, raw_text) {
         Some(i) => remove_task(t, i),
         None => EditResult {

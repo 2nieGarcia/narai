@@ -14,7 +14,7 @@ use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
 use crate::habit::normalise_key;
 use crate::habit::{Schedule, parse_habit};
-use crate::tasks::{DueFormat, format_task_line};
+use crate::tasks::{DueFormat, extract_due, format_due, format_task_line};
 use crate::text::{
     Doc, insert_lines, is_continuation, join_lines, one_line, remove_lines, split_lines,
 };
@@ -585,4 +585,99 @@ pub fn locate_step(text: &str, task_line: usize, task_raw: &str, step: &str) -> 
         (Some(i), None) => Some(i),
         _ => None,
     }
+}
+
+/// Move `span` so it sits before original line `dest` (outside `span`). Lines keep their own
+/// endings, except that the one with no ending (a file's last line) stays last, so no line is ever
+/// glued to the next.
+fn relocate(doc: &mut Doc, span: std::ops::Range<usize>, dest: usize) {
+    let len = span.len();
+    let block: Vec<_> = doc.lines.drain(span.clone()).collect();
+    let at = if dest > span.start { dest - len } else { dest };
+    doc.lines.splice(at..at, block);
+    let last = doc.lines.len() - 1;
+    if let Some(p) = doc.lines.iter().position(|l| l.ending.is_empty())
+        && p != last
+    {
+        doc.lines[p].ending = doc.lines[last].ending;
+        // A blank last line cannot be unterminated: the file then simply ends with a newline.
+        if !doc.lines[last].text.is_empty() {
+            doc.lines[last].ending = "";
+        }
+    }
+}
+
+/// Move the top-level task entry at `line_index` so it is the `to_index`-th task of the file
+/// (counted among the others; past the end means last). Unchanged when it is already there or the
+/// line is not a top-level task.
+pub fn move_entry(text: &str, line_index: usize, to_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(span) = entry_span(&doc, line_index) else {
+        return unchanged(text);
+    };
+    let tasks: Vec<usize> = (0..doc.lines.len())
+        .filter(|&i| parse_checkbox(&doc.lines[i].text).is_some_and(|b| b.is_top_level()))
+        .collect();
+    let others: Vec<usize> = tasks.iter().copied().filter(|&i| i != span.start).collect();
+    let to = to_index.min(others.len());
+    if tasks.iter().position(|&i| i == span.start) == Some(to) {
+        return unchanged(text);
+    }
+    let dest = match others.get(to) {
+        Some(&i) => i,
+        None => end_of_entry(&doc, others[to - 1], doc.lines.len()),
+    };
+    relocate(&mut doc, span, dest);
+    changed(&doc)
+}
+
+/// Move one step of the task at `task_line` so it is that task's `to_index`-th step (past the end
+/// means last). Unchanged when it is already there or `step_line` is not a step of that task.
+pub fn move_step(text: &str, task_line: usize, step_line: usize, to_index: usize) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(task) = entry_span(&doc, task_line) else {
+        return unchanged(text);
+    };
+    let steps: Vec<usize> = (task.start + 1..task.end)
+        .filter(|&i| parse_checkbox(&doc.lines[i].text).is_some())
+        .collect();
+    let Some(rank) = steps.iter().position(|&i| i == step_line) else {
+        return unchanged(text);
+    };
+    let others: Vec<usize> = steps.iter().copied().filter(|&i| i != step_line).collect();
+    let to = to_index.min(others.len());
+    if rank == to {
+        return unchanged(text);
+    }
+    let dest = others.get(to).copied().unwrap_or(task.end);
+    relocate(&mut doc, step_line..step_line + 1, dest);
+    changed(&doc)
+}
+
+/// Replace, add or remove the due marker of the checkbox at `line_index`, keeping its indent,
+/// marker, status character and the rest of the text. Unchanged when the date is already that.
+pub fn set_task_due(
+    text: &str,
+    line_index: usize,
+    due: Option<NaiveDate>,
+    format: DueFormat,
+) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(line) = doc.lines.get_mut(line_index) else {
+        return unchanged(text);
+    };
+    let Some(b) = parse_checkbox(&line.text) else {
+        return unchanged(text);
+    };
+    let (body, old) = extract_due(b.text);
+    if old == due {
+        return unchanged(text);
+    }
+    let pad = if b.pad.is_empty() { " " } else { b.pad };
+    let mut next = format!("{}{}{}[{}]{pad}{body}", b.indent, b.marker, b.gap, b.status);
+    if let Some(due) = due {
+        next = format!("{} {}", next.trim_end(), format_due(due, format));
+    }
+    line.text = next;
+    changed(&doc)
 }

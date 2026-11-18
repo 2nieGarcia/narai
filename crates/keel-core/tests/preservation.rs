@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use keel_core::checkbox::parse_checkbox;
 use keel_core::edits::{
-    EditResult, append_task, remove_line, remove_task, set_habit_done, set_line_done,
+    EditResult, append_task, move_entry, remove_line, remove_task, set_habit_done, set_line_done,
     set_task_text, task_entry,
 };
 use keel_core::tasks::DueFormat;
@@ -310,5 +310,49 @@ proptest! {
         expected.remove(target);
         prop_assert_eq!(after.bom, before.bom);
         prop_assert_eq!(after.lines, expected);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn move_entry_only_permutes_whole_entries(
+        text in document(),
+        raw_index in any::<usize>(),
+        to in 0usize..8,
+    ) {
+        let before = split_lines(&text);
+        prop_assume!(!before.lines.is_empty());
+        let target = raw_index % before.lines.len();
+        let entry = task_entry(&text, target);
+        let result = move_entry(&text, target, to);
+        if entry.is_empty() {
+            prop_assert!(!result.changed);
+            prop_assert_eq!(result.text, text);
+            return Ok(());
+        }
+        let after = split_lines(&result.text);
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines.len(), before.lines.len());
+        // A newline is never dropped: only a file that lacked one may still lack it.
+        prop_assert!(
+            !after.lines.last().is_some_and(|l| l.ending.is_empty())
+                || before.lines.last().is_some_and(|l| l.ending.is_empty())
+        );
+        // The result is the rest of the lines, in their old order, with the whole entry
+        // somewhere inside.
+        let mut rest = texts(&text);
+        rest.drain(target..target + entry.len());
+        let got = texts(&result.text);
+        let n = entry.len();
+        let ok = (0..=got.len() - n).any(|s| {
+            got[s..s + n] == entry[..] && {
+                let mut r = got.clone();
+                r.drain(s..s + n);
+                r == rest
+            }
+        });
+        prop_assert!(ok);
     }
 }
