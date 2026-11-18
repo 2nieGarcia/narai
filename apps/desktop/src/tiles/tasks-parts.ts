@@ -1,0 +1,258 @@
+// Tasks tile, part 2: the pieces every view shares (task row or card, the opened task, "+ New task",
+// bucket tools, the inline name field, the delete confirm and the bucket filter).
+import { render, isWritable, saveUi, swapRender, ui } from "../app.js";
+import { checkSvg, h, ic, type Child, type Props } from "../ui/dom.js";
+import { fmtDue, parseIso } from "../ui/fmt.js";
+import { closePop, duePicker, menu, popover } from "../ui/pop.js";
+import type { Task } from "../types.js";
+import {
+  S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
+  goTo, groupName, inFilter, keyMove, kidsOf, leaf, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, st,
+  taskId, tasksIn, type Group,
+} from "./tasks-core.js";
+
+const dragAttr = (kind: string): string | null => (isWritable() ? kind : null);
+export const dueCtx = (disabled = false) => ({
+  today: S().today.date,
+  weekStart: (S().prefs.week_start === "mon" ? 1 : 0) as 0 | 1,
+  hasDue: (k: string) => S().today.tasks.some((t) => !t.done && t.due === k),
+  disabled,
+});
+
+function dueTag(due: string | null): HTMLElement | null {
+  if (!due) return null;
+  const now = S().today.date;
+  if (due < now) return h("span", { class: "tag bad" }, `Overdue · ${fmtDue.format(parseIso(due))}`);
+  if (due === now) return h("span", { class: "tag accent" }, "Today");
+  return h("span", { class: "tag" }, fmtDue.format(parseIso(due)));
+}
+
+function chk(checked: boolean, label: string, onchange: (v: boolean) => void, cls = "", disabled = false): HTMLElement {
+  return h("span", { class: `check ${cls}` },
+    h("input", { type: "checkbox", checked, disabled, "aria-label": label, onchange: (e) => onchange(e.target.checked) }),
+    h("i", { html: checkSvg }));
+}
+
+/** One task, as a list row or a board card. Click its name to open it in place. */
+export function taskRow(t: Task, card: boolean): HTMLElement {
+  const sd = t.steps.filter((s) => s.done).length;
+  const key = openKey(t);
+  const open = st.open === key;
+  const byDue = byDueNow();
+  const w = isWritable();
+  return h(card ? "div" : "li", { class: `${card ? "tcard" : "trow"} ${t.done ? "done" : ""} ${open ? "open" : ""}`, "data-drag": t.done ? null : dragAttr("task"), "data-id": taskId(t) },
+    !t.done && w && h("button", { class: "grip", "aria-label": `Move ${t.text}. Alt and the arrow keys move it.`, title: "Drag to move · Alt + arrows", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
+    chk(t.done, t.text, (v) => void setDone(t, v), "", !w),
+    h("div", { class: "body" },
+      h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = open ? null : key; st.deleting = null; render(); } }, t.text),
+      h("span", { class: "sub" },
+        !t.done && (!byDue || card) && dueTag(t.due),
+        (byDue || t.done) && t.bucket && h("span", { class: "tag" }, pretty(t.bucket)),
+        t.steps.length > 0 && [h("span", { class: "bar-mini" }, h("i", { style: `width:${(sd / t.steps.length) * 100}%` })), h("span", { class: "mono" }, `${sd}/${t.steps.length}`)]),
+      open && peek(t)));
+}
+
+/** The opened task: name, date, steps (drag to reorder), delete. */
+function peek(t: Task): HTMLElement {
+  const w = isWritable();
+  const key = openKey(t);
+  const title = h("input", { class: "title-in", value: t.text, readOnly: !w, "aria-label": "Task name",
+    onchange: (e) => void renameTask(t, e.target.value.trim()),
+    onkeydown: (e) => {
+      if (e.key === "Enter") e.target.blur();
+      if (e.key === "Escape") { st.open = null; render(); }
+    } });
+  const stepIn = h("input", { class: "input", placeholder: "Add a step, then Enter", "aria-label": "New step", style: "flex:1;height:30px",
+    onkeydown: (e) => {
+      const v = e.target.value.trim();
+      if (e.key === "Enter" && v) { st.focusStep = key; void addStep(t, v); }
+    } });
+  if (st.focusStep === key) {
+    st.focusStep = null;
+    queueMicrotask(() => stepIn.focus());
+  }
+  return h("div", { class: "peek" },
+    title,
+    h("div", { class: "peek-row" }, h("span", { class: "peek-label" }, "Due"),
+      duePicker(t.due, dueCtx(!w), (k) => void setDue(t, k))),
+    t.steps.length > 0 && h("ul", { class: "dnd-list steps-dnd", "data-kind": "step", "data-task": taskId(t), "aria-label": "Steps" }, t.steps.map((s, i) =>
+      h("li", { class: `srow ${s.done ? "done" : ""}`, "data-drag": dragAttr("step"), "data-id": i },
+        h("span", { class: "grip sm", "aria-hidden": "true" }, ic("grip", 12)),
+        chk(s.done, s.text, (v) => void setStep(t, s.text, v), "sm", !w),
+        h("span", { class: "stext" }, s.text),
+        w && h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => void deleteStep(t, s.text) }, ic("x", 12))))),
+    w && h("div", { style: "display:flex;gap:6px" }, stepIn),
+    w && (st.deleting === key
+      ? h("div", { class: "confirm", role: "alert" },
+          h("span", { style: "flex:1" }, `Delete this task${t.steps.length ? ` and its ${t.steps.length} steps` : ""}?`),
+          h("button", { class: "btn sm yes", onclick: () => void deleteTask(t) }, "Delete"),
+          h("button", { class: "btn sm", onclick: () => { st.deleting = null; render(); } }, "Keep"))
+      : h("div", { class: "peek-foot" },
+          h("span", { class: "faint" }, "Drag the dots to move it. Steps drag too."),
+          h("button", { class: "btn sm danger", onclick: () => { st.deleting = key; render(); } }, ic("trash", 14), "Delete"))));
+}
+
+/** "+ New task" at the end of a group; the new task gets that group's bucket or date. */
+export function newRow(g: Group): HTMLElement | null {
+  if (g.accept === false || !isWritable()) return null;
+  if (st.newIn === g.key) {
+    const sel = `[data-new="${CSS.escape(g.key)}"] input`;
+    const inp = h("input", { class: "input", placeholder: "Task name, then Enter", "aria-label": `New task in ${groupName(g)}`, style: "width:100%;height:32px" });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { st.newIn = null; render(); }
+      if (e.key === "Enter" && inp.value.trim()) {
+        const due = g.path === undefined ? g.due ?? null : S().prefs.default_due === "today" ? S().today.date : null;
+        // The field stays open for the next one.
+        void addTask(inp.value.trim(), due, g.path ?? "").then(() => document.querySelector<HTMLElement>(sel)?.focus());
+      }
+    });
+    inp.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (st.newIn === g.key && !document.querySelector(`${sel}:focus`)) { st.newIn = null; render(); }
+      }, 120);
+    });
+    queueMicrotask(() => inp.focus());
+    return h("div", { class: "newin", "data-new": g.key }, inp);
+  }
+  return h("button", { class: "newrow", "data-new": g.key, onclick: () => { st.newIn = g.key; render(); } }, ic("plus", 14), "New task");
+}
+
+export function taskList(g: Group, card: boolean): HTMLElement {
+  return h(card ? "div" : "ul", { class: `dnd-list ${card ? "cardlist" : ""}`, "data-kind": "task", "data-group": g.key, "data-accept": g.accept === false ? "false" : null, "aria-label": groupName(g) }, tasksIn(g).map((t) => taskRow(t, card)));
+}
+
+// ---------- buckets ----------
+/** Small icon buttons on a bucket header. They never toggle the view around them. */
+export function bucketTools(path: string): HTMLElement | null {
+  if (!isWritable()) return null;
+  const stop = (fn: (e: Event) => void) => (e: Event): void => { e.preventDefault(); e.stopPropagation(); fn(e); };
+  const name = pretty(path);
+  return h("span", { class: "btools" },
+    h("button", { class: "btn icon", title: "New task here", "aria-label": `New task in ${name}`, onclick: stop(() => newTaskHere(path)) }, ic("plus", 14)),
+    h("button", { class: "btn icon", title: "New bucket inside", "aria-label": `New bucket inside ${name}`, onclick: stop(() => newBucketHere(path)) }, ic("folderPlus", 15)),
+    h("button", { class: "btn icon", title: "More", "aria-label": `More for ${name}`, "aria-haspopup": "menu", onclick: stop((e) => bucketMenu(e.currentTarget as HTMLElement, path)) }, ic("dots", 15)));
+}
+function newTaskHere(path: string): void {
+  st.newIn = "b:" + path;
+  openPath(path);
+  enterIfBrowsing(path);
+  render();
+}
+function newBucketHere(path: string): void {
+  st.newBucketIn = path;
+  openPath(path);
+  enterIfBrowsing(path);
+  render();
+}
+function bucketMenu(anchor: HTMLElement, path: string): void {
+  menu(anchor, pretty(path), [
+    { label: "New task here", icon: "plus", run: () => newTaskHere(path) },
+    { label: "New bucket inside", icon: "folderPlus", run: () => newBucketHere(path) },
+    { label: "Rename", icon: "edit", run: () => { st.renaming = path; render(); } },
+    { label: "Show only this", icon: "filter", run: () => { ui.bucketFilter = [path]; saveUi(); swapRender(".col-tasks"); } },
+    { label: "Delete…", icon: "trash", danger: true, run: () => { st.delBucket = path; openPath(path); render(); } },
+  ]);
+}
+
+/** The inline name field for a new bucket or a rename. `onDone(null)` = cancelled. */
+function bucketNameField(label: string, value: string, onDone: (v: string | null, blurred?: boolean) => void): HTMLInputElement {
+  const inp = h("input", { class: "input", value, placeholder: "Bucket name, then Enter", "aria-label": label, style: "height:30px;width:100%" });
+  inp.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
+  inp.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // Space must not toggle the bucket around it
+    if (e.key === "Enter") onDone(inp.value);
+    if (e.key === "Escape") onDone(null);
+  });
+  inp.addEventListener("blur", () => setTimeout(() => { if (document.body.contains(inp)) onDone(inp.value.trim() ? inp.value : null, true); }, 100));
+  queueMicrotask(() => { inp.focus(); inp.select(); });
+  return inp;
+}
+export function newBucketRow(parent: string): HTMLElement | null {
+  if (st.newBucketIn !== parent || !isWritable()) return null;
+  let finished = false;
+  return h("div", { class: "newbucket" }, ic("folderPlus", 14),
+    bucketNameField(parent ? `Name of the new bucket inside ${pretty(parent)}` : "Name of the new bucket", "", (v, blurred) => {
+      if (finished) return;
+      // A bad name keeps the field open so it can be fixed; clicking away from one just cancels.
+      if (v === null || (blurred && bucketNameError(v, parent))) {
+        finished = true;
+        st.newBucketIn = null;
+        render();
+      } else {
+        finished = true;
+        void createBucket(parent, v).then((ok) => { if (!ok) finished = false; });
+      }
+    }));
+}
+export function bucketLabel(path: string, count?: number): Child {
+  if (st.renaming === path) {
+    let finished = false;
+    return bucketNameField(`New name for ${pretty(path)}`, leaf(path), (v, blurred) => {
+      if (finished) return;
+      if (v === null || (blurred && bucketNameError(v, parentOf(path), path))) {
+        finished = true;
+        st.renaming = null;
+        render();
+      } else {
+        finished = true;
+        void renameBucket(path, v).then((ok) => { if (!ok) finished = false; });
+      }
+    });
+  }
+  return [h("span", { class: "bname" }, leaf(path)), count !== undefined && h("span", { class: "count" }, String(count))];
+}
+export function deleteConfirm(path: string): HTMLElement | null {
+  if (st.delBucket !== path || !isWritable()) return null;
+  const n = S().today.tasks.filter((t) => t.bucket === path).length;
+  const kids = kidsOf(path).length;
+  return h("div", { class: "confirm", role: "alert" },
+    h("span", { style: "flex:1" }, kids ? `Move or delete the ${kids} bucket${kids > 1 ? "s" : ""} inside ${leaf(path)} first.` : `Delete ${leaf(path)}?${n ? ` Its ${n} task${n > 1 ? "s" : ""} move up to ${pretty(parentOf(path))}.` : ""}`),
+    !kids && h("button", { class: "btn sm yes", onclick: () => void deleteBucket(path) }, "Delete"),
+    h("button", { class: "btn sm", onclick: () => { st.delBucket = null; render(); } }, kids ? "OK" : "Keep"));
+}
+
+/** Shared attributes for anything that stands for a bucket: open it, drag it, drop tasks or buckets on it. */
+export function bucketTarget(b: string, cls: string, extra: Props = {}): Props {
+  return {
+    class: cls, role: "button", tabindex: "0", "data-drag": st.renaming === b ? null : dragAttr("bucket"), "data-path": b, "data-bucket-drop": b, "data-drop-group": inFilter(b) ? "b:" + b : null,
+    onclick: (e: Event) => { if (!(e.target as Element).closest(".btn, input, .tw, .confirm")) goTo(b); },
+    onkeydown: (e: KeyboardEvent) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); goTo(b); } else bucketKey(e, b);
+    },
+    ...extra,
+  };
+}
+
+/** Filter by bucket: a checklist in a popover; the board and the views follow it. */
+export function bucketFilter(): HTMLElement {
+  const f = ui.bucketFilter;
+  const label = !f.length ? "All buckets" : f.length === 1 ? pretty(f[0] ?? "") : `${f.length} buckets`;
+  const trigger = h("button", { type: "button", class: `lb-trigger ${f.length ? "on" : ""}`, "aria-haspopup": "dialog", "aria-label": `Filter by bucket: ${label}` },
+    ic("filter", 14), h("span", { class: "v" }, label), ic("chev", 14));
+  trigger.onclick = () => {
+    const picked = new Set(f);
+    const before = JSON.stringify([...picked].sort());
+    const rows = h("div", { class: "fl-list" });
+    const paint = (): void => rows.replaceChildren(...([["", "Tasks (no bucket)"], ...S().today.buckets.map((b) => [b, leaf(b)])] as [string, string][]).map(([v, l]) => {
+      const depth = v ? v.split("/").length : 1;
+      const covered = !!v && [...picked].some((p) => p && v.startsWith(p + "/"));
+      return h("label", { class: `fl-row ${covered ? "covered" : ""}`, style: `padding-left:${8 + (depth - 1) * 16}px` },
+        h("input", { type: "checkbox", checked: picked.has(v) || covered, disabled: covered, onchange: (e) => { if (e.target.checked) picked.add(v); else picked.delete(v); paint(); } }), l,
+        covered && h("span", { class: "faint", style: "font-size:11px" }, "included"));
+    }));
+    paint();
+    popover(trigger, h("div", { class: "fl", role: "dialog", "aria-label": "Filter by bucket" },
+      h("div", { class: "fl-head" }, h("b", {}, "Show buckets"), h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); paint(); } }, "All")),
+      rows,
+      h("div", { class: "fl-foot" }, h("span", { class: "faint" }, "A bucket includes the ones inside it."), h("button", { class: "btn accent sm", onclick: () => closePop() }, "Done"))),
+    { onClose: () => {
+      const next = [...picked].filter((v) => !(v && [...picked].some((p) => p && v.startsWith(p + "/"))));
+      if (JSON.stringify([...next].sort()) !== before) {
+        ui.bucketFilter = next;
+        saveUi();
+        setTimeout(() => swapRender(".col-tasks"), 0);
+      }
+    } });
+  };
+  return trigger;
+}
