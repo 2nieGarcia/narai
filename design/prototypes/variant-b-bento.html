@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keel · B · Bento</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* Bento: tiles of different weight. The Now tile is the biggest thing on screen. */
+  .page { max-width: 1320px; margin: 0 auto; padding: 32px 32px 120px; }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; transition: box-shadow 200ms; }
+  .tile:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); }
+  .tile-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .now { grid-column: span 8; display: flex; flex-direction: column; gap: 20px; min-height: 220px; justify-content: space-between; }
+  .now .title { font: 400 36px/1.1 var(--serif); letter-spacing: -0.03em; }
+  .day { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; min-height: 220px; background: var(--surface-2); }
+  .day .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .day .figures div { display: flex; flex-direction: column; gap: 6px; }
+  .habits { grid-column: span 4; }
+  .tasks { grid-column: span 5; }
+  .side { grid-column: span 3; display: flex; flex-direction: column; gap: 16px; }
+  .side .tile { padding: 20px; }
+  .add-row { margin-bottom: 8px; }
+  .sessions li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .sessions li:last-child { border-bottom: 0; }
+  .cons { display: flex; flex-direction: column; gap: 10px; }
+  .cons .lbl { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+  @media (max-width: 1180px) {
+    .now { grid-column: span 12; } .day { grid-column: span 12; min-height: 0; }
+    .habits { grid-column: span 6; } .tasks { grid-column: span 6; } .side { grid-column: span 12; flex-direction: row; flex-wrap: wrap; }
+    .side .tile { flex: 1 1 280px; }
+  }
+  @media (max-width: 760px) {
+    .page { padding: 16px 16px 120px; }
+    .habits, .tasks { grid-column: span 12; }
+    .now .title { font-size: 28px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="kit.js"></script>
+<script>
+  const { h, state, mount, habitRow, bucketTree, addTask, launcher, bars, heat, parse, dayName, longDate, hours, icon } = Kit;
+  const app = document.getElementById("app");
+
+  mount(() => {
+    const day = parse(state.today);
+    const open = state.tasks.filter((t) => !t.done);
+    const minutes = state.sessions.reduce((a, s) => a + s.minutes, 0);
+    const now = Kit.nowItem();
+    const habits = [...state.habits].sort((a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || "").localeCompare(b.time || ""));
+    const tile = (cls, i, ...kids) => h("section", { class: `tile ${cls} enter`, style: `--i:${i}` }, ...kids);
+
+    app.replaceChildren(h("main", { class: "page" }, h("div", { class: "grid" },
+      tile("now", 0,
+        h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+          h("span", { class: "eyebrow" }, "Now"),
+          h("p", { class: "title" }, now ? now.item.name || now.item.text : "All clear."),
+          now && h("span", { class: "meta", style: "display:flex;gap:8px;align-items:center" },
+            now.kind === "habit" ? [now.item.nudge && h("span", { class: "tag yellow" }, "Missed last time"), `Smallest version: ${now.item.minimum}`] : Kit.dueTag(now.item.due)),
+          now && h("div", { style: "margin-top:4px" }, h("button", { class: "btn", onclick: () => (now.kind === "habit" ? Kit.setHabit(now.item, true) : Kit.setTask(now.item, true)) }, icon("check"), "Mark done"))),
+        launcher({ suggested: now && now.value })),
+      tile("day", 1,
+        h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start" },
+          h("div", {}, h("h1", { class: "display", style: "font-size:36px" }, dayName.format(day)), h("p", { class: "meta" }, longDate.format(day))),
+          h("button", { class: "btn icon", "aria-label": "Settings", title: "Settings" }, icon("gear"))),
+        h("div", { class: "figures" },
+          h("div", {}, h("span", { class: "num" }, `${state.habits.filter((x) => x.done).length}/${state.habits.length}`), h("span", { class: "eyebrow" }, "Habits")),
+          h("div", {}, h("span", { class: "num" }, String(open.length)), h("span", { class: "eyebrow" }, "Open")),
+          h("div", {}, h("span", { class: "num" }, hours(minutes)), h("span", { class: "eyebrow" }, "Focus")))),
+      tile("habits", 2,
+        h("div", { class: "tile-head" }, h("h2", { class: "section-title" }, "Habits"), h("button", { class: "btn ghost sm" }, icon("plus"), "New")),
+        h("ul", { class: "list" }, habits.map((x) => habitRow(x)))),
+      tile("tasks", 3,
+        h("div", { class: "tile-head" }, h("h2", { class: "section-title" }, "Tasks"), h("span", { class: "meta" }, `${open.length} open`)),
+        h("div", { class: "add-row" }, addTask({ compact: true })),
+        bucketTree()),
+      h("div", { class: "side" },
+        tile("", 4,
+          h("div", { class: "tile-head" }, h("h2", { class: "section-title" }, "Lock-ins today"), h("span", { class: "meta mono" }, hours(minutes))),
+          h("ul", { class: "list sessions" }, state.sessions.map((s) => h("li", {}, h("span", {}, s.label || "Lock-in"), h("span", { class: "mono meta" }, `${s.minutes}m`)))),
+          h("div", { style: "margin-top:16px" }, bars()),
+          h("p", { class: "meta", style: "margin-top:6px" }, "30 days")),
+        tile("", 5,
+          h("div", { class: "tile-head" }, h("h2", { class: "section-title" }, "Consistency")),
+          h("div", { class: "cons" }, state.habits.map((x) => {
+            const g = state.grids[x.slug];
+            const pct = Math.round((g.filter((s) => s === "done").length / g.filter((s) => s !== "off").length) * 100);
+            return h("div", {}, h("div", { class: "lbl" }, h("span", {}, x.name), h("span", { class: "mono meta" }, `${pct}%`)), heat(x.slug));
+          })))))));
+  });
+  Kit.demoBar();
+</script>
+</body>
+</html>
