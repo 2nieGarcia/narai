@@ -67,9 +67,33 @@ struct Settings {
     default_due: DefaultDue,
     /// Where the pop-out timer window was last left, in physical pixels.
     timer_window: Option<popout::Rect>,
-    /// The look of every Keel window: one of `THEMES`. "system" follows Windows light or dark.
-    #[serde(deserialize_with = "theme_or_system")]
-    theme: String,
+    /// Light, dark, or follow Windows: "system" | "light" | "dark".
+    #[serde(deserialize_with = "mode_or_default")]
+    mode: String,
+    /// Dark surface family: "charcoal" | "black" | "graphite" | "navy".
+    #[serde(deserialize_with = "background_or_default")]
+    background: String,
+    /// "#rrggbb" (lowercase) or "mono".
+    #[serde(deserialize_with = "accent_or_default")]
+    accent: String,
+    /// "system" | "full" | "subtle" | "off".
+    #[serde(deserialize_with = "motion_or_default")]
+    motion: String,
+    /// Where toasts appear: "stack" | "pill" | "top".
+    #[serde(deserialize_with = "toasts_or_default")]
+    toasts: String,
+    /// Seconds a toast stays, 2-15.
+    toast_seconds: u64,
+    /// Offer the pop-out timer window.
+    floating_timer: bool,
+    /// Keep the pop-out timer above other windows.
+    timer_on_top: bool,
+    /// First day of the week: "mon" | "sun".
+    #[serde(deserialize_with = "week_start_or_default")]
+    week_start: String,
+    /// The retired `theme` setting; read once to pick `mode`, never written back.
+    #[serde(skip_serializing)]
+    theme: Option<serde_json::Value>,
     /// How a lock-in runs: "up" counts up with no end, "down" counts a set length down.
     #[serde(deserialize_with = "timer_mode_or_up")]
     timer_mode: String,
@@ -102,33 +126,111 @@ fn parse_between(value: &serde_json::Value, lo: u64, hi: u64) -> Result<u64, Str
         .ok_or_else(|| format!("Use a whole number from {lo} to {hi}."))
 }
 
-/// The themes `ui/style.css` defines, in the order Settings lists them.
-const THEMES: [&str; 10] = [
-    "system",
-    "keel-light",
-    "keel-dark",
-    "paper",
-    "midnight",
-    "forest",
-    "ocean",
-    "sunset",
-    "high-contrast",
-    "mono",
-];
-
-/// A theme name from the page: only the names Keel ships.
-fn parse_theme(value: &serde_json::Value) -> Result<String, String> {
+/// A value from the page that must be one of a fixed set of words.
+fn one_of(value: &serde_json::Value, allowed: &[&str], what: &str) -> Result<String, String> {
     value
         .as_str()
-        .filter(|name| THEMES.contains(name))
+        .filter(|v| allowed.contains(v))
         .map(str::to_string)
-        .ok_or_else(|| format!("Unknown theme {value}. Use one of: {}.", THEMES.join(", ")))
+        .ok_or_else(|| {
+            format!(
+                "Unknown {what} {value}. Use one of: {}.",
+                allowed.join(", ")
+            )
+        })
 }
 
-/// An unknown theme in an old or hand-edited settings.json means System, not lost settings.
-fn theme_or_system<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+const MODES: [&str; 3] = ["system", "light", "dark"];
+const BACKGROUNDS: [&str; 4] = ["charcoal", "black", "graphite", "navy"];
+const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
+const TOASTS: [&str; 3] = ["stack", "pill", "top"];
+const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
+const DEFAULT_ACCENT: &str = "#f2602b";
+
+fn parse_accent(value: &serde_json::Value) -> Result<String, String> {
+    let s = value.as_str().unwrap_or_default();
+    let hex = s.strip_prefix('#').unwrap_or_default();
+    if s == "mono" {
+        Ok(s.into())
+    } else if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(s.to_ascii_lowercase())
+    } else {
+        Err(format!("Use a colour like #f2602b, or mono (got {value})."))
+    }
+}
+
+fn parse_toast_seconds(value: &serde_json::Value) -> Result<u64, String> {
+    value
+        .as_u64()
+        .filter(|n| (2..=15).contains(n))
+        .ok_or_else(|| "Use a whole number from 2 to 15.".into())
+}
+
+/// A bad stored value in an old or hand-edited settings.json means the default, not lost settings.
+fn stored<'de, D: serde::Deserializer<'de>>(
+    d: D,
+    parse: impl Fn(&serde_json::Value) -> Result<String, String>,
+    default: &str,
+) -> Result<String, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
-    Ok(parse_theme(&value).unwrap_or_else(|_| "system".into()))
+    Ok(parse(&value).unwrap_or_else(|_| default.into()))
+}
+
+fn mode_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, |v| one_of(v, &MODES, "mode"), "system")
+}
+fn background_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, |v| one_of(v, &BACKGROUNDS, "background"), "charcoal")
+}
+fn accent_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, parse_accent, DEFAULT_ACCENT)
+}
+fn motion_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, |v| one_of(v, &MOTIONS, "motion"), "system")
+}
+fn toasts_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, |v| one_of(v, &TOASTS, "toast style"), "stack")
+}
+fn week_start_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, |v| one_of(v, &WEEK_STARTS, "week start"), "mon")
+}
+
+impl Settings {
+    /// Turn a retired `theme` into a `mode` once. Unknown values mean System.
+    fn migrated(mut self) -> Self {
+        if let Some(theme) = self.theme.take() {
+            self.mode = match theme.as_str() {
+                Some("keel-dark" | "midnight") => "dark",
+                Some(
+                    "keel-light" | "paper" | "forest" | "ocean" | "sunset" | "high-contrast"
+                    | "mono",
+                ) => "light",
+                _ => "system",
+            }
+            .into();
+        }
+        self
+    }
+}
+
+/// What every window needs to paint itself: `appearance` returns it, "appearance-changed" carries it.
+#[derive(Clone, Serialize)]
+struct Appearance {
+    mode: String,
+    background: String,
+    accent: String,
+    motion: String,
+}
+
+impl Appearance {
+    fn of(s: &Settings) -> Self {
+        Appearance {
+            mode: s.mode.clone(),
+            background: s.background.clone(),
+            accent: s.accent.clone(),
+            motion: s.motion.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -166,10 +268,19 @@ impl Default for Settings {
             ollama_url: "http://127.0.0.1:11434".into(),
             default_due: DefaultDue::None,
             timer_window: None,
-            theme: "system".into(),
             timer_mode: "up".into(),
             default_length: 25,
             daily_goal_hours: 8,
+            mode: "system".into(),
+            background: "charcoal".into(),
+            accent: DEFAULT_ACCENT.into(),
+            motion: "system".into(),
+            toasts: "stack".into(),
+            toast_seconds: 5,
+            floating_timer: true,
+            timer_on_top: true,
+            week_start: "mon".into(),
+            theme: None,
         }
     }
 }
@@ -187,6 +298,7 @@ impl Keel {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        let settings = settings.migrated();
         Keel {
             settings_path,
             settings: Mutex::new(settings),
@@ -304,10 +416,10 @@ fn screen(app: AppHandle, keel: State<Keel>) -> Screen {
     build_screen(&app, &keel)
 }
 
-/// The saved theme, read by every window as it loads (`theme.ts`).
+/// The saved look, read by every window as it loads (`theme.ts`).
 #[tauri::command]
-fn theme(keel: State<Keel>) -> String {
-    keel.settings.lock().unwrap().theme.clone()
+fn appearance(keel: State<Keel>) -> Appearance {
+    Appearance::of(&keel.settings.lock().unwrap())
 }
 
 /// Show the window once the page has painted, so it never flashes white.
@@ -945,8 +1057,10 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
+    let on_top = app.state::<Keel>().settings.lock().unwrap().timer_on_top;
     let window = WebviewWindowBuilder::new(&app, TIMER, WebviewUrl::App("timer.html".into()))
         .title("Keel timer")
+        .always_on_top(on_top)
         .decorations(false)
         .inner_size(340.0, 220.0)
         .min_inner_size(220.0, 140.0)
@@ -1257,11 +1371,47 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.pause_on_drift = on)?
         }
-        "theme" => {
-            let theme = parse_theme(&value)?;
-            keel.update(|s| s.theme = theme.clone())?;
+        "mode" | "background" | "accent" | "motion" => {
+            let v = match key.as_str() {
+                "mode" => one_of(&value, &MODES, "mode")?,
+                "background" => one_of(&value, &BACKGROUNDS, "background")?,
+                "accent" => parse_accent(&value)?,
+                _ => one_of(&value, &MOTIONS, "motion")?,
+            };
+            keel.update(|s| match key.as_str() {
+                "mode" => s.mode = v,
+                "background" => s.background = v,
+                "accent" => s.accent = v,
+                _ => s.motion = v,
+            })?;
             // Every open window repaints now: main, the pop-out timer, the drift card.
-            let _ = app.emit("theme-changed", theme);
+            let _ = app.emit(
+                "appearance-changed",
+                Appearance::of(&keel.settings.lock().unwrap()),
+            );
+        }
+        "toasts" => {
+            let v = one_of(&value, &TOASTS, "toast style")?;
+            keel.update(|s| s.toasts = v)?
+        }
+        "toast_seconds" => {
+            let n = parse_toast_seconds(&value)?;
+            keel.update(|s| s.toast_seconds = n)?
+        }
+        "floating_timer" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.floating_timer = on)?
+        }
+        "timer_on_top" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.timer_on_top = on)?;
+            if let Some(window) = app.get_webview_window(TIMER) {
+                let _ = window.set_always_on_top(on);
+            }
+        }
+        "week_start" => {
+            let v = one_of(&value, &WEEK_STARTS, "week start")?;
+            keel.update(|s| s.week_start = v)?
         }
         "distractions" => {
             let words: Vec<String> = text()
@@ -1546,7 +1696,7 @@ fn main() {
         // up to ~1.5 s; make them async behind a write lock if that is ever felt.
         .invoke_handler(tauri::generate_handler![
             screen,
-            theme,
+            appearance,
             ready,
             pick_folder,
             use_vault,
@@ -1704,50 +1854,131 @@ mod tests {
         }
     }
 
+
     #[test]
-    fn theme_takes_only_the_names_keel_ships() {
-        for name in THEMES {
-            assert_eq!(parse_theme(&json!(name)), Ok(name.to_string()));
-        }
+    fn accent_is_a_six_digit_hex_or_mono() {
+        assert_eq!(parse_accent(&json!("#ABCDEF")), Ok("#abcdef".into()));
+        assert_eq!(parse_accent(&json!("#f2602b")), Ok("#f2602b".into()));
+        assert_eq!(parse_accent(&json!("mono")), Ok("mono".into()));
         for bad in [
-            json!("neon"),
-            json!("Ocean"),
-            json!(""),
-            json!(true),
+            json!("#abc"),
+            json!("abcdef"),
+            json!("#abcdeg"),
+            json!("#abcdef0"),
+            json!("Mono"),
+            json!(5),
             json!(null),
         ] {
-            let err = parse_theme(&bad).unwrap_err();
-            assert!(err.contains("high-contrast"), "{bad}: {err}");
+            assert!(parse_accent(&bad).is_err(), "{bad} was accepted");
         }
     }
 
     #[test]
-    fn settings_saved_before_themes_existed_follow_the_system() {
-        let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
-        assert_eq!(s.theme, "system");
+    fn toast_seconds_stay_within_2_and_15() {
+        assert!(parse_toast_seconds(&json!(1)).is_err());
+        assert_eq!(parse_toast_seconds(&json!(2)), Ok(2));
+        assert_eq!(parse_toast_seconds(&json!(15)), Ok(15));
+        assert!(parse_toast_seconds(&json!(16)).is_err());
+        assert!(parse_toast_seconds(&json!("5")).is_err());
     }
 
     #[test]
-    fn an_unknown_stored_theme_falls_back_to_system_and_keeps_the_rest() {
-        // The bytes path is the one `Keel::load` takes; a non-string must not derail the parser.
-        for stored in [
-            &br#"{"theme":"neon","idle_minutes":7}"#[..],
-            br#"{"theme":7,"idle_minutes":7}"#,
+    fn word_settings_take_only_their_values() {
+        for (set, what) in [
+            (&MODES[..], "mode"),
+            (&BACKGROUNDS[..], "background"),
+            (&MOTIONS[..], "motion"),
+            (&TOASTS[..], "toast style"),
+            (&WEEK_STARTS[..], "week start"),
         ] {
-            let s: Settings = serde_json::from_slice(stored).unwrap();
-            assert_eq!(s.theme, "system");
-            assert_eq!(s.idle_minutes, 7);
+            for v in set {
+                assert_eq!(one_of(&json!(v), set, what), Ok(v.to_string()));
+            }
+            for bad in [
+                json!("neon"),
+                json!("Dark"),
+                json!(""),
+                json!(true),
+                json!(null),
+            ] {
+                assert!(one_of(&bad, set, what).is_err(), "{what}: {bad} accepted");
+            }
         }
     }
 
     #[test]
-    fn a_chosen_theme_survives_a_restart() {
+    fn settings_saved_before_appearance_existed_get_the_defaults() {
+        let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
+        assert_eq!(
+            (s.mode.as_str(), s.background.as_str(), s.accent.as_str()),
+            ("system", "charcoal", "#f2602b")
+        );
+        assert_eq!((s.motion.as_str(), s.toasts.as_str()), ("system", "stack"));
+        assert_eq!(
+            (s.toast_seconds, s.floating_timer, s.timer_on_top),
+            (5, true, true)
+        );
+        assert_eq!(s.week_start, "mon");
+    }
+
+    #[test]
+    fn a_bad_stored_value_falls_back_and_keeps_the_rest() {
+        let s: Settings = serde_json::from_slice(
+            br##"{"mode":"neon","accent":"#abc","background":7,"idle_minutes":7}"##,
+        )
+        .unwrap();
+        assert_eq!((s.mode.as_str(), s.accent.as_str()), ("system", "#f2602b"));
+        assert_eq!(s.background, "charcoal");
+        assert_eq!(s.idle_minutes, 7);
+    }
+
+    fn migrated(theme: &str) -> Settings {
+        let stored = format!(r#"{{"theme":{theme},"idle_minutes":7}}"#);
+        serde_json::from_str::<Settings>(&stored)
+            .unwrap()
+            .migrated()
+    }
+
+    #[test]
+    fn an_old_theme_becomes_a_mode_once() {
+        for (theme, mode) in [
+            (r#""keel-dark""#, "dark"),
+            (r#""midnight""#, "dark"),
+            (r#""system""#, "system"),
+            (r#""keel-light""#, "light"),
+            (r#""paper""#, "light"),
+            (r#""forest""#, "light"),
+            (r#""ocean""#, "light"),
+            (r#""sunset""#, "light"),
+            (r#""high-contrast""#, "light"),
+            (r#""mono""#, "light"),
+            (r#""neon""#, "system"),
+            ("7", "system"),
+        ] {
+            let s = migrated(theme);
+            assert_eq!(s.mode, mode, "theme {theme}");
+            assert_eq!(s.idle_minutes, 7);
+            // Not written back.
+            assert!(serde_json::to_value(&s).unwrap().get("theme").is_none());
+        }
+    }
+
+    #[test]
+    fn a_migrated_theme_is_saved_as_a_mode_and_survives_a_restart() {
         let dir = std::env::temp_dir().join(format!("keel-theme-test-{}", std::process::id()));
         let path = dir.join("settings.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, br#"{"theme":"midnight","idle_minutes":7}"#).unwrap();
         let keel = Keel::load(path.clone());
-        keel.update(|s| s.theme = "ocean".into()).unwrap();
-        let theme = Keel::load(path).settings.lock().unwrap().theme.clone();
+        keel.update(|s| s.accent = "#112233".into()).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        let again = Keel::load(path).settings.lock().unwrap().clone();
         let _ = fs::remove_dir_all(&dir);
-        assert_eq!(theme, "ocean");
+        assert!(!saved.contains("theme"), "{saved}");
+        assert_eq!(
+            (again.mode.as_str(), again.accent.as_str()),
+            ("dark", "#112233")
+        );
+        assert_eq!(again.idle_minutes, 7);
     }
 }

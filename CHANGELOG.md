@@ -21,6 +21,11 @@
 - Delete a task (with its steps) or a single step from the app, and restore or delete an archived
   habit. A habit with ticks in the last 30 days can't be deleted: keep it archived so they still
   count. ([#22](https://github.com/2nieGarcia/keel/issues/22))
+- Appearance settings replace the fixed themes: mode (System, Light or Dark), dark background
+  (Charcoal, Black, Graphite or Navy), accent colour (any hex colour, or Mono), and motion
+  (System, Full, Subtle or Off), plus toast style and duration, the floating timer and keeping it
+  on top, and the first day of the week. An old theme choice becomes the matching mode.
+  ([#26](https://github.com/2nieGarcia/keel/issues/26))
 
 ### Fixed
 
