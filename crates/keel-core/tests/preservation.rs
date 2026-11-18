@@ -338,7 +338,15 @@ proptest! {
             prop_assert_eq!(result.text, text);
             return Ok(());
         }
-        let after = split_lines(&result.text);
+        let mut after = split_lines(&result.text);
+        // A stray U+FEFF moved to the very start reads back as a byte-order mark, but it is still
+        // that line's own text: put it back before comparing.
+        if after.bom && !before.bom {
+            after.bom = false;
+            if let Some(first) = after.lines.first_mut() {
+                first.text.insert(0, '﻿');
+            }
+        }
         prop_assert_eq!(after.bom, before.bom);
         prop_assert_eq!(after.lines.len(), before.lines.len());
         // A newline is never dropped: only a file that lacked one may still lack it.
@@ -350,7 +358,7 @@ proptest! {
         // somewhere inside.
         let mut rest = texts(&text);
         rest.drain(target..target + entry.len());
-        let got = texts(&result.text);
+        let got: Vec<String> = after.lines.iter().map(|l| l.text.clone()).collect();
         let n = entry.len();
         let ok = (0..=got.len() - n).any(|s| {
             got[s..s + n] == entry[..] && {
@@ -361,4 +369,20 @@ proptest! {
         });
         prop_assert!(ok);
     }
+}
+
+/// Moving the first task below a stray U+FEFF line keeps every byte; the U+FEFF just ends up first.
+#[test]
+fn moving_the_first_task_past_a_stray_bom_keeps_the_bytes() {
+    let text = "- [ ] Read
+﻿
+- [ ] Write
+";
+    assert_eq!(
+        move_entry(text, 0, 1).text,
+        "﻿
+- [ ] Write
+- [ ] Read
+"
+    );
 }
