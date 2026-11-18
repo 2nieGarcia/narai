@@ -14,13 +14,14 @@
 - Habit history for up to a year: the backend can now report, for every day, which habits were scheduled and which were done. ([#28](https://github.com/2nieGarcia/keel/issues/28))
 - Lock in for any length from 1 to 600 minutes: type the minutes next to the 25, 50 and 90 minute
   buttons. ([#17](https://github.com/2nieGarcia/keel/issues/17))
-- Pick any open task or habit to lock in on from the Now card, and change it mid-session; the logged line uses the label it ends with. ([#19](https://github.com/2nieGarcia/keel/issues/19))
+- The lock-in picker on the Now card was replaced by a plain timer with an optional label.
+  ([#19](https://github.com/2nieGarcia/keel/issues/19), [#30](https://github.com/2nieGarcia/keel/issues/30))
 - Habits can have an optional time of day, such as 07:30. Today lists timed habits first, earliest
   first, and the habit form has a field for it. The file format gains an optional `time` key;
   older versions keep it untouched. ([#20](https://github.com/2nieGarcia/keel/issues/20))
-- **Stop, don't log** ends a lock-in without writing it to the day's file.
+- **Don't log** ends a timer without writing it to the day's file.
   ([#21](https://github.com/2nieGarcia/keel/issues/21))
-- Edit or delete today's logged lock-in sessions from the Last 30 days card. Past days stay
+- Edit or delete today's logged lock-in sessions from the Today's sessions tile. Past days stay
   read-only. ([#21](https://github.com/2nieGarcia/keel/issues/21))
 - Delete a task (with its steps) or a single step from the app, and restore or delete an archived
   habit. A habit with ticks in the last 30 days can't be deleted: keep it archived so they still
@@ -30,6 +31,18 @@
   (System, Full, Subtle or Off), plus toast style and duration, the floating timer and keeping it
   on top, and the first day of the week. An old theme choice becomes the matching mode.
   ([#26](https://github.com/2nieGarcia/keel/issues/26))
+- A new screen: a grid of tiles for the timer, habits, a calendar, tasks, a chart of today's
+  sessions, the session list and a consistency grid. Tasks come as a board, folders, columns or
+  projects, grouped by bucket or by due date, with drag and drop, a small due-date calendar,
+  Undo on ticks, moves, new dates and renames, and a timer that counts up or down with a "Throw
+  away N minutes?" check before a session is dropped. Animations follow the motion setting.
+  ([#30](https://github.com/2nieGarcia/keel/issues/30))
+
+### Changed
+
+- Step suggestions from the local model are on hold: the screen no longer offers them, and the
+  Settings fields for the model and automatic steps are gone. The code stays in place for later.
+  ([#29](https://github.com/2nieGarcia/keel/issues/29))
 
 ### Fixed
 

@@ -1,0 +1,109 @@
+// Toasts: a stack (bottom right), a bar at the top, or messages inside the floating pill.
+import { h, ic } from "./dom.js";
+
+export interface ToastOpts {
+  kind?: "ok" | "info" | "err";
+  title: string;
+  body?: string;
+  undo?: () => void;
+  action?: { label: string; run: () => void };
+}
+interface PillItem extends ToastOpts {
+  kind: "ok" | "info" | "err";
+  secs: number;
+}
+
+let cfg = { position: "stack" as "stack" | "pill" | "top", seconds: 5, pill: true };
+/** Called by the app whenever a fresh Screen carries new preferences. */
+export function configureToasts(position: string, seconds: number, pill: boolean): void {
+  cfg = { position: position === "pill" || position === "top" ? position : "stack", seconds, pill };
+}
+
+const pillQueue: PillItem[] = [];
+let pillBusy: PillItem | null = null;
+
+export function toast(t: ToastOpts): void {
+  const kind = t.kind ?? "ok";
+  const secs = kind === "err" ? 0 : cfg.seconds; // errors stay until closed
+  if (cfg.position === "pill" && cfg.pill && document.querySelector(".pill")) return pillToast({ ...t, kind, secs });
+  const pos = cfg.position === "top" ? "top" : "stack";
+  let box = document.querySelector<HTMLElement>(`.toasts.${pos}`);
+  document.querySelectorAll(".toasts").forEach((b) => {
+    if (b !== box) b.remove();
+  });
+  if (!box) {
+    box = h("section", { class: `toasts ${pos}`, "aria-label": "Notifications" });
+    document.body.append(box);
+  }
+  const leave = (): void => {
+    if (n.classList.contains("out")) return;
+    n.classList.add("out");
+    n.addEventListener("animationend", () => n.remove(), { once: true });
+  };
+  const n = h("div", { class: `toast ${kind}`, role: kind === "err" ? "alert" : "status" },
+    h("span", { class: "ti" }, ic(kind === "err" ? "alert" : kind === "info" ? "info" : "check", 12)),
+    h("span", { class: "tt" }, t.title),
+    h("button", { class: "btn icon tx", "aria-label": "Dismiss", onclick: leave }, ic("x", 14)),
+    t.body && h("span", { class: "tb" }, t.body),
+    (t.undo || t.action) && h("div", { class: "ta" },
+      t.undo && h("button", { class: "btn sm", onclick: () => { t.undo?.(); leave(); } }, "Undo"),
+      t.action && h("button", { class: "btn sm", onclick: () => { t.action?.run(); leave(); } }, t.action.label)));
+  if (secs) {
+    const d = h("i", { class: "drain", style: `animation-duration:${secs}s` });
+    d.addEventListener("animationend", leave);
+    n.append(d);
+  }
+  if (pos === "top") box.append(n);
+  else box.prepend(n);
+  while (box.children.length > 4) (pos === "top" ? box.firstElementChild : box.lastElementChild)?.remove();
+}
+
+// A sticky error must not hold back newer messages: the next one replaces it.
+function pillToast(t: PillItem): void {
+  pillQueue.push(t);
+  if (!pillBusy || !pillBusy.secs) nextPill();
+}
+function nextPill(): void {
+  const pill = document.querySelector<HTMLElement>(".pill");
+  const t = pillQueue.shift();
+  if (!pill || !t) {
+    pillBusy = null;
+    pill?.classList.remove("msg", "err");
+    return;
+  }
+  pillBusy = t;
+  const msg = pill.querySelector<HTMLElement>(".pmsg");
+  if (!msg) return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const end = (): void => {
+    if (timer) clearTimeout(timer);
+    pill.classList.remove("msg", "err");
+    setTimeout(nextPill, 260);
+  };
+  msg.replaceChildren(...[
+    h("span", { style: `color:var(--${t.kind === "err" ? "bad" : t.kind === "info" ? "accent" : "ok"});display:inline-flex` }, ic(t.kind === "err" ? "alert" : t.kind === "info" ? "info" : "check", 14)),
+    h("span", { class: "mt" }, t.title),
+    t.body && h("span", { class: "mb" }, t.body),
+    t.undo && h("button", { class: "btn sm", onclick: () => { t.undo?.(); end(); } }, "Undo"),
+    t.action && h("button", { class: "btn sm", onclick: () => { t.action?.run(); end(); } }, t.action.label),
+    h("button", { class: "btn icon", "aria-label": "Dismiss", onclick: end }, ic("x", 14)),
+  ].filter((x): x is HTMLElement => !!x));
+  msg.setAttribute("role", t.kind === "err" ? "alert" : "status");
+  pill.classList.add("msg");
+  pill.classList.toggle("err", t.kind === "err");
+  timer = t.secs ? setTimeout(end, t.secs * 1000) : null;
+  pill.onmouseenter = () => {
+    if (timer) clearTimeout(timer);
+  };
+  pill.onmouseleave = () => {
+    if (t.secs && pillBusy === t) timer = setTimeout(end, 1500);
+  };
+}
+/** After a re-render the pill is a fresh node: show the message that was on it again. */
+export function restorePillToast(): void {
+  if (!pillBusy) return;
+  const t = pillBusy;
+  pillBusy = null;
+  pillQueue.unshift(t);
+  nextPill();
+}

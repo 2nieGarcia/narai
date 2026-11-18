@@ -1,0 +1,118 @@
+// The shapes Rust sends. Mirrors `Screen` in src-tauri/src/main.rs and `TodayView` in keel-core.
+export type IsoDate = string;
+
+export interface HabitToday {
+  slug: string;
+  name: string;
+  identity: string | null;
+  minimum: string | null;
+  time: string | null;
+  done: boolean;
+  nudge: boolean;
+}
+
+export interface Step {
+  text: string;
+  done: boolean;
+  line_index: number;
+}
+
+export interface Task {
+  text: string;
+  raw_text: string;
+  done: boolean;
+  due: IsoDate | null;
+  bucket: string;
+  line_index: number;
+  steps: Step[];
+}
+
+export interface FocusEntry {
+  minutes: number;
+  label: string | null;
+  line_index: number;
+  /** Local "HH:MM" the session started, when the line says so. */
+  start: string | null;
+}
+
+export interface TodayView {
+  date: IsoDate;
+  habits: HabitToday[];
+  tasks: Task[];
+  orphans: { date: IsoDate; text: string }[];
+  buckets: string[];
+  focus_minutes: number;
+  focus_log: FocusEntry[];
+  duplicate_names: string[];
+}
+
+export interface Prefs {
+  distractions: string[];
+  idle_minutes: number;
+  pause_minutes: number;
+  drift_seconds: number;
+  pause_on_drift: boolean;
+  clock_size: number;
+  timer_mode: "up" | "down";
+  default_length: number;
+  daily_goal_hours: number;
+  default_due: "none" | "today";
+  mode: "system" | "light" | "dark";
+  background: string;
+  accent: string;
+  motion: "system" | "full" | "subtle" | "off";
+  toasts: "stack" | "pill" | "top";
+  toast_seconds: number;
+  floating_timer: boolean;
+  timer_on_top: boolean;
+  week_start: "mon" | "sun";
+}
+
+export type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "drift"; app: string };
+
+export interface Focus {
+  label: string | null;
+  /** null = counting up. */
+  planned_minutes: number | null;
+  elapsed_ms: number;
+  remaining_ms: number;
+  paused: boolean;
+  /** Stopped by Keel while a distraction is in front, not by the user. */
+  drift_paused: boolean;
+  nudge: Nudge | null;
+  drifts: number;
+}
+
+export interface TodayScreen {
+  screen: "today";
+  vault: string;
+  today: TodayView;
+  conflicts: string[];
+  unreadable: string[];
+  read_only: boolean;
+  autostart: boolean;
+  focus: Focus | null;
+  prefs: Prefs;
+  drift_available: boolean;
+}
+
+export type Screen =
+  | { screen: "setup"; suggested: string }
+  | { screen: "missing"; vault: string; reason: string }
+  | TodayScreen;
+
+export interface HabitItem {
+  slug: string;
+  name: string;
+  identity: string | null;
+  minimum: string | null;
+  time: string | null;
+  days: string[] | null;
+  archived: boolean;
+}
+
+/** One day of `habit_history`, oldest first. */
+export interface HistoryDay {
+  date: IsoDate;
+  habits: { slug: string; scheduled: boolean; done: boolean }[];
+}
