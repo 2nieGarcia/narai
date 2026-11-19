@@ -6,8 +6,8 @@ import { fmtTop, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepAnchor, keepSideways, layoutSegs, pickAnchor, requestSwap } from "./ui/motion.js";
 import { closePop } from "./ui/pop.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
-import type { Screen, TodayScreen } from "./types.js";
-import { anchorFocus, floatingPill, heroTile, paintClocks, sideTiles } from "./tiles/hero.js";
+import type { Prefs, Screen, TodayScreen } from "./types.js";
+import { anchorFocus, floatingPill, heroTile, paintClocks, sideTiles, startTimer, stopped } from "./tiles/hero.js";
 import { habitsTile } from "./tiles/habits.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
@@ -143,6 +143,15 @@ function healthBanner(s: TodayScreen): HTMLElement | null {
     h("button", { class: "btn sm", onclick: () => void invoke("open_vault") }, "Open folder"));
 }
 
+const heroHidden = (s: TodayScreen): boolean => s.prefs.layout.some((r) => r.row === "hero" && !r.visible);
+
+const ROW_TILES: Record<Prefs["layout"][number]["row"], (s: TodayScreen) => Child[]> = {
+  hero: (s) => [heroTile(s), sideTiles(s)],
+  work: (s) => [habitsTile(s), calendarTile(s), tasksTile(s)],
+  rhythm: (s) => [rhythmTile(s), sessionsTile(s)],
+  consistency: (s) => [consistencyTile(s)],
+};
+
 function page(s: TodayScreen): HTMLElement {
   return h("main", { class: "page" },
     h("header", { class: "top" },
@@ -151,12 +160,15 @@ function page(s: TodayScreen): HTMLElement {
         h("span", { class: "date" }, fmtTop.format(parseIso(s.today.date))),
         h("span", { class: "mini mono", id: "mini-clock", "aria-hidden": "true" })),
       h("div", { style: "display:flex;gap:8px" },
+        heroHidden(s) && h("button", { class: "btn", disabled: s.read_only && !s.focus, onclick: () => {
+          if (!s.focus) startTimer();
+          else void act(stopped(s.focus) ? "focus_resume" : "focus_pause");
+        } }, !s.focus ? "Start lock-in" : stopped(s.focus) ? "Resume" : "Pause"),
         h("button", { class: "btn", onclick: () => { view.drawer = true; render(); } }, ic("gear"), "Settings"))),
     healthBanner(s),
     // Board mode: the tasks tile needs the full width, so it sits below habits and the calendar.
     h("div", { class: "grid boardmode" },
-      heroTile(s), sideTiles(s), habitsTile(s), calendarTile(s), tasksTile(s),
-      rhythmTile(s), sessionsTile(s), consistencyTile(s)));
+      s.prefs.layout.filter((r) => r.visible).map((r) => ROW_TILES[r.row](s))));
 }
 
 export function render(): void {

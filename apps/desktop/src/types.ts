@@ -47,6 +47,7 @@ export interface TodayView {
 }
 
 export interface Prefs {
+  layout: { row: "hero" | "work" | "rhythm" | "consistency"; visible: boolean }[];
   distractions: string[];
   idle_minutes: number;
   pause_minutes: number;
