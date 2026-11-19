@@ -1062,6 +1062,8 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
 /// One cheap loop per session, once a second: ends it on time, and raises at most one inline
 /// nudge for a long pause, a PC left idle, or a distracting window left in front.
 fn watch(app: &AppHandle, id: u64) {
+    // The alert can fire on a tick that did not probe, so remember the last window title.
+    let mut last_title = String::new();
     for tick in 1u64.. {
         std::thread::sleep(Duration::from_secs(1));
         let keel = app.state::<Keel>();
@@ -1083,6 +1085,9 @@ fn watch(app: &AppHandle, id: u64) {
             None
         };
         let title = (tick % 2 == 0).then(|| focus::foreground_title().unwrap_or_default());
+        if let Some(t) = title.as_deref().filter(|t| !t.is_empty()) {
+            last_title = t.to_string();
+        }
         let drift = title
             .as_deref()
             .map(|t| focus::distraction(t, &distractions));
@@ -1104,7 +1109,7 @@ fn watch(app: &AppHandle, id: u64) {
         drop(guard);
         if let Some(text) = toast {
             let _ = app.notification().builder().title(text.clone()).show();
-            show_card(app, &text);
+            show_card(app, &text, &last_title);
         }
         match alert {
             Some(Alert::BringBack) => warn(app),
@@ -1552,15 +1557,15 @@ fn warn(app: &AppHandle) {
 
 /// A small card on top of the distraction until "Back to work". Built from the watcher thread,
 /// never from a sync command (that deadlocks on Windows).
-fn show_card(app: &AppHandle, text: &str) {
-    const CARD: (f64, f64) = (420.0, 190.0);
+fn show_card(app: &AppHandle, text: &str, window_title: &str) {
+    const CARD: (f64, f64) = (420.0, 210.0);
     if let Some(card) = app.get_webview_window("drift") {
         let _ = card.show();
         return;
     }
     let script = format!(
         "window.__DRIFT__ = {};",
-        serde_json::to_string(text).unwrap_or_default()
+        serde_json::json!({ "text": text, "window": window_title })
     );
     let Ok(card) =
         tauri::WebviewWindowBuilder::new(app, "drift", tauri::WebviewUrl::App("drift.html".into()))

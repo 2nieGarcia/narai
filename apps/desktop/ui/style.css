@@ -588,7 +588,18 @@ body.timer button:not(.close) { height: 34px; padding: 0 14px; border-radius: va
 body.timer button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* ---------- Drift card window ---------- */
-body.drift-card { margin: 0; padding: 18px 20px; border: 2px solid var(--accent); border-radius: 12px; box-sizing: border-box; height: 100vh; background: var(--card); user-select: none; }
-.drift-text { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
-body.drift-card .muted { margin: 0 0 12px; }
-body.drift-card button.primary { height: 34px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; font-weight: 600; }
+body.drift-card { margin: 0; padding: 18px 20px; border: 2px solid var(--accent); border-radius: 12px; box-sizing: border-box; height: 100vh; background: var(--card); user-select: none; display: flex; flex-direction: column; }
+body.drift-card .eyebrow { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+body.drift-card .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+body.drift-card .q { margin: 6px 0 0; font-size: 17px; font-weight: 600; }
+body.drift-card .where { margin: 8px 0 0; padding: 6px 10px; background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-sm); font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.drift-card .ctx { display: flex; margin-top: 10px; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--muted); }
+body.drift-card .ctx[hidden] { display: none; }
+body.drift-card .ctx b { color: var(--text); font-weight: 600; }
+body.drift-card .ctx .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+body.drift-card .acts { display: flex; gap: 8px; margin-top: auto; padding-top: 16px; }
+body.drift-card .btn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); cursor: pointer; font: 600 14px var(--sans, inherit); white-space: nowrap; }
+body.drift-card .btn.accent { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+body.drift-card .btn.accent:hover { filter: brightness(1.08); }
+body.drift-card .btn.quiet { background: transparent; border-color: transparent; color: var(--bad); margin-left: auto; }
+body.drift-card .btn.quiet:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); }

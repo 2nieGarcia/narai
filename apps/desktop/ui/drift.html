@@ -8,8 +8,16 @@
     <script type="module" src="js/drift.js"></script>
   </head>
   <body class="drift-card" data-tauri-drag-region>
-    <p id="text" class="drift-text" data-tauri-drag-region></p>
-    <p class="muted" data-tauri-drag-region>Your lock-in is waiting.</p>
-    <button id="back" class="primary">Back to work</button>
+    <div class="eyebrow" data-tauri-drag-region><i class="dot"></i>Lock-in</div>
+    <p id="text" class="q" data-tauri-drag-region></p>
+    <div id="where" class="where" data-tauri-drag-region></div>
+    <div id="ctx" class="ctx" data-tauri-drag-region hidden>
+      <span id="task" data-tauri-drag-region></span>
+      <span id="time" class="mono" data-tauri-drag-region></span>
+    </div>
+    <div class="acts">
+      <button id="back" class="btn accent" type="button">Back to work</button>
+      <button id="stop" class="btn quiet" type="button">Stop</button>
+    </div>
   </body>
 </html>
