@@ -90,6 +90,8 @@ struct Settings {
     floating_timer: bool,
     /// Keep the pop-out timer above other windows.
     timer_on_top: bool,
+    /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
+    autostart: bool,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -321,6 +323,7 @@ impl Default for Settings {
             toast_seconds: 5,
             floating_timer: true,
             timer_on_top: true,
+            autostart: false,
             week_start: "mon".into(),
             layout: normalize_layout(&serde_json::Value::Null),
             theme: None,
@@ -803,7 +806,8 @@ fn toggle_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
     } else {
         launcher.disable()
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    app.state::<Keel>().update(|s| s.autostart = enabled)
 }
 
 #[tauri::command]
@@ -1832,6 +1836,11 @@ fn main() {
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");
             app.manage(Keel::load(settings));
+            // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
+            let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
+            if wanted || app.autolaunch().is_enabled().unwrap_or(false) {
+                let _ = toggle_autostart(app.handle(), true);
+            }
             tray(app.handle())?;
             Ok(())
         })
