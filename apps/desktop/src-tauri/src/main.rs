@@ -470,6 +470,7 @@ fn appearance(keel: State<Keel>) -> Appearance {
 fn ready(window: WebviewWindow) {
     let _ = window.show();
     let _ = window.set_focus();
+    reassert_on_top(window.app_handle());
 }
 
 #[tauri::command]
@@ -1125,6 +1126,9 @@ fn watch(app: &AppHandle, id: u64) {
         } else {
             None
         };
+        if tick % 2 == 0 {
+            reassert_on_top(app);
+        }
         let title = (tick % 2 == 0).then(|| focus::foreground_title().unwrap_or_default());
         if let Some(t) = title.as_deref().filter(|t| !t.is_empty()) {
             last_title = t.to_string();
@@ -1196,6 +1200,7 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(TIMER) {
         let _ = window.unminimize();
         let _ = window.show();
+        reassert_on_top(&app);
         return window.set_focus().map_err(|e| e.to_string());
     }
     let on_top = app.state::<Keel>().settings.lock().unwrap().timer_on_top;
@@ -1370,6 +1375,20 @@ fn delete_focus(
 ) -> Result<Screen, String> {
     edit_session(&keel, line, minutes, label.as_deref(), edits::remove_focus)?;
     Ok(build_screen(&app, &keel))
+}
+
+/// Windows can drop a window's topmost flag (hide/show, another topmost window closing), so
+/// re-apply both "Keep on top" choices whenever a window is shown and on every watcher probe.
+fn reassert_on_top(app: &AppHandle) {
+    let keel = app.state::<Keel>();
+    let pinned = keel.session.lock().unwrap().as_ref().is_some_and(|s| s.pinned);
+    let timer_on_top = keel.settings.lock().unwrap().timer_on_top;
+    if let (true, Some(w)) = (pinned, app.get_webview_window("main")) {
+        let _ = w.set_always_on_top(true);
+    }
+    if let Some(w) = app.get_webview_window(TIMER) {
+        let _ = w.set_always_on_top(timer_on_top);
+    }
 }
 
 /// Keep the window above others while locked in, like a desk clock.
@@ -1749,6 +1768,7 @@ fn show_main(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    reassert_on_top(app);
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
