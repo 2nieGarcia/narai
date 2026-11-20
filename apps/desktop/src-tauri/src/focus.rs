@@ -366,7 +366,7 @@ pub fn foreground_title() -> Option<String> {
 /// X11 only: the root window's `_NET_ACTIVE_WINDOW`, then that window's `_NET_WM_NAME`.
 #[cfg(target_os = "linux")]
 pub fn foreground_title() -> Option<String> {
-    use std::sync::OnceLock;
+    use std::sync::Mutex;
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
     use x11rb::rust_connection::RustConnection;
@@ -396,24 +396,56 @@ pub fn foreground_title() -> Option<String> {
         })
     }
 
-    static DISPLAY: OnceLock<Option<X>> = OnceLock::new();
+    // Not a OnceLock: at sign-in Keel can start before the display is up, and a failed connect
+    // must not disable drift for the whole run. A connection that errors is dropped and retried.
+    static DISPLAY: Mutex<Option<X>> = Mutex::new(None);
     if !drift_available() {
         return None;
     }
-    let x = DISPLAY.get_or_init(connect).as_ref()?;
-    let prop = |window, property, kind, len| {
-        x.conn
-            .get_property(false, window, property, kind, 0, len)
-            .ok()?
-            .reply()
-            .ok()
+    /// Err only when the root query fails, which means the connection is gone.
+    fn read(x: &X) -> Result<Option<String>, ()> {
+        let prop = |window, property, kind, len| {
+            x.conn
+                .get_property(false, window, property, kind, 0, len)
+                .ok()?
+                .reply()
+                .ok()
+        };
+        let reply = prop(x.root, x.active, AtomEnum::WINDOW.into(), 1).ok_or(())?;
+        let Some(front) = reply
+            .value32()
+            .and_then(|mut v| v.next())
+            .filter(|&w| w != 0)
+        else {
+            return Ok(None);
+        };
+        // Some apps set only the old Latin-1 WM_NAME, not _NET_WM_NAME.
+        let title = prop(front, x.name, x.utf8, 1024)
+            .map(|r| r.value)
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                prop(
+                    front,
+                    AtomEnum::WM_NAME.into(),
+                    AtomEnum::STRING.into(),
+                    1024,
+                )
+                .map(|r| r.value)
+            })
+            .unwrap_or_default();
+        Ok((!title.is_empty()).then(|| String::from_utf8_lossy(&title).into_owned()))
+    }
+
+    let mut slot = DISPLAY.lock().unwrap();
+    let x = match slot.take() {
+        Some(x) => x,
+        None => connect()?,
     };
-    let front = prop(x.root, x.active, AtomEnum::WINDOW.into(), 1)?
-        .value32()?
-        .next()
-        .filter(|&w| w != 0)?;
-    let title = prop(front, x.name, x.utf8, 1024)?.value;
-    (!title.is_empty()).then(|| String::from_utf8_lossy(&title).into_owned())
+    let title = read(&x);
+    if title.is_ok() {
+        *slot = Some(x);
+    }
+    title.ok().flatten()
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
