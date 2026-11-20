@@ -46,7 +46,8 @@ export function calendarTile(s: TodayScreen): HTMLElement {
       extraClass: (k) => (k === picked ? "picked" : ""),
       onPick: (k) => {
         pick = k;
-        render();
+        // Swap only this tile, with no motion: a full render() restarts every tile's animations (#37).
+        document.querySelector(".col-cal")?.replaceWith(calendarTile(s));
       },
     }),
     h("div", { class: "day-detail" },
