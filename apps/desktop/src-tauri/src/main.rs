@@ -90,6 +90,8 @@ struct Settings {
     floating_timer: bool,
     /// Keep the pop-out timer above other windows.
     timer_on_top: bool,
+    /// Keep the main window above other windows, at all times (#47).
+    keel_on_top: bool,
     /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
     autostart: bool,
     /// First day of the week: "mon" | "sun".
@@ -323,6 +325,7 @@ impl Default for Settings {
             toast_seconds: 5,
             floating_timer: true,
             timer_on_top: true,
+            keel_on_top: false,
             autostart: false,
             week_start: "mon".into(),
             layout: normalize_layout(&serde_json::Value::Null),
@@ -1299,16 +1302,7 @@ async fn focus_resume(app: AppHandle) -> Screen {
 async fn focus_dismiss(app: AppHandle) -> Screen {
     let screen = with_session(&app, |s, now| s.dismiss(now));
     // Keep the window's on-top state matching the user's "Keep on top" choice.
-    let pinned = app
-        .state::<Keel>()
-        .session
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|s| s.pinned);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(pinned);
-    }
+    reassert_on_top(&app);
     close_card(&app);
     // The card can answer too, so tell the main window to redraw.
     let _ = app.emit("focus-changed", ());
@@ -1397,29 +1391,16 @@ fn delete_focus(
 /// re-apply both "Keep on top" choices whenever a window is shown and on every watcher probe.
 fn reassert_on_top(app: &AppHandle) {
     let keel = app.state::<Keel>();
-    let pinned = keel
-        .session
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|s| s.pinned);
-    let timer_on_top = keel.settings.lock().unwrap().timer_on_top;
-    if let (true, Some(w)) = (pinned, app.get_webview_window("main")) {
-        let _ = w.set_always_on_top(true);
+    let (keel_on_top, timer_on_top) = {
+        let s = keel.settings.lock().unwrap();
+        (s.keel_on_top, s.timer_on_top)
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_always_on_top(keel_on_top);
     }
     if let Some(w) = app.get_webview_window(TIMER) {
         let _ = w.set_always_on_top(timer_on_top);
     }
-}
-
-/// Keep the window above others while locked in, like a desk clock.
-#[tauri::command]
-async fn focus_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
-    if let Some(s) = app.state::<Keel>().session.lock().unwrap().as_mut() {
-        s.pinned = pinned;
-    }
-    let window = app.get_webview_window("main").ok_or("No window.")?;
-    window.set_always_on_top(pinned).map_err(|e| e.to_string())
 }
 
 /// Change what the running lock-in is about; the logged line uses the label it ends with.
@@ -1457,9 +1438,6 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
             Some(&session.started_at),
         )
     };
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(false);
-    }
     close_card(app);
     close_timer(app);
     let error = result.as_ref().err().cloned();
@@ -1588,6 +1566,13 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.timer_on_top = on)?;
             if let Some(window) = app.get_webview_window(TIMER) {
+                let _ = window.set_always_on_top(on);
+            }
+        }
+        "keel_on_top" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.keel_on_top = on)?;
+            if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_always_on_top(on);
             }
         }
@@ -1920,7 +1905,6 @@ fn main() {
             focus_discard,
             edit_focus,
             delete_focus,
-            focus_pin,
             focus_relabel,
             focus_status,
             timer_open,

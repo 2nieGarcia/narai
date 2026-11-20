@@ -50,8 +50,6 @@ pub struct Session {
     pub drift_since: Option<Instant>,
     /// The idle nudge fires once per idle stretch, not every check.
     pub idle_nudged: bool,
-    /// The user ticked "Keep on top".
-    pub pinned: bool,
     /// Local wall-clock `HH:MM` when the session began, written to the log line.
     pub started_at: String,
     started: Instant,
@@ -88,7 +86,6 @@ impl Session {
             drifts: 0,
             drift_since: None,
             idle_nudged: false,
-            pinned: false,
             started_at: keel_fs::now_hhmm(),
             started: now,
             paused_total: Duration::ZERO,

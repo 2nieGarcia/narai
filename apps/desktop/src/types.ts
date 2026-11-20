@@ -66,6 +66,7 @@ export interface Prefs {
   toast_seconds: number;
   floating_timer: boolean;
   timer_on_top: boolean;
+  keel_on_top: boolean;
   week_start: "mon" | "sun";
 }
 

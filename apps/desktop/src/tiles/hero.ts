@@ -19,7 +19,6 @@ let customLen = "";
 let breakingDown = false;
 /** The clock is in its own window (`timer_open`) until that window says it closed. */
 let poppedOut = false;
-let pinned = false;
 
 /** Called when a fresh Screen arrives. */
 export function anchorFocus(s: TodayScreen): void {
@@ -28,7 +27,6 @@ export function anchorFocus(s: TodayScreen): void {
   if (!s.focus) {
     stopAsk = null;
     breakingDown = false;
-    pinned = false;
   }
 }
 
@@ -59,7 +57,6 @@ export function startTimer(): void {
 
 /** `focus-finished` from Rust: say what was logged, chime unless it was thrown away. */
 export function onFocusFinished(p: { minutes: number; discarded: boolean; error: string | null }): void {
-  pinned = false;
   stopAsk = null;
   if (p.error) toast({ kind: "err", title: "The session was not logged.", body: p.error });
   else if (p.discarded) toast({ kind: "info", title: "Stopped. Nothing was logged." });
@@ -175,7 +172,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     } }, "Pop out"),
     f && poppedOut && h("span", {}, "The clock is also in its own window."),
     f && poppedOut && h("button", { class: "btn sm", onclick: () => void invoke("timer_close") }, "Bring it back"),
-    f && h("label", {}, h("input", { type: "checkbox", checked: pinned, onchange: (e) => { pinned = e.target.checked; void invoke("focus_pin", { pinned }); } }), "Keep on top"),
+    h("label", { title: "Keep the Keel window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"),
     h("label", {}, "Size", clockSlider(Math.round(s.prefs.clock_size))));
 
   return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
