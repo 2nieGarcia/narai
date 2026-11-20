@@ -1385,7 +1385,12 @@ fn delete_focus(
 /// re-apply both "Keep on top" choices whenever a window is shown and on every watcher probe.
 fn reassert_on_top(app: &AppHandle) {
     let keel = app.state::<Keel>();
-    let pinned = keel.session.lock().unwrap().as_ref().is_some_and(|s| s.pinned);
+    let pinned = keel
+        .session
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.pinned);
     let timer_on_top = keel.settings.lock().unwrap().timer_on_top;
     if let (true, Some(w)) = (pinned, app.get_webview_window("main")) {
         let _ = w.set_always_on_top(true);
