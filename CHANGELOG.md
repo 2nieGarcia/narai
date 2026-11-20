@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- The drift card shows the window you drifted to, what you are working on and the time left, with
+  Back to work and Stop. ([#38](https://github.com/2nieGarcia/keel/issues/38))
+- Settings has a Layout section: show, hide and reorder the dashboard rows, or reset them. With the
+  lock-in row hidden, the header gets a Start lock-in button. A first step toward sizing each card
+  ([#44](https://github.com/2nieGarcia/keel/issues/44)). ([#43](https://github.com/2nieGarcia/keel/issues/43))
+
 ## 0.4.0 beta — November 2026
 
 A redesigned dark screen, a timer that counts up or down toward a daily goal, four ways to browse tasks with drag and drop, a year-long consistency grid and calendar, and appearance settings. Your files stay compatible: the format only gains optional fields.
