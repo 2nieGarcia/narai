@@ -3,8 +3,7 @@ name: Release
 # A pushed tag v* builds every installer and attaches it to that tag's GitHub release, under
 # names that never change and now say which system they are for, so README links like
 # releases/latest/download/Keel-Windows-Setup.exe always point at the newest build. Run it by hand with dry_run on to only build them and keep
-# them as workflow artifacts. Keel_x64-setup.exe is a legacy copy of the Windows
-# installer for Keel 0.3.0's Download button: drop it in 0.5.0.
+# them as workflow artifacts.
 on:
   push:
     tags: ['v*']
@@ -80,7 +79,6 @@ jobs:
           mkdir dist
           if [ "$RUNNER_OS" = Windows ]; then
             cp $b/nsis/*-setup.exe dist/Keel-Windows-Setup.exe
-            cp $b/nsis/*-setup.exe dist/Keel_x64-setup.exe
           else
             cp $b/deb/*.deb dist/Keel-Linux-Ubuntu-Debian.deb
             cp $b/rpm/*.rpm dist/Keel-Linux-Fedora-openSUSE.rpm
