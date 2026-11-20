@@ -148,13 +148,15 @@ function dueGroupDefs(): Group[] {
   ];
   return defs.filter((g): g is Group => !!g);
 }
-function bucketGroupDefs(): Group[] {
-  const all = ["", ...S().today.buckets];
+/** The root bucket (tasks.md) can't be deleted, so views hide it while it holds no task and other buckets exist (#32). */
+export const rootEmpty = (p: string): boolean => p === "" && S().today.buckets.length > 0 && !S().today.tasks.some((t) => t.bucket === "");
+function bucketGroupDefs(withRoot = !rootEmpty("")): Group[] {
+  const all = [...(withRoot ? [""] : []), ...S().today.buckets];
   return all.map((b) => ({ key: "b:" + b, label: b ? leaf(b) : "Tasks", full: b ? pretty(b) : undefined, path: b, test: (t: Task) => t.bucket === b }));
 }
 export const byDueNow = (): boolean => ui.taskGroup === "due" && ui.taskView === "board";
 export const groupDefs = (): Group[] => (byDueNow() ? dueGroupDefs() : bucketGroupDefs());
-export const groupByPath = (p: string): Group => bucketGroupDefs().find((g) => g.path === p) as Group;
+export const groupByPath = (p: string): Group => bucketGroupDefs(true).find((g) => g.path === p) as Group;
 // Bucket groups list tasks as they sit in the file, so a drag-reorder shows where it landed; due groups keep due order.
 export const tasksIn = (g: Group): Task[] => { const xs = openTasks().filter(g.test); return g.path === undefined ? xs : xs.sort(byLine); };
 export function groupName(g: Group | "done"): string {

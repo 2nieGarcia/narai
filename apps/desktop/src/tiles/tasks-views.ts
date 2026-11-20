@@ -2,7 +2,7 @@
 import { isWritable, render, ui, saveUi } from "../app.js";
 import { h, ic } from "../ui/dom.js";
 import {
-  bucketStats, childBuckets, goTo, groupByPath, inFilter, kidsOf, leaf, openTasks, parentOf, pretty, st, tasksIn, viewAt, topBuckets,
+  bucketStats, childBuckets, rootEmpty, goTo, groupByPath, inFilter, kidsOf, leaf, openTasks, parentOf, pretty, st, tasksIn, viewAt, topBuckets,
 } from "./tasks-core.js";
 import { bucketLabel, bucketTarget, bucketTools, deleteConfirm, newBucketRow, newRow, taskList } from "./tasks-parts.js";
 
@@ -42,8 +42,9 @@ export function foldersView(): HTMLElement {
       st.newBucketIn === at && isWritable()
         ? h("div", { class: "fcard newf" }, newBucketRow(at))
         : addBtn("fcard addf", at, ic("folderPlus", 18), at ? "New folder inside" : "New folder")),
+    !rootEmpty(at) && [
     h("div", { class: "fsec-head" }, at ? `Tasks in ${leaf(at)}` : "Tasks with no bucket", h("span", { class: "count" }, String(tasksIn(g).length))),
-    inFilter(at) ? [taskList(g, true), newRow(g)] : h("p", { class: "faint" }, "Hidden by the bucket filter."));
+    inFilter(at) ? [taskList(g, true), newRow(g)] : h("p", { class: "faint" }, "Hidden by the bucket filter.")]);
 }
 
 /** 2. Columns: like a Finder column view. Every level of the path stays on screen, left to right. */
@@ -61,8 +62,9 @@ function millerCol(p: string, selected: string | undefined): HTMLElement {
       deleteConfirm(b),
     ]),
     st.newBucketIn === p && isWritable() ? newBucketRow(p) : addBtn("newrow", p, ic("folderPlus", 14), "New folder"),
+    !rootEmpty(p) && [
     h("div", { class: "mdiv", "aria-hidden": "true" }),
-    inFilter(p) && [taskList(g, false), newRow(g)]);
+    inFilter(p) && [taskList(g, false), newRow(g)]]);
 }
 export function columnsView(): HTMLElement {
   const at = viewAt();
@@ -105,7 +107,7 @@ export function projectsView(): HTMLElement {
         at && st.renaming !== at && bucketTools(at)),
       at && deleteConfirm(at),
       h("div", { class: "board" },
-        (inFilter(at) || !secs.length) && h("div", { class: "bcol" },
+        !rootEmpty(at) && (inFilter(at) || !secs.length) && h("div", { class: "bcol" },
           h("div", { class: "bcol-head", "data-drop-group": inFilter(at) ? g.key : null }, h("span", { class: "bname" }, at ? "No section" : "No bucket"), h("span", { class: "count" }, String(tasksIn(g).length))),
           inFilter(at) && [taskList(g, true), newRow(g)]),
         secs.map((b) => {

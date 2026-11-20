@@ -1,14 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 beta — November 2026
+
+A redesigned drift card, a dashboard you can rearrange, separate Keep on top switches, and fixes for
+the 0.4.0 regressions. Your files stay compatible.
 
 ### New
 
+- Keep on top is now two saved switches in Settings: one for the Keel window and one for the pop-out
+  timer. Both hold after a pause, a drift card or a restart. The checkbox next to the timer flips the
+  Keel one. ([#47](https://github.com/2nieGarcia/keel/issues/47))
 - The drift card shows the window you drifted to, what you are working on and the time left, with
   Back to work and Stop. ([#38](https://github.com/2nieGarcia/keel/issues/38))
 - Settings has a Layout section: show, hide and reorder the dashboard rows, or reset them. With the
   lock-in row hidden, the header gets a Start lock-in button. A first step toward sizing each card
   ([#44](https://github.com/2nieGarcia/keel/issues/44)). ([#43](https://github.com/2nieGarcia/keel/issues/43))
+
+### Fixed
+
+- The empty "Tasks" bucket no longer shows once other buckets exist; it comes back when a task lands
+  in it. ([#32](https://github.com/2nieGarcia/keel/issues/32))
+- The big clock fits its card when the time has hours. ([#33](https://github.com/2nieGarcia/keel/issues/33))
+- Open Keel when I sign in is remembered, and each launch rewrites the startup entry, so an upgrade
+  can no longer drop it. ([#34](https://github.com/2nieGarcia/keel/issues/34))
+- Drift on Linux (X11) recovers when Keel starts before the display, and reads titles from apps
+  that only set the older window name. ([#35](https://github.com/2nieGarcia/keel/issues/35))
+- Keep on top no longer gets lost after the window is hidden and shown. ([#36](https://github.com/2nieGarcia/keel/issues/36))
+- Clicking calendar dates quickly no longer makes the grid flicker. ([#37](https://github.com/2nieGarcia/keel/issues/37))
+- Double-clicking Pop out opens one timer window, not two, and the timer buttons no longer freeze
+  the app while the vault is read. ([#48](https://github.com/2nieGarcia/keel/issues/48))
+
+### Removed
+
+- The legacy `Keel_x64-setup.exe` download. Keel 0.3.0's Download button pointed at it; get 0.5.0
+  from the releases page instead.
 
 ## 0.4.0 beta — November 2026
 

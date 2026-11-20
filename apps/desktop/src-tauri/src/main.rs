@@ -90,6 +90,10 @@ struct Settings {
     floating_timer: bool,
     /// Keep the pop-out timer above other windows.
     timer_on_top: bool,
+    /// Keep the main window above other windows, at all times (#47).
+    keel_on_top: bool,
+    /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
+    autostart: bool,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -321,6 +325,8 @@ impl Default for Settings {
             toast_seconds: 5,
             floating_timer: true,
             timer_on_top: true,
+            keel_on_top: false,
+            autostart: false,
             week_start: "mon".into(),
             layout: normalize_layout(&serde_json::Value::Null),
             theme: None,
@@ -470,6 +476,7 @@ fn appearance(keel: State<Keel>) -> Appearance {
 fn ready(window: WebviewWindow) {
     let _ = window.show();
     let _ = window.set_focus();
+    reassert_on_top(window.app_handle());
 }
 
 #[tauri::command]
@@ -802,7 +809,8 @@ fn toggle_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
     } else {
         launcher.disable()
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    app.state::<Keel>().update(|s| s.autostart = enabled)
 }
 
 #[tauri::command]
@@ -1125,6 +1133,9 @@ fn watch(app: &AppHandle, id: u64) {
         } else {
             None
         };
+        if tick % 2 == 0 {
+            reassert_on_top(app);
+        }
         let title = (tick % 2 == 0).then(|| focus::foreground_title().unwrap_or_default());
         if let Some(t) = title.as_deref().filter(|t| !t.is_empty()) {
             last_title = t.to_string();
@@ -1196,7 +1207,13 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(TIMER) {
         let _ = window.unminimize();
         let _ = window.show();
+        reassert_on_top(&app);
         return window.set_focus().map_err(|e| e.to_string());
+    }
+    // A double-click sends two calls; both can pass the check above before either window exists (#48).
+    static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if OPENING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
     }
     let on_top = app.state::<Keel>().settings.lock().unwrap().timer_on_top;
     let window = WebviewWindowBuilder::new(&app, TIMER, WebviewUrl::App("timer.html".into()))
@@ -1207,8 +1224,10 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         .min_inner_size(220.0, 140.0)
         .center()
         .visible(false) // `ready` shows it once painted
-        .build()
-        .map_err(|e| e.to_string())?;
+        .build();
+    // Built (or failed): from here the check above finds the window, so the guard can drop.
+    OPENING.store(false, std::sync::atomic::Ordering::SeqCst);
+    let window = window.map_err(|e| e.to_string())?;
     let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
     if let Some(saved) = saved {
         let monitors: Vec<popout::Rect> = window
@@ -1264,47 +1283,43 @@ fn remember_timer(app: &AppHandle, window: &tauri::Window) {
     let _ = app.state::<Keel>().update(|s| s.timer_window = Some(rect));
 }
 
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_pause(app: AppHandle) -> Screen {
+async fn focus_pause(app: AppHandle) -> Screen {
     with_session(&app, |s, now| s.pause(now))
 }
 
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_resume(app: AppHandle) -> Screen {
+async fn focus_resume(app: AppHandle) -> Screen {
     close_card(&app);
     with_session(&app, |s, now| s.resume(now))
 }
 
 /// "Yes, still on it" / "Back to work": clear the prompt and carry on.
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_dismiss(app: AppHandle) -> Screen {
+async fn focus_dismiss(app: AppHandle) -> Screen {
     let screen = with_session(&app, |s, now| s.dismiss(now));
     // Keep the window's on-top state matching the user's "Keep on top" choice.
-    let pinned = app
-        .state::<Keel>()
-        .session
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|s| s.pinned);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(pinned);
-    }
+    reassert_on_top(&app);
     close_card(&app);
     // The card can answer too, so tell the main window to redraw.
     let _ = app.emit("focus-changed", ());
     screen
 }
 
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_stop(app: AppHandle) -> Result<Screen, String> {
+async fn focus_stop(app: AppHandle) -> Result<Screen, String> {
     finish_focus(&app, true)?;
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
 
 /// Stop the session and throw it away: nothing is logged.
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_discard(app: AppHandle) -> Result<Screen, String> {
+async fn focus_discard(app: AppHandle) -> Result<Screen, String> {
     finish_focus(&app, false)?;
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
@@ -1372,19 +1387,26 @@ fn delete_focus(
     Ok(build_screen(&app, &keel))
 }
 
-/// Keep the window above others while locked in, like a desk clock.
-#[tauri::command]
-async fn focus_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
-    if let Some(s) = app.state::<Keel>().session.lock().unwrap().as_mut() {
-        s.pinned = pinned;
+/// Windows can drop a window's topmost flag (hide/show, another topmost window closing), so
+/// re-apply both "Keep on top" choices whenever a window is shown and on every watcher probe.
+fn reassert_on_top(app: &AppHandle) {
+    let keel = app.state::<Keel>();
+    let (keel_on_top, timer_on_top) = {
+        let s = keel.settings.lock().unwrap();
+        (s.keel_on_top, s.timer_on_top)
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_always_on_top(keel_on_top);
     }
-    let window = app.get_webview_window("main").ok_or("No window.")?;
-    window.set_always_on_top(pinned).map_err(|e| e.to_string())
+    if let Some(w) = app.get_webview_window(TIMER) {
+        let _ = w.set_always_on_top(timer_on_top);
+    }
 }
 
 /// Change what the running lock-in is about; the logged line uses the label it ends with.
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_relabel(app: AppHandle, label: Option<String>) -> Screen {
+async fn focus_relabel(app: AppHandle, label: Option<String>) -> Screen {
     with_session(&app, |s, _| s.label = focus::clean_label(label))
 }
 
@@ -1416,9 +1438,6 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
             Some(&session.started_at),
         )
     };
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(false);
-    }
     close_card(app);
     close_timer(app);
     let error = result.as_ref().err().cloned();
@@ -1547,6 +1566,13 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.timer_on_top = on)?;
             if let Some(window) = app.get_webview_window(TIMER) {
+                let _ = window.set_always_on_top(on);
+            }
+        }
+        "keel_on_top" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.keel_on_top = on)?;
+            if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_always_on_top(on);
             }
         }
@@ -1749,6 +1775,7 @@ fn show_main(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    reassert_on_top(app);
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
@@ -1812,6 +1839,11 @@ fn main() {
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");
             app.manage(Keel::load(settings));
+            // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
+            let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
+            if wanted || app.autolaunch().is_enabled().unwrap_or(false) {
+                let _ = toggle_autostart(app.handle(), true);
+            }
             tray(app.handle())?;
             Ok(())
         })
@@ -1873,7 +1905,6 @@ fn main() {
             focus_discard,
             edit_focus,
             delete_focus,
-            focus_pin,
             focus_relabel,
             focus_status,
             timer_open,
