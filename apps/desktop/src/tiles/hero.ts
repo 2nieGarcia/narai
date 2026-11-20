@@ -32,7 +32,7 @@ export function anchorFocus(s: TodayScreen): void {
   }
 }
 
-const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
+export const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 export const elapsedMs = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
 const leftMs = (f: Focus): number => (stopped(f) ? f.remaining_ms : Math.max(0, endsAt - Date.now()));
 
@@ -42,7 +42,7 @@ function idleLength(s: TodayScreen): number {
   return customLen !== "" && n > 0 ? n : s.prefs.default_length;
 }
 
-function startTimer(): void {
+export function startTimer(): void {
   const s = today();
   if (!s || s.focus || s.read_only) return;
   let minutes: number | null = null;
@@ -232,8 +232,8 @@ const byId = (id: string): HTMLElement | null => document.getElementById(id);
 /** Write every clock from the current Screen. Cheap; runs on each render and every 250 ms. */
 export function paintClocks(): void {
   const s = today();
-  const big = byId("big-clock");
-  if (!s || !big) return;
+  const big = byId("big-clock"); // absent when the hero row is hidden
+  if (!s) return;
   const f = s.focus;
   const run = f !== null;
   const down = run ? f.planned_minutes !== null : s.prefs.timer_mode === "down";

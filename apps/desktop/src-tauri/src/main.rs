@@ -93,6 +93,9 @@ struct Settings {
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
+    /// Dashboard rows in order, each shown or hidden. Unknown rows are dropped, missing ones added.
+    #[serde(deserialize_with = "layout_or_default")]
+    layout: Vec<LayoutRow>,
     /// The retired `theme` setting; read once to pick `mode`, never written back.
     #[serde(skip_serializing)]
     theme: Option<serde_json::Value>,
@@ -147,6 +150,40 @@ const BACKGROUNDS: [&str; 4] = ["charcoal", "black", "graphite", "navy"];
 const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
 const TOASTS: [&str; 3] = ["stack", "pill", "top"];
 const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
+const ROWS: [&str; 4] = ["hero", "work", "rhythm", "consistency"];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct LayoutRow {
+    row: String,
+    visible: bool,
+}
+
+/// Keep known rows in the given order (first one wins), then add the missing ones, shown.
+fn normalize_layout(value: &serde_json::Value) -> Vec<LayoutRow> {
+    let mut out: Vec<LayoutRow> = Vec::new();
+    for item in value.as_array().into_iter().flatten() {
+        let Some(row) = item.get("row").and_then(|r| r.as_str()) else {
+            continue;
+        };
+        if ROWS.contains(&row) && !out.iter().any(|r| r.row == row) {
+            let visible = item.get("visible").and_then(|v| v.as_bool());
+            out.push(LayoutRow {
+                row: row.into(),
+                visible: visible.unwrap_or(true),
+            });
+        }
+    }
+    for row in ROWS {
+        if !out.iter().any(|r| r.row == row) {
+            out.push(LayoutRow {
+                row: row.into(),
+                visible: true,
+            });
+        }
+    }
+    out
+}
+
 const DEFAULT_ACCENT: &str = "#f2602b";
 
 fn parse_accent(value: &serde_json::Value) -> Result<String, String> {
@@ -195,6 +232,9 @@ fn toasts_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D
 }
 fn week_start_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     stored(d, |v| one_of(v, &WEEK_STARTS, "week start"), "mon")
+}
+fn layout_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<LayoutRow>, D::Error> {
+    Ok(normalize_layout(&serde_json::Value::deserialize(d)?))
 }
 
 impl Settings {
@@ -282,6 +322,7 @@ impl Default for Settings {
             floating_timer: true,
             timer_on_top: true,
             week_start: "mon".into(),
+            layout: normalize_layout(&serde_json::Value::Null),
             theme: None,
         }
     }
@@ -1509,6 +1550,10 @@ fn set_preference(
                 let _ = window.set_always_on_top(on);
             }
         }
+        "layout" => {
+            let v = normalize_layout(&value);
+            keel.update(|s| s.layout = v)?
+        }
         "week_start" => {
             let v = one_of(&value, &WEEK_STARTS, "week start")?;
             keel.update(|s| s.week_start = v)?
@@ -2022,6 +2067,44 @@ mod tests {
             (5, true, true)
         );
         assert_eq!(s.week_start, "mon");
+    }
+
+    fn rows(v: &[LayoutRow]) -> Vec<(&str, bool)> {
+        v.iter().map(|r| (r.row.as_str(), r.visible)).collect()
+    }
+
+    #[test]
+    fn settings_without_layout_get_the_four_rows() {
+        let s: Settings = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            rows(&s.layout),
+            [
+                ("hero", true),
+                ("work", true),
+                ("rhythm", true),
+                ("consistency", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn layout_drops_unknown_and_duplicate_rows_and_adds_missing() {
+        let v = json!([{"row":"rhythm","visible":false},{"row":"bogus"},{"row":"rhythm","visible":true},{"row":"hero"}]);
+        assert_eq!(
+            rows(&normalize_layout(&v)),
+            [
+                ("rhythm", false),
+                ("hero", true),
+                ("work", true),
+                ("consistency", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_non_array_layout_is_the_default() {
+        assert_eq!(normalize_layout(&json!("x")), normalize_layout(&json!([])));
+        assert_eq!(normalize_layout(&json!(null)).len(), 4);
     }
 
     #[test]
