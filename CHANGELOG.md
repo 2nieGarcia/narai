@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 beta — November 2026
+## 0.4.1 beta — November 2026
 
 A redesigned drift card, a dashboard you can rearrange, separate Keep on top switches, and fixes for
 the 0.4.0 regressions. Your files stay compatible.
@@ -32,7 +32,7 @@ the 0.4.0 regressions. Your files stay compatible.
 
 ### Removed
 
-- The legacy `Keel_x64-setup.exe` download. Keel 0.3.0's Download button pointed at it; get 0.5.0
+- The legacy `Keel_x64-setup.exe` download. Keel 0.3.0's Download button pointed at it; get 0.4.1
   from the releases page instead.
 
 ## 0.4.0 beta — November 2026
