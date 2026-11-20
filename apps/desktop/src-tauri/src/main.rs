@@ -1207,6 +1207,11 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         reassert_on_top(&app);
         return window.set_focus().map_err(|e| e.to_string());
     }
+    // A double-click sends two calls; both can pass the check above before either window exists (#48).
+    static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if OPENING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
+    }
     let on_top = app.state::<Keel>().settings.lock().unwrap().timer_on_top;
     let window = WebviewWindowBuilder::new(&app, TIMER, WebviewUrl::App("timer.html".into()))
         .title("Keel timer")
@@ -1216,8 +1221,10 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         .min_inner_size(220.0, 140.0)
         .center()
         .visible(false) // `ready` shows it once painted
-        .build()
-        .map_err(|e| e.to_string())?;
+        .build();
+    // Built (or failed): from here the check above finds the window, so the guard can drop.
+    OPENING.store(false, std::sync::atomic::Ordering::SeqCst);
+    let window = window.map_err(|e| e.to_string())?;
     let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
     if let Some(saved) = saved {
         let monitors: Vec<popout::Rect> = window
@@ -1273,20 +1280,23 @@ fn remember_timer(app: &AppHandle, window: &tauri::Window) {
     let _ = app.state::<Keel>().update(|s| s.timer_window = Some(rect));
 }
 
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_pause(app: AppHandle) -> Screen {
+async fn focus_pause(app: AppHandle) -> Screen {
     with_session(&app, |s, now| s.pause(now))
 }
 
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_resume(app: AppHandle) -> Screen {
+async fn focus_resume(app: AppHandle) -> Screen {
     close_card(&app);
     with_session(&app, |s, now| s.resume(now))
 }
 
 /// "Yes, still on it" / "Back to work": clear the prompt and carry on.
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_dismiss(app: AppHandle) -> Screen {
+async fn focus_dismiss(app: AppHandle) -> Screen {
     let screen = with_session(&app, |s, now| s.dismiss(now));
     // Keep the window's on-top state matching the user's "Keep on top" choice.
     let pinned = app
@@ -1305,15 +1315,17 @@ fn focus_dismiss(app: AppHandle) -> Screen {
     screen
 }
 
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_stop(app: AppHandle) -> Result<Screen, String> {
+async fn focus_stop(app: AppHandle) -> Result<Screen, String> {
     finish_focus(&app, true)?;
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
 
 /// Stop the session and throw it away: nothing is logged.
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_discard(app: AppHandle) -> Result<Screen, String> {
+async fn focus_discard(app: AppHandle) -> Result<Screen, String> {
     finish_focus(&app, false)?;
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
@@ -1411,8 +1423,9 @@ async fn focus_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
 }
 
 /// Change what the running lock-in is about; the logged line uses the label it ends with.
+// Async: a sync command runs on the main thread, and build_screen reads the vault, freezing every window (#48).
 #[tauri::command]
-fn focus_relabel(app: AppHandle, label: Option<String>) -> Screen {
+async fn focus_relabel(app: AppHandle, label: Option<String>) -> Screen {
     with_session(&app, |s, _| s.label = focus::clean_label(label))
 }
 
