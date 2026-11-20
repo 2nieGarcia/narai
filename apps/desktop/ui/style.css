@@ -124,11 +124,11 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- Hero timer ---------- */
-.hero { display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 26px; }
+.hero { container-type: inline-size; display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 26px; }
 .hero .tile-head { width: 100%; }
 .status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
 .status.run { color: var(--accent); } .status.pause { color: var(--warn); } .status.idle { color: var(--muted); }
-.big-clock { font: 400 clamp(48px, calc(var(--clock-size, 0.4) * 25vw), 168px)/1 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 10px 0 12px; }
+.big-clock { font: 400 clamp(28px, min(calc(var(--clock-size, 0.4) * 37cqi), 19cqi), 168px)/1 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 10px 0 12px; }
 .hero .sub { color: var(--muted); margin-bottom: 18px; }
 .hero .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; }
 .stop-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card-2); }
@@ -578,7 +578,7 @@ summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
 /* ---------- Pop-out timer window ---------- */
 body.timer { height: 100vh; overflow: hidden; display: grid; place-items: center; text-align: center; user-select: none; border: 1px solid var(--line-2); background: var(--bg); }
 #timer { max-width: none; width: 100%; padding: 8px 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-body.timer .clock { font: 400 min(26vw, 48vh)/1 var(--mono); font-variant-numeric: tabular-nums; margin: 0; }
+body.timer .clock { font: 400 min(19vw, 48vh)/1 var(--mono); font-variant-numeric: tabular-nums; margin: 0; }
 body.timer .focus-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 body.timer .meta { color: var(--muted); margin: 0; font-size: 13px; }
 body.timer .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; margin: 8px 0 0; padding: 0; border: 0; }
