@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Keel pill</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="pill.css" />
+    <script type="module" src="js/pill.js"></script>
+  </head>
+  <body class="pill-page" data-tauri-drag-region="deep">
+    <main id="pill">
+      <div class="body">
+        <span id="pill-time" role="timer">--:--</span>
+        <button id="pill-btn" aria-label="Pause" hidden></button>
+      </div>
+      <span id="pill-bucket" hidden></span>
+      <i id="pill-bar" hidden></i>
+    </main>
+  </body>
+</html>

@@ -89,8 +89,10 @@ struct Settings {
     toasts: String,
     /// Seconds a toast stays, 2-15.
     toast_seconds: u64,
-    /// Offer the pop-out timer window.
+    /// Show the floating timer pill window.
     floating_timer: bool,
+    /// Where the floating pill was last left, in physical pixels.
+    pill_window: Option<popout::Rect>,
     /// Keep the pop-out timer above other windows.
     timer_on_top: bool,
     /// Bucket the quick-add window used last ("" = root Tasks).
@@ -333,6 +335,7 @@ impl Default for Settings {
             default_due: DefaultDue::None,
             timer_window: None,
             now_window: None,
+            pill_window: None,
             timer_mode: "up".into(),
             default_length: 25,
             daily_goal_hours: 8,
@@ -1331,6 +1334,7 @@ fn focus_status(keel: State<Keel>) -> Option<FocusStatus> {
 
 const TIMER: &str = "timer";
 const CURRENT: &str = "current";
+const PILL: &str = "pill";
 
 /// Add the bucket to the priority list, or take it off if it is there.
 #[tauri::command]
@@ -1525,10 +1529,68 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The small always-on-top clock window. Never takes focus. Async: a sync window build deadlocks on Windows.
+#[tauri::command]
+async fn pill_open(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(PILL) {
+        return window.show().map_err(|e| e.to_string());
+    }
+    let (on_top, saved) = {
+        let s = app.state::<Keel>().settings.lock().unwrap().clone();
+        (s.timer_on_top, s.pill_window)
+    };
+    let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
+        .title("Keel pill")
+        .inner_size(220.0, 64.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(on_top)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    if let Some(saved) = saved {
+        let at = popout::place(saved, &work_areas(&window));
+        let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
+    } else if let Some(m) = window.primary_monitor().ok().flatten() {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let size = window.outer_size().unwrap_or(PhysicalSize::new(0, 0));
+        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
+        let y =
+            area.position.y + area.size.height as i32 - size.height as i32 - (80.0 * scale) as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    window.show().map_err(|e| e.to_string())
+}
+
+/// Close the pill, keeping where it was so it opens there next time.
+fn close_pill(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PILL) {
+        if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
+            let rect = popout::Rect {
+                x: p.x,
+                y: p.y,
+                width: s.width,
+                height: s.height,
+            };
+            let _ = app.state::<Keel>().update(|st| st.pill_window = Some(rect));
+        }
+        let _ = window.destroy();
+    }
+}
+
+#[tauri::command]
+async fn pill_close(app: AppHandle) {
+    close_pill(&app);
+}
+
 const QUICKADD: &str = "quickadd";
 
 /// Quick-add pill size in logical pixels; the page draws the pill inside a transparent window.
-const QUICKADD_SIZE: (f64, f64) = (640.0, 72.0);
+const QUICKADD_SIZE: (f64, f64) = (640.0, 260.0);
 
 /// Open the quick-add pill at the bottom of the monitor the mouse is on, above the taskbar.
 /// Async on purpose: a sync window build deadlocks on Windows.
@@ -1733,8 +1795,10 @@ fn reassert_on_top(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_always_on_top(keel_on_top);
     }
-    if let Some(w) = app.get_webview_window(TIMER) {
-        let _ = w.set_always_on_top(timer_on_top);
+    for label in [TIMER, PILL] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_always_on_top(timer_on_top);
+        }
     }
 }
 
@@ -1895,12 +1959,23 @@ fn set_preference(
         }
         "floating_timer" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
-            keel.update(|s| s.floating_timer = on)?
+            keel.update(|s| s.floating_timer = on)?;
+            if on {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = pill_open(handle).await;
+                });
+            } else {
+                close_pill(&app);
+            }
         }
         "timer_on_top" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.timer_on_top = on)?;
             if let Some(window) = app.get_webview_window(TIMER) {
+                let _ = window.set_always_on_top(on);
+            }
+            if let Some(window) = app.get_webview_window(PILL) {
                 let _ = window.set_always_on_top(on);
             }
         }
@@ -2187,10 +2262,16 @@ fn register_shortcuts(app: &AppHandle) {
                 let app = app.clone();
                 // Every shortcut is a toggle: the pop-ups have no close button.
                 if action == "timer" {
-                    // The pill in the main window; the pop-out timer keeps its own button.
-                    let _ = app
-                        .state::<Keel>()
-                        .update(|s| s.floating_timer = !s.floating_timer);
+                    if app.get_webview_window(PILL).is_some() {
+                        close_pill(&app);
+                        let _ = app.state::<Keel>().update(|s| s.floating_timer = false);
+                    } else {
+                        let _ = app.state::<Keel>().update(|s| s.floating_timer = true);
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = pill_open(app).await;
+                        });
+                    }
                     let _ = app.emit("focus-changed", ());
                 } else if action == "quickadd" {
                     match app.get_webview_window(QUICKADD) {
@@ -2269,6 +2350,12 @@ fn main() {
             }
             tray(app.handle())?;
             register_shortcuts(app.handle());
+            if app.state::<Keel>().settings.lock().unwrap().floating_timer {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = pill_open(handle).await;
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2304,6 +2391,8 @@ fn main() {
             set_habit,
             add_task,
             quickadd_open,
+            pill_open,
+            pill_close,
             quickadd_state,
             quickadd_done,
             set_task,

@@ -137,7 +137,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
           row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
-          row("Floating timer pill", "The small clock at the bottom of the window", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
+          row("Floating timer pill", "A small always-on-top clock. Ctrl+Alt+K shows or hides it.", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
           row("Keep Keel on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Keel on top", (v) => set("keel_on_top", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
         h("div", { class: "sec" }, h("h3", {}, "Notifications"),

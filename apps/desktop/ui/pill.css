@@ -1,0 +1,67 @@
+html,
+body.pill-page {
+  background: transparent;
+  margin: 0;
+  overflow: hidden;
+  height: 100%;
+}
+#pill {
+  position: fixed;
+  inset: 6px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--pop);
+}
+#pill .body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#pill-time {
+  font: 600 22px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+#pill-time.paused {
+  color: var(--muted);
+}
+#pill-time.idle {
+  color: var(--faint);
+}
+#pill-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 28px;
+  cursor: pointer;
+}
+#pill-bucket {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+#pill-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+#pill-bar.paused {
+  background: var(--faint);
+}

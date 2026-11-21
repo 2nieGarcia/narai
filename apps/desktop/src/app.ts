@@ -7,7 +7,7 @@ import { afterRender, flipSnapshot, keepAnchor, keepSideways, layoutSegs, pickAn
 import { closePop } from "./ui/pop.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
 import type { Prefs, Screen, TodayScreen } from "./types.js";
-import { anchorFocus, floatingPill, heroTile, paintClocks, sideTiles, startTimer, stopped } from "./tiles/hero.js";
+import { anchorFocus, heroTile, paintClocks, sideTiles, startTimer, stopped } from "./tiles/hero.js";
 import { habitsTile } from "./tiles/habits.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
@@ -112,7 +112,7 @@ export function show(s: Screen): void {
   const fresh = s !== screen;
   screen = s;
   if (s.screen === "today") {
-    configureToasts(s.prefs.toasts, s.prefs.toast_seconds, s.prefs.floating_timer);
+    configureToasts(s.prefs.toasts, s.prefs.toast_seconds, false);
     setClockSize(s.prefs.clock_size);
     if (fresh) anchorFocus(s);
   }
@@ -193,7 +193,6 @@ export function render(): void {
         page(s),
         h("div", { id: "live", class: "sr", "aria-live": "polite" }),
         h("div", { class: "root-drop", "data-bucket-drop": "" }, ic("folder", 15), "Drop here to move it to the top level"),
-        s.prefs.floating_timer && floatingPill(s),
         view.drawer && settingsDrawer(s),
         view.dialog,
       ];
