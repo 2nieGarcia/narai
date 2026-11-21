@@ -72,6 +72,34 @@ function calendarsView(feeds: string[]): HTMLElement {
       h("button", { class: "btn sm", onclick: () => void act("calendar_remove", { url }) }, "Remove"))));
 }
 
+/** Keys from a keydown as a global-shortcut string ("Ctrl+Alt+K"), or null while only modifiers are down. */
+function accelFrom(e: KeyboardEvent): string | null {
+  const c = e.code;
+  const key = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : /^(F\d{1,2}|Space|Home|End|PageUp|PageDown|Insert|Arrow(Up|Down|Left|Right))$/.test(c) ? c : null;
+  // Shift alone would steal a capital letter from every app, so Ctrl, Alt or Win must be in it.
+  if (!key || !(e.ctrlKey || e.altKey || e.metaKey)) return null;
+  const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+  return [...mods, key].join("+");
+}
+
+/** Click a box, press the new keys. Backspace turns the shortcut off, Escape keeps it. */
+function shortcutInput(action: string, cur: string, label: string): HTMLElement {
+  const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, style: "width:9.5rem;text-align:center;cursor:pointer" });
+  input.onfocus = (): void => { input.value = "Press keys…"; };
+  input.onblur = (): void => { input.value = cur || "Off"; };
+  input.onkeydown = (e: KeyboardEvent): void => {
+    if (e.key === "Tab") return; // keyboard users can still move on
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") return input.blur();
+    const accel = e.key === "Backspace" || e.key === "Delete" ? "" : accelFrom(e);
+    if (accel === null) return;
+    if (accel !== cur) void act("set_shortcut", { action, accel });
+    input.blur();
+  };
+  return input;
+}
+
 export function settingsDrawer(s: TodayScreen): Node[] {
   const p = s.prefs;
   const close = (): void => {
@@ -166,6 +194,11 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
           row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); }))),
         h("div", { class: "sec" }, h("h3", {}, "Calendars"), calendarsView(p.calendars)),
+        h("div", { class: "sec" }, h("h3", {}, "Shortcuts"),
+          row("Show or hide the pill", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Pill")),
+          row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
+          row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
+          row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now"))),
         h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },

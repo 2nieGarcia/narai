@@ -901,6 +901,64 @@ fn calendar_remove(app: AppHandle, keel: State<Keel>, url: String) -> Result<Scr
     Ok(build_screen(&app, &keel))
 }
 
+/// Change one system-wide shortcut ("" turns it off) and re-register all of them. When the new
+/// keys can't be registered (another app holds them), the old keys come back.
+#[tauri::command]
+fn set_shortcut(
+    app: AppHandle,
+    keel: State<Keel>,
+    action: String,
+    accel: String,
+) -> Result<Screen, String> {
+    fn slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String> {
+        match action {
+            "timer" => Some(&mut s.shortcut_timer),
+            "pause" => Some(&mut s.shortcut_pause),
+            "quickadd" => Some(&mut s.shortcut_quickadd),
+            "now" => Some(&mut s.shortcut_now),
+            _ => None,
+        }
+    }
+    let accel = accel.trim().to_string();
+    if !accel.is_empty()
+        && accel
+            .parse::<tauri_plugin_global_shortcut::Shortcut>()
+            .is_err()
+    {
+        return Err(format!("{accel} is not a shortcut Keel can use."));
+    }
+    let old = {
+        let mut s = keel.settings.lock().unwrap().clone();
+        let taken = ["timer", "pause", "quickadd", "now"].iter().any(|a| {
+            *a != action
+                && !accel.is_empty()
+                && slot(&mut s, a).is_some_and(|cur| cur.eq_ignore_ascii_case(&accel))
+        });
+        if taken {
+            return Err(format!("{accel} is already used by another Keel shortcut."));
+        }
+        slot(&mut s, &action).ok_or("Unknown shortcut.")?.clone()
+    };
+    let swap = |to: &str| -> Result<Vec<String>, String> {
+        keel.update(|s| {
+            if let Some(v) = slot(s, &action) {
+                *v = to.to_string();
+            }
+        })?;
+        let _ = app.global_shortcut().unregister_all();
+        Ok(register_shortcuts(&app))
+    };
+    let failed = swap(&accel)?;
+    if failed.iter().any(|m| m.contains(&format!(" {accel} "))) {
+        swap(&old)?;
+        return Err(format!(
+            "{accel} could not be registered (another app may already use it). Kept {}.",
+            if old.is_empty() { "it off" } else { &old }
+        ));
+    }
+    Ok(build_screen(&app, &keel))
+}
+
 /// Today's events from every saved feed. Never fails: when a feed can't be read, the last good
 /// events come back with `offline: true`.
 #[tauri::command]
@@ -2266,9 +2324,9 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Register the system-wide shortcuts from settings; a failure is reported to the main window.
+/// Register the system-wide shortcuts from settings. Returns one message per shortcut that failed.
 // shortcut: Wayland may not deliver global shortcuts (needs the GlobalShortcuts portal); X11 and Windows work.
-fn register_shortcuts(app: &AppHandle) {
+fn register_shortcuts(app: &AppHandle) -> Vec<String> {
     let s = app.state::<Keel>().settings.lock().unwrap().clone();
     let mut failed = Vec::new();
     for (accel, action) in [
@@ -2338,6 +2396,11 @@ fn register_shortcuts(app: &AppHandle) {
             ));
         }
     }
+    failed
+}
+
+/// Report shortcuts that failed at startup to the main window.
+fn report_shortcut_failures(app: &AppHandle, failed: Vec<String>) {
     if failed.is_empty() {
         return;
     }
@@ -2376,7 +2439,8 @@ fn main() {
                 let _ = toggle_autostart(app.handle(), true);
             }
             tray(app.handle())?;
-            register_shortcuts(app.handle());
+            let failed = register_shortcuts(app.handle());
+            report_shortcut_failures(app.handle(), failed);
             if app.state::<Keel>().settings.lock().unwrap().floating_timer {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -2465,6 +2529,7 @@ fn main() {
             get_stats,
             habit_history,
             calendar_add,
+            set_shortcut,
             calendar_remove,
             calendar_today,
             check_updates,

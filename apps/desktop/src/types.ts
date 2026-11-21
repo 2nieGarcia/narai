@@ -71,6 +71,11 @@ export interface Prefs {
   priority_buckets: string[];
   /** iCal feed URLs (secret addresses). */
   calendars: string[];
+  /** System-wide shortcuts, e.g. "Ctrl+Alt+K"; "" = off. */
+  shortcut_timer: string;
+  shortcut_pause: string;
+  shortcut_quickadd: string;
+  shortcut_now: string;
 }
 
 export type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "drift"; app: string };
