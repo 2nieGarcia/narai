@@ -174,6 +174,9 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   **Download** opens `releases/latest/download/Keel-Windows-Setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
+- **Calendar feeds are the other network use.** Keel fetches only the iCal URLs the user adds, over
+  HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
+  settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
 
 ### The screen is a set of small modules
 

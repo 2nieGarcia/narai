@@ -10,6 +10,7 @@ declare global {
 
 interface Focus {
   label: string | null;
+  bucket: string | null;
   /** null = counting up. */
   planned_minutes: number | null;
   elapsed_ms: number;
@@ -47,8 +48,10 @@ async function load(): Promise<void> {
   const task = $("task");
   task.replaceChildren("Working on ");
   const b = document.createElement("b");
-  b.textContent = focus.label ?? "Locked in";
+  const where = focus.bucket === null ? null : focus.bucket ? focus.bucket.replaceAll("/", " › ") : "Tasks";
+  b.textContent = focus.label ?? where ?? "Locked in";
   task.append(b);
+  if (focus.label && where) task.append(` · ${where}`);
   $("time").textContent = shown(focus);
 }
 

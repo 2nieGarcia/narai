@@ -55,6 +55,51 @@ function updatesView(): HTMLElement {
       available && h("button", { class: "btn sm accent", onclick: () => void invoke("download_update") }, "Download")));
 }
 
+/** Feed addresses are secret, so only the start of each is shown. */
+function calendarsView(feeds: string[]): HTMLElement {
+  const input = h("input", { class: "input", placeholder: "https://… (iCal feed address)", "aria-label": "Calendar feed address", style: "flex:1;min-width:8rem" });
+  const add = async (): Promise<void> => {
+    if (input.value.trim() && (await act("calendar_add", { url: input.value }))) input.value = "";
+  };
+  input.onkeydown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Enter") void add();
+  };
+  return h("div", { class: "set stackd" },
+    h("div", { style: "display:flex;gap:6px" }, input, h("button", { class: "btn sm", onclick: () => void add() }, "Add")),
+    h("small", {}, "Read-only. Fetched over HTTPS from the address you add; never stored in your vault."),
+    feeds.map((url) => h("div", { style: "display:flex;gap:6px;align-items:center" },
+      h("code", { class: "path", style: "flex:1" }, url.length > 30 ? `${url.slice(0, 30)}…` : url),
+      h("button", { class: "btn sm", onclick: () => void act("calendar_remove", { url }) }, "Remove"))));
+}
+
+/** Keys from a keydown as a global-shortcut string ("Ctrl+Alt+K"), or null while only modifiers are down. */
+function accelFrom(e: KeyboardEvent): string | null {
+  const c = e.code;
+  const key = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : /^(F\d{1,2}|Space|Home|End|PageUp|PageDown|Insert|Arrow(Up|Down|Left|Right))$/.test(c) ? c : null;
+  // Shift alone would steal a capital letter from every app, so Ctrl, Alt or Win must be in it.
+  if (!key || !(e.ctrlKey || e.altKey || e.metaKey)) return null;
+  const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+  return [...mods, key].join("+");
+}
+
+/** Click a box, press the new keys. Backspace turns the shortcut off, Escape keeps it. */
+function shortcutInput(action: string, cur: string, label: string): HTMLElement {
+  const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, style: "width:9.5rem;text-align:center;cursor:pointer" });
+  input.onfocus = (): void => { input.value = "Press keys…"; };
+  input.onblur = (): void => { input.value = cur || "Off"; };
+  input.onkeydown = (e: KeyboardEvent): void => {
+    if (e.key === "Tab") return; // keyboard users can still move on
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") return input.blur();
+    const accel = e.key === "Backspace" || e.key === "Delete" ? "" : accelFrom(e);
+    if (accel === null) return;
+    if (accel !== cur) void act("set_shortcut", { action, accel });
+    input.blur();
+  };
+  return input;
+}
+
 export function settingsDrawer(s: TodayScreen): Node[] {
   const p = s.prefs;
   const close = (): void => {
@@ -120,7 +165,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
           row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
-          row("Floating timer pill", "The small clock at the bottom of the window", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
+          row("Floating timer pill", "A small always-on-top clock. Ctrl+Alt+K shows or hides it.", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
           row("Keep Keel on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Keel on top", (v) => set("keel_on_top", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
         h("div", { class: "sec" }, h("h3", {}, "Notifications"),
@@ -148,6 +193,12 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Weeks start on", "Calendar and consistency grid", seg(p.week_start, [["mon", "Monday"], ["sun", "Sunday"]], "Week start", (v) => set("week_start", v))),
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
           row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); }))),
+        h("div", { class: "sec" }, h("h3", {}, "Calendars"), calendarsView(p.calendars)),
+        h("div", { class: "sec" }, h("h3", {}, "Shortcuts"),
+          row("Show or hide the pill", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Pill")),
+          row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
+          row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
+          row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now"))),
         h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },

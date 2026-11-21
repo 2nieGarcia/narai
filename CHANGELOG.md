@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.2 beta — November 2026
+
+Global shortcuts, a quick-add bar, a Now window, lock-ins tied to a bucket, a smaller floating pill
+and read-only calendar feeds. Your files stay compatible.
+
+### New
+
+- Global shortcuts that work in any app, each one a show/hide toggle: Ctrl+Alt+K the floating pill,
+  Ctrl+Alt+P pause or resume, Ctrl+Alt+N quick add, Ctrl+Alt+J the Now window. Change or turn them off
+  in Settings → Shortcuts. ([#40](https://github.com/2nieGarcia/keel/issues/40))
+- Quick add: a bar at the bottom of the screen, keyboard only. Type `/` for commands (`/today`,
+  `/tomorrow`, `/mon`…, `/<bucket>`); suggestions show as you type and Tab completes them.
+  ([#41](https://github.com/2nieGarcia/keel/issues/41))
+- Now window: a small notepad with the task you're on and what's left in its bucket. Arrow keys and
+  Enter check tasks off, Ctrl+Z undoes, drag the header to move it. Star a bucket to make it a
+  priority. ([#42](https://github.com/2nieGarcia/keel/issues/42))
+- A lock-in can be tied to a bucket. Switch the bucket from the hero tile, the pop-out timer or the
+  Now window (Tab) without restarting the clock. The pill and the drift card show it.
+- The floating timer is now a small pill in its own window: time first, play/pause, drag it anywhere
+  and it opens there next time. ([#39](https://github.com/2nieGarcia/keel/issues/39))
+- Calendars: paste an iCal feed address (Google Calendar's secret address works) in Settings to see
+  today's events. Read-only; the address is kept in Keel's settings, never in your vault.
+  ([#12](https://github.com/2nieGarcia/keel/issues/12))
+- Contributing guide, code of conduct, and issue and pull request templates.
+  ([#14](https://github.com/2nieGarcia/keel/issues/14))
+
 ## 0.4.1 beta — November 2026
 
 A redesigned drift card, a dashboard you can rearrange, separate Keep on top switches, and fixes for

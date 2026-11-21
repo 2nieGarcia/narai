@@ -5,6 +5,7 @@ import "./theme.js";
 
 interface Focus {
   label: string | null;
+  bucket: string | null;
   /** null = counting up. */
   planned_minutes: number | null;
   elapsed_ms: number;
@@ -57,7 +58,23 @@ function shown(f: Focus): string {
   return clock(stopped(f) ? f.remaining_ms : endsAt - Date.now());
 }
 
+/** Bucket paths for the picker, fetched once ("" = root Tasks). */
+let buckets: string[] | null = null;
+
+/** Which bucket the lock-in is for; switching keeps the clock running. */
+function bucketPicker(f: Focus): HTMLSelectElement {
+  const sel = document.createElement("select");
+  sel.className = "bucket-pick";
+  sel.ariaLabel = "Bucket";
+  sel.add(new Option("No bucket", "\u0000", false, f.bucket === null));
+  for (const b of ["", ...(buckets ?? [])]) sel.add(new Option(b ? b.replaceAll("/", " › ") : "Tasks", b, false, f.bucket === b));
+  // focus_bucket sends focus-changed, which reloads this page.
+  sel.onchange = () => void invoke("focus_bucket", { bucket: sel.value === "\u0000" ? null : sel.value });
+  return sel;
+}
+
 async function load(): Promise<void> {
+  buckets ??= await invoke<{ buckets: string[] }>("quickadd_state").then((s) => s.buckets, () => []);
   focus = await invoke<Focus | null>("focus_status");
   anchorAt = Date.now();
   if (focus) endsAt = anchorAt + focus.remaining_ms;
@@ -101,6 +118,7 @@ function render(): void {
   const parts: (HTMLElement | false)[] = [
     close,
     line("focus-label", f.label ?? (f.planned_minutes === null ? "Counting up" : "Locked in")),
+    bucketPicker(f),
     time,
     stopped(f) && line("meta", f.drift_paused ? "Paused while you drifted" : "Paused"),
     f.nudge !== null && line("meta", "Keel is asking something in the main window."),

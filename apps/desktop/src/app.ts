@@ -7,10 +7,11 @@ import { afterRender, flipSnapshot, keepAnchor, keepSideways, layoutSegs, pickAn
 import { closePop } from "./ui/pop.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
 import type { Prefs, Screen, TodayScreen } from "./types.js";
-import { anchorFocus, floatingPill, heroTile, paintClocks, sideTiles, startTimer, stopped } from "./tiles/hero.js";
+import { anchorFocus, heroTile, paintClocks, sideTiles, startTimer, stopped } from "./tiles/hero.js";
 import { habitsTile } from "./tiles/habits.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
+import { eventsTile } from "./tiles/eventsTile.js";
 import { rhythmTile } from "./tiles/rhythm.js";
 import { sessionsTile } from "./tiles/sessions.js";
 import { consistencyTile } from "./tiles/consistency.js";
@@ -111,7 +112,7 @@ export function show(s: Screen): void {
   const fresh = s !== screen;
   screen = s;
   if (s.screen === "today") {
-    configureToasts(s.prefs.toasts, s.prefs.toast_seconds, s.prefs.floating_timer);
+    configureToasts(s.prefs.toasts, s.prefs.toast_seconds, false);
     setClockSize(s.prefs.clock_size);
     if (fresh) anchorFocus(s);
   }
@@ -147,7 +148,7 @@ const heroHidden = (s: TodayScreen): boolean => s.prefs.layout.some((r) => r.row
 
 const ROW_TILES: Record<Prefs["layout"][number]["row"], (s: TodayScreen) => Child[]> = {
   hero: (s) => [heroTile(s), sideTiles(s)],
-  work: (s) => [habitsTile(s), calendarTile(s), tasksTile(s)],
+  work: (s) => [habitsTile(s), calendarTile(s), eventsTile(s), tasksTile(s)],
   rhythm: (s) => [rhythmTile(s), sessionsTile(s)],
   consistency: (s) => [consistencyTile(s)],
 };
@@ -192,7 +193,6 @@ export function render(): void {
         page(s),
         h("div", { id: "live", class: "sr", "aria-live": "polite" }),
         h("div", { class: "root-drop", "data-bucket-drop": "" }, ic("folder", 15), "Drop here to move it to the top level"),
-        s.prefs.floating_timer && floatingPill(s),
         view.drawer && settingsDrawer(s),
         view.dialog,
       ];

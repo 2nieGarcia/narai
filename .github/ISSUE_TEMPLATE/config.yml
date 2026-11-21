@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Share a rough idea
+    url: https://github.com/2nieGarcia/keel/discussions/categories/ideas
+    about: Not ready to be a full request? Start a discussion in Ideas.

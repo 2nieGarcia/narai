@@ -1,6 +1,6 @@
 // Tasks tile, part 2: the pieces every view shares (task row or card, the opened task, "+ New task",
 // bucket tools, the inline name field, the delete confirm and the bucket filter).
-import { render, isWritable, saveUi, swapRender, ui } from "../app.js";
+import { act, render, isWritable, saveUi, swapRender, ui } from "../app.js";
 import { checkSvg, h, ic, type Child, type Props } from "../ui/dom.js";
 import { fmtDue, parseIso } from "../ui/fmt.js";
 import { closePop, duePicker, menu, popover } from "../ui/pop.js";
@@ -128,6 +128,7 @@ export function bucketTools(path: string): HTMLElement | null {
   const stop = (fn: (e: Event) => void) => (e: Event): void => { e.preventDefault(); e.stopPropagation(); fn(e); };
   const name = pretty(path);
   return h("span", { class: "btools" },
+    h("button", { class: "btn icon", title: "Feed the Now list", "aria-label": `Toggle ${name} as a priority`, onclick: stop(() => void act("priority_toggle", { bucket: path })) }, S().prefs.priority_buckets.includes(path) ? "★" : "☆"),
     h("button", { class: "btn icon", title: "New task here", "aria-label": `New task in ${name}`, onclick: stop(() => newTaskHere(path)) }, ic("plus", 14)),
     h("button", { class: "btn icon", title: "New bucket inside", "aria-label": `New bucket inside ${name}`, onclick: stop(() => newBucketHere(path)) }, ic("folderPlus", 15)),
     h("button", { class: "btn icon", title: "More", "aria-label": `More for ${name}`, "aria-haspopup": "menu", onclick: stop((e) => bucketMenu(e.currentTarget as HTMLElement, path)) }, ic("dots", 15)));

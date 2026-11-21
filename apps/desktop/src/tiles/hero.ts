@@ -167,6 +167,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     }));
 
   const tools = h("div", { class: "hero-tools" },
+    f && bucketPicker(f, s.today.buckets),
     f && !poppedOut && h("button", { class: "btn sm", title: "Open the clock in its own window", onclick: () => {
       invoke("timer_open").then(() => { poppedOut = true; }, (e) => toast({ kind: "err", title: String(e) })).finally(() => render());
     } }, "Pop out"),
@@ -185,6 +186,18 @@ export function heroTile(s: TodayScreen): HTMLElement {
     lengths,
     controls,
     tools);
+}
+
+/** Which bucket the running lock-in is for; switching it leaves the clock alone. */
+function bucketPicker(f: Focus, buckets: string[]): HTMLElement {
+  const opt = (value: string, text: string, on: boolean) => h("option", { value, selected: on }, text);
+  return h("label", { title: "What this lock-in is for. Changing it keeps the clock running." }, "Bucket",
+    h("select", { class: "input", style: "height:28px", onchange: (e) => {
+      const v = (e.target as HTMLSelectElement).value;
+      void act("focus_bucket", { bucket: v === "\u0000" ? null : v });
+    } },
+      opt("\u0000", "None", f.bucket === null),
+      ["", ...buckets].map((b) => opt(b, b ? b.replaceAll("/", " › ") : "Tasks", f.bucket === b))));
 }
 
 export function sideTiles(s: TodayScreen): HTMLElement {
@@ -207,21 +220,6 @@ export function sideTiles(s: TodayScreen): HTMLElement {
           },
         }), "h target"),
       h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i")))));
-}
-
-/** The floating pill: a small clock with play and pause, shown when Settings has it on. */
-export function floatingPill(s: TodayScreen): HTMLElement {
-  const f = s.focus;
-  const label = !f ? "Start" : stopped(f) ? "Resume" : "Pause";
-  return h("div", { class: "pill", "aria-label": "Timer" },
-    h("span", { class: "ptimer" },
-      h("span", { class: "pd" }), h("span", { class: "pt mono" }, "--:--"),
-      h("button", { class: "pb", "aria-label": label, onclick: () => {
-        if (!f) startTimer();
-        else if (stopped(f)) void act("focus_resume");
-        else void act("focus_pause");
-      } }, ic(f && !stopped(f) ? "pause" : "play", 14))),
-    h("span", { class: "pmsg" }));
 }
 
 const byId = (id: string): HTMLElement | null => document.getElementById(id);
@@ -267,12 +265,6 @@ export function paintClocks(): void {
   if (word) word.textContent = remain > 0 ? "remaining of" : "over your";
   const on = Math.floor(total / (15 * 60000));
   [...(byId("goal-dots")?.children ?? [])].forEach((d, i) => d.classList.toggle("on", i < on));
-  const pill = document.querySelector<HTMLElement>(".pill");
-  if (pill) {
-    pill.classList.toggle("run", !!f && !stopped(f));
-    pill.classList.toggle("pause", !!f && stopped(f));
-    setDigits(pill.querySelector<HTMLElement>(".pt"), f ? (down ? ms2(left) : ms2(e)) : "--:--");
-  }
 }
 setInterval(paintClocks, 250);
 

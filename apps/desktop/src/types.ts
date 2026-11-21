@@ -68,12 +68,22 @@ export interface Prefs {
   timer_on_top: boolean;
   keel_on_top: boolean;
   week_start: "mon" | "sun";
+  priority_buckets: string[];
+  /** iCal feed URLs (secret addresses). */
+  calendars: string[];
+  /** System-wide shortcuts, e.g. "Ctrl+Alt+K"; "" = off. */
+  shortcut_timer: string;
+  shortcut_pause: string;
+  shortcut_quickadd: string;
+  shortcut_now: string;
 }
 
 export type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "drift"; app: string };
 
 export interface Focus {
   label: string | null;
+  /** Bucket the lock-in is for ("" = root Tasks); null = none. */
+  bucket: string | null;
   /** null = counting up. */
   planned_minutes: number | null;
   elapsed_ms: number;

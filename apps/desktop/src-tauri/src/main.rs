@@ -32,6 +32,7 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -69,6 +70,8 @@ struct Settings {
     default_due: DefaultDue,
     /// Where the pop-out timer window was last left, in physical pixels.
     timer_window: Option<popout::Rect>,
+    /// Where the "now" window was last left, in physical pixels.
+    now_window: Option<popout::Rect>,
     /// Light, dark, or follow Windows: "system" | "light" | "dark".
     #[serde(deserialize_with = "mode_or_default")]
     mode: String,
@@ -86,14 +89,26 @@ struct Settings {
     toasts: String,
     /// Seconds a toast stays, 2-15.
     toast_seconds: u64,
-    /// Offer the pop-out timer window.
+    /// Show the floating timer pill window.
     floating_timer: bool,
+    /// Where the floating pill was last left, in physical pixels.
+    pill_window: Option<popout::Rect>,
     /// Keep the pop-out timer above other windows.
     timer_on_top: bool,
+    /// Bucket the quick-add window used last ("" = root Tasks).
+    last_bucket: String,
     /// Keep the main window above other windows, at all times (#47).
     keel_on_top: bool,
     /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
     autostart: bool,
+    /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
+    shortcut_timer: String,
+    /// System-wide shortcut that pauses or resumes the running lock-in. Empty = off.
+    shortcut_pause: String,
+    /// System-wide shortcut that opens the quick-add task window. Empty = off.
+    shortcut_quickadd: String,
+    /// System-wide shortcut that opens the "now and next" window. Empty = off.
+    shortcut_now: String,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -110,6 +125,11 @@ struct Settings {
     default_length: u64,
     /// Hours of lock-in to aim for each day, 1-16.
     daily_goal_hours: u64,
+    /// Buckets whose open tasks feed the "next up" list, in order ("" = root Tasks).
+    priority_buckets: Vec<String>,
+    /// iCal feed URLs (secret addresses). Fetched over HTTPS only; never written to the vault.
+    // shortcut: feed URLs sit in settings.json in plain text; move to Windows Credential Manager (keyring crate) before release
+    calendars: Vec<String>,
 }
 
 /// A timer mode from the page: "up" or "down".
@@ -314,9 +334,12 @@ impl Default for Settings {
             ollama_url: "http://127.0.0.1:11434".into(),
             default_due: DefaultDue::None,
             timer_window: None,
+            now_window: None,
+            pill_window: None,
             timer_mode: "up".into(),
             default_length: 25,
             daily_goal_hours: 8,
+            calendars: Vec::new(),
             mode: "system".into(),
             background: "charcoal".into(),
             accent: DEFAULT_ACCENT.into(),
@@ -325,11 +348,17 @@ impl Default for Settings {
             toast_seconds: 5,
             floating_timer: true,
             timer_on_top: true,
+            last_bucket: String::new(),
             keel_on_top: false,
             autostart: false,
+            shortcut_timer: "Ctrl+Alt+K".into(),
+            shortcut_pause: "Ctrl+Alt+P".into(),
+            shortcut_quickadd: "Ctrl+Alt+N".into(),
+            shortcut_now: "Ctrl+Alt+J".into(),
             week_start: "mon".into(),
             layout: normalize_layout(&serde_json::Value::Null),
             theme: None,
+            priority_buckets: Vec::new(),
         }
     }
 }
@@ -821,6 +850,169 @@ fn open_vault(app: AppHandle, keel: State<Keel>) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Download one iCal feed. HTTPS only (`webcal://` is the same address over HTTPS).
+fn fetch_calendar(url: &str) -> Result<String, String> {
+    let url = match url.strip_prefix("webcal://") {
+        Some(rest) => format!("https://{rest}"),
+        None => url.to_string(),
+    };
+    if !url.starts_with("https://") {
+        return Err("Calendar feeds must be https:// addresses.".into());
+    }
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .https_only(true)
+        .build();
+    ureq::Agent::new_with_config(config)
+        .get(&url)
+        .call()
+        .map_err(|_| "Couldn't reach the calendar.".to_string())?
+        .body_mut()
+        .read_to_string()
+        .map_err(|_| "Couldn't read the calendar.".to_string())
+}
+
+/// Each feed's last good events and the day they were for, so a failed fetch still shows something.
+type CachedFeed = (
+    String,
+    keel_core::dates::NaiveDate,
+    Vec<keel_core::ical::Event>,
+);
+static CALENDAR_CACHE: Mutex<Vec<CachedFeed>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+fn calendar_add(app: AppHandle, keel: State<Keel>, url: String) -> Result<Screen, String> {
+    let url = url.trim().to_string();
+    let ok = url.starts_with("https://") || url.starts_with("webcal://");
+    if !ok || url.len() > 2000 || url.contains(char::is_whitespace) {
+        return Err("Paste the calendar's secret address, starting with https://.".into());
+    }
+    keel.update(|s| {
+        if !s.calendars.contains(&url) {
+            s.calendars.push(url);
+        }
+    })?;
+    Ok(build_screen(&app, &keel))
+}
+
+#[tauri::command]
+fn calendar_remove(app: AppHandle, keel: State<Keel>, url: String) -> Result<Screen, String> {
+    keel.update(|s| s.calendars.retain(|u| *u != url))?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Change one system-wide shortcut ("" turns it off) and re-register all of them. When the new
+/// keys can't be registered (another app holds them), the old keys come back.
+#[tauri::command]
+fn set_shortcut(
+    app: AppHandle,
+    keel: State<Keel>,
+    action: String,
+    accel: String,
+) -> Result<Screen, String> {
+    fn slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String> {
+        match action {
+            "timer" => Some(&mut s.shortcut_timer),
+            "pause" => Some(&mut s.shortcut_pause),
+            "quickadd" => Some(&mut s.shortcut_quickadd),
+            "now" => Some(&mut s.shortcut_now),
+            _ => None,
+        }
+    }
+    let accel = accel.trim().to_string();
+    if !accel.is_empty()
+        && accel
+            .parse::<tauri_plugin_global_shortcut::Shortcut>()
+            .is_err()
+    {
+        return Err(format!("{accel} is not a shortcut Keel can use."));
+    }
+    let old = {
+        let mut s = keel.settings.lock().unwrap().clone();
+        let taken = ["timer", "pause", "quickadd", "now"].iter().any(|a| {
+            *a != action
+                && !accel.is_empty()
+                && slot(&mut s, a).is_some_and(|cur| cur.eq_ignore_ascii_case(&accel))
+        });
+        if taken {
+            return Err(format!("{accel} is already used by another Keel shortcut."));
+        }
+        slot(&mut s, &action).ok_or("Unknown shortcut.")?.clone()
+    };
+    let swap = |to: &str| -> Result<Vec<String>, String> {
+        keel.update(|s| {
+            if let Some(v) = slot(s, &action) {
+                *v = to.to_string();
+            }
+        })?;
+        let _ = app.global_shortcut().unregister_all();
+        Ok(register_shortcuts(&app))
+    };
+    let failed = swap(&accel)?;
+    if failed.iter().any(|m| m.contains(&format!(" {accel} "))) {
+        swap(&old)?;
+        return Err(format!(
+            "{accel} could not be registered (another app may already use it). Kept {}.",
+            if old.is_empty() { "it off" } else { &old }
+        ));
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+/// Today's events from every saved feed. Never fails: when a feed can't be read, the last good
+/// events come back with `offline: true`.
+#[tauri::command]
+async fn calendar_today(app: AppHandle) -> serde_json::Value {
+    let urls = app
+        .state::<Keel>()
+        .settings
+        .lock()
+        .unwrap()
+        .calendars
+        .clone();
+    let today = keel_fs::today();
+    let offset = keel_fs::utc_offset_minutes();
+    let (events, offline) = tauri::async_runtime::spawn_blocking(move || {
+        CALENDAR_CACHE
+            .lock()
+            .unwrap()
+            .retain(|(u, ..)| urls.contains(u));
+        let mut events = Vec::new();
+        let mut offline = false;
+        for url in &urls {
+            // Fetch outside the lock; a failing feed falls back to its own last good events only.
+            let fresh =
+                fetch_calendar(url).map(|ics| keel_core::ical::events_on(&ics, today, offset));
+            let mut cache = CALENDAR_CACHE.lock().unwrap();
+            match fresh {
+                Ok(found) => {
+                    cache.retain(|(u, ..)| u != url);
+                    cache.push((url.clone(), today, found.clone()));
+                    events.extend(found);
+                }
+                Err(_) => {
+                    offline = true;
+                    if let Some((.., old)) =
+                        cache.iter().find(|(u, day, _)| u == url && *day == today)
+                    {
+                        events.extend(old.iter().cloned());
+                    }
+                }
+            }
+        }
+        events.sort_by(|a, b| (a.start_minute, &a.title).cmp(&(b.start_minute, &b.title)));
+        (events, offline)
+    })
+    .await
+    .unwrap_or_else(|_| (Vec::new(), true));
+    serde_json::json!({
+        "events": events.iter().map(|e| serde_json::json!({
+            "start": e.start_minute, "end": e.end_minute, "title": e.title,
+        })).collect::<Vec<_>>(),
+        "offline": offline,
+    })
+}
+
 /// Only ever run by the "Check for updates" button: one request to GitHub, off the main thread.
 #[tauri::command]
 async fn check_updates(app: AppHandle) -> Result<update::Update, String> {
@@ -1199,6 +1391,190 @@ fn focus_status(keel: State<Keel>) -> Option<FocusStatus> {
 }
 
 const TIMER: &str = "timer";
+const CURRENT: &str = "current";
+const PILL: &str = "pill";
+
+/// Add the bucket to the priority list, or take it off if it is there.
+#[tauri::command]
+fn priority_toggle(app: AppHandle, keel: State<Keel>, bucket: String) -> Result<Screen, String> {
+    keel.update(
+        |s| match s.priority_buckets.iter().position(|b| *b == bucket) {
+            Some(i) => {
+                s.priority_buckets.remove(i);
+            }
+            None => s.priority_buckets.push(bucket),
+        },
+    )?;
+    // An open "now" window reloads on this event.
+    let _ = app.emit("focus-changed", ());
+    Ok(build_screen(&app, &keel))
+}
+
+#[derive(Serialize)]
+struct NextTask {
+    text: String,
+    bucket: String,
+    line: usize,
+    raw_text: String,
+}
+
+#[derive(Serialize)]
+struct CurrentView {
+    current: Option<String>,
+    locked_in: bool,
+    /// The bucket the lock-in is for, if one is set.
+    bucket: Option<String>,
+    /// Every bucket path, for the picker ("" = root Tasks first).
+    buckets: Vec<String>,
+    next: Vec<NextTask>,
+}
+
+/// The running lock-in and the next open tasks: the lock-in's bucket (and the buckets inside it)
+/// when one is set, else the starred buckets in their order, else every open task.
+#[tauri::command]
+fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
+    let (locked_in, current, bucket) = match keel.session.lock().unwrap().as_ref() {
+        Some(s) => (true, s.label.clone(), s.bucket.clone()),
+        None => (false, None, None),
+    };
+    let priority = keel.settings.lock().unwrap().priority_buckets.clone();
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    let snapshot =
+        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    let tasks = &snapshot.vault.tasks;
+    let picked: Vec<_> = if let Some(b) = &bucket {
+        // The root holds only tasks.md; a named bucket includes the buckets inside it.
+        let inside = |t: &&keel_core::tasks::Task| {
+            t.bucket == *b || (!b.is_empty() && t.bucket.starts_with(&format!("{b}/")))
+        };
+        tasks
+            .iter()
+            .filter(|t| !t.done)
+            .filter(inside)
+            .take(12)
+            .collect()
+    } else if priority.is_empty() {
+        tasks.iter().filter(|t| !t.done).take(8).collect()
+    } else {
+        priority
+            .iter()
+            .flat_map(|b| tasks.iter().filter(move |t| !t.done && t.bucket == *b))
+            .take(8)
+            .collect()
+    };
+    let next = picked
+        .into_iter()
+        .map(|t| NextTask {
+            text: t.text.clone(),
+            bucket: t.bucket.clone(),
+            line: t.line_index,
+            raw_text: t.raw_text.clone(),
+        })
+        .collect();
+    let buckets = std::iter::once(String::new())
+        .chain(snapshot.vault.buckets.iter().cloned())
+        .collect();
+    Ok(CurrentView {
+        current,
+        locked_in,
+        bucket,
+        buckets,
+        next,
+    })
+}
+
+/// Point the running lock-in at another bucket (None = no bucket). The clock is untouched.
+#[tauri::command]
+async fn focus_bucket(app: AppHandle, bucket: Option<String>) -> Screen {
+    with_session(&app, |s, _| s.bucket = bucket)
+}
+
+/// Check a task off (or back on, for undo) from the "now" window; every window refreshes.
+#[tauri::command]
+fn current_done(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    bucket: Option<String>,
+    done: bool,
+) -> Result<(), String> {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edits::set_task_done(file, i, done)
+    })?;
+    let _ = app.emit("focus-changed", ());
+    Ok(())
+}
+
+/// Each monitor's work area (the screen minus the taskbar), the primary one first.
+fn work_areas(window: &WebviewWindow) -> Vec<popout::Rect> {
+    window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .into_iter()
+        .chain(window.available_monitors().unwrap_or_default())
+        .map(|m| {
+            let area = m.work_area();
+            popout::Rect {
+                x: area.position.x,
+                y: area.position.y,
+                width: area.size.width,
+                height: area.size.height,
+            }
+        })
+        .collect()
+}
+
+/// Small notepad-like "now and next" window, opened where it was last left. Async for the same
+/// reason as `timer_open`.
+#[tauri::command]
+async fn current_open(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(CURRENT) {
+        let _ = window.show();
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let window = WebviewWindowBuilder::new(&app, CURRENT, WebviewUrl::App("current.html".into()))
+        .title("Keel now")
+        .always_on_top(true)
+        .decorations(false)
+        .skip_taskbar(true)
+        .inner_size(300.0, 260.0)
+        .min_inner_size(220.0, 140.0)
+        .center()
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let saved = app.state::<Keel>().settings.lock().unwrap().now_window;
+    if let Some(saved) = saved {
+        let at = popout::place(saved, &work_areas(&window));
+        let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
+        let _ = window.set_size(PhysicalSize::new(at.width, at.height));
+    }
+    let _ = window.show();
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+/// Close the "now" window, keeping where it was so it opens there next time.
+fn close_current(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(CURRENT) {
+        if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
+            let rect = popout::Rect {
+                x: p.x,
+                y: p.y,
+                width: s.width,
+                height: s.height,
+            };
+            let _ = app.state::<Keel>().update(|st| st.now_window = Some(rect));
+        }
+        let _ = window.destroy();
+    }
+}
+
+#[tauri::command]
+async fn current_close(app: AppHandle) {
+    close_current(&app);
+}
 
 /// Open the lock-in clock in its own frameless window, where it was last left. Async on purpose:
 /// building a window inside a sync command deadlocks on Windows.
@@ -1230,28 +1606,134 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
     let window = window.map_err(|e| e.to_string())?;
     let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
     if let Some(saved) = saved {
-        let monitors: Vec<popout::Rect> = window
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .into_iter()
-            .chain(window.available_monitors().unwrap_or_default())
-            .map(|m| {
-                let area = m.work_area();
-                popout::Rect {
-                    x: area.position.x,
-                    y: area.position.y,
-                    width: area.size.width,
-                    height: area.size.height,
-                }
-            })
-            .collect();
-        let at = popout::place(saved, &monitors);
+        let at = popout::place(saved, &work_areas(&window));
         // Move first: crossing to a monitor with another scale makes Windows resize the window.
         let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
         let _ = window.set_size(PhysicalSize::new(at.width, at.height));
     }
     Ok(())
+}
+
+/// The small always-on-top clock window. Never takes focus. Async: a sync window build deadlocks on Windows.
+#[tauri::command]
+async fn pill_open(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(PILL) {
+        return window.show().map_err(|e| e.to_string());
+    }
+    let (on_top, saved) = {
+        let s = app.state::<Keel>().settings.lock().unwrap().clone();
+        (s.timer_on_top, s.pill_window)
+    };
+    let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
+        .title("Keel pill")
+        .inner_size(170.0, 34.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(on_top)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    if let Some(saved) = saved {
+        let at = popout::place(saved, &work_areas(&window));
+        let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
+    } else if let Some(m) = window.primary_monitor().ok().flatten() {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let size = window.outer_size().unwrap_or(PhysicalSize::new(0, 0));
+        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
+        let y =
+            area.position.y + area.size.height as i32 - size.height as i32 - (80.0 * scale) as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    window.show().map_err(|e| e.to_string())
+}
+
+/// Close the pill, keeping where it was so it opens there next time.
+fn close_pill(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PILL) {
+        if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
+            let rect = popout::Rect {
+                x: p.x,
+                y: p.y,
+                width: s.width,
+                height: s.height,
+            };
+            let _ = app.state::<Keel>().update(|st| st.pill_window = Some(rect));
+        }
+        let _ = window.destroy();
+    }
+}
+
+#[tauri::command]
+async fn pill_close(app: AppHandle) {
+    close_pill(&app);
+}
+
+const QUICKADD: &str = "quickadd";
+
+/// Quick-add pill size in logical pixels; the page draws the pill inside a transparent window.
+const QUICKADD_SIZE: (f64, f64) = (560.0, 240.0);
+
+/// Open the quick-add pill at the bottom of the monitor the mouse is on, above the taskbar.
+/// Async on purpose: a sync window build deadlocks on Windows.
+#[tauri::command]
+async fn quickadd_open(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(QUICKADD) {
+        let _ = window.show();
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let (w, h) = QUICKADD_SIZE;
+    let window = WebviewWindowBuilder::new(&app, QUICKADD, WebviewUrl::App("quickadd.html".into()))
+        .title("Quick add")
+        .inner_size(w, h)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let (pw, ph) = ((w * scale) as i32, (h * scale) as i32);
+        let x = area.position.x + (area.size.width as i32 - pw) / 2;
+        let y = area.position.y + area.size.height as i32 - ph - (24.0 * scale) as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = window.show();
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+/// What the quick-add window needs: the bucket names and the one used last.
+#[tauri::command]
+fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
+    let screen = serde_json::to_value(build_screen(&app, &keel)).unwrap_or_default();
+    let buckets = screen
+        .pointer("/today/buckets")
+        .cloned()
+        .unwrap_or_default();
+    let last = keel.settings.lock().unwrap().last_bucket.clone();
+    serde_json::json!({ "last_bucket": last, "buckets": buckets })
+}
+
+/// After a quick add: remember the bucket, close the window, refresh the main window.
+#[tauri::command]
+fn quickadd_done(app: AppHandle, keel: State<Keel>, bucket: String) {
+    let _ = keel.update(|s| s.last_bucket = bucket);
+    if let Some(window) = app.get_webview_window(QUICKADD) {
+        let _ = window.destroy();
+    }
+    let _ = app.emit("focus-changed", ());
 }
 
 #[tauri::command]
@@ -1398,8 +1880,10 @@ fn reassert_on_top(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_always_on_top(keel_on_top);
     }
-    if let Some(w) = app.get_webview_window(TIMER) {
-        let _ = w.set_always_on_top(timer_on_top);
+    for label in [TIMER, PILL] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_always_on_top(timer_on_top);
+        }
     }
 }
 
@@ -1560,12 +2044,23 @@ fn set_preference(
         }
         "floating_timer" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
-            keel.update(|s| s.floating_timer = on)?
+            keel.update(|s| s.floating_timer = on)?;
+            if on {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = pill_open(handle).await;
+                });
+            } else {
+                close_pill(&app);
+            }
         }
         "timer_on_top" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.timer_on_top = on)?;
             if let Some(window) = app.get_webview_window(TIMER) {
+                let _ = window.set_always_on_top(on);
+            }
+            if let Some(window) = app.get_webview_window(PILL) {
                 let _ = window.set_always_on_top(on);
             }
         }
@@ -1781,8 +2276,9 @@ fn show_main(app: &AppHandle) {
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Keel", true, None::<&str>)?;
     let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
+    let quick = MenuItem::with_id(app, "quickadd", "Quick add task", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Keel", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &lock_in, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &lock_in, &quick, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().cloned().expect("bundle icon"))
         .tooltip("Keel")
@@ -1800,6 +2296,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                         let _ = app.emit("focus-error", e);
                     }
                 }
+            }
+            "quickadd" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = quickadd_open(app).await;
+                });
             }
             "quit" => {
                 // Quitting mid-session still logs the minutes already done.
@@ -1822,6 +2324,97 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Register the system-wide shortcuts from settings. Returns one message per shortcut that failed.
+// shortcut: Wayland may not deliver global shortcuts (needs the GlobalShortcuts portal); X11 and Windows work.
+fn register_shortcuts(app: &AppHandle) -> Vec<String> {
+    let s = app.state::<Keel>().settings.lock().unwrap().clone();
+    let mut failed = Vec::new();
+    for (accel, action) in [
+        (s.shortcut_timer, "timer"),
+        (s.shortcut_pause, "pause"),
+        (s.shortcut_quickadd, "quickadd"),
+        (s.shortcut_now, "now"),
+    ] {
+        if accel.is_empty() {
+            continue;
+        }
+        let result = app
+            .global_shortcut()
+            .on_shortcut(accel.as_str(), move |app, _, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                let app = app.clone();
+                // Every shortcut is a toggle: the pop-ups have no close button.
+                if action == "timer" {
+                    if app.get_webview_window(PILL).is_some() {
+                        close_pill(&app);
+                        let _ = app.state::<Keel>().update(|s| s.floating_timer = false);
+                    } else {
+                        let _ = app.state::<Keel>().update(|s| s.floating_timer = true);
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = pill_open(app).await;
+                        });
+                    }
+                    let _ = app.emit("focus-changed", ());
+                } else if action == "quickadd" {
+                    match app.get_webview_window(QUICKADD) {
+                        Some(window) => drop(window.destroy()),
+                        None => drop(tauri::async_runtime::spawn(async move {
+                            let _ = quickadd_open(app).await;
+                        })),
+                    }
+                } else if action == "now" {
+                    if app.get_webview_window(CURRENT).is_some() {
+                        close_current(&app);
+                    } else {
+                        tauri::async_runtime::spawn(async move {
+                            let _ = current_open(app).await;
+                        });
+                    }
+                } else {
+                    tauri::async_runtime::spawn(async move {
+                        let paused = app
+                            .state::<Keel>()
+                            .session
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .map(|s| s.is_paused());
+                        match paused {
+                            Some(false) => drop(focus_pause(app).await),
+                            Some(true) => drop(focus_resume(app).await),
+                            None => {}
+                        }
+                    });
+                }
+            });
+        if result.is_err() {
+            failed.push(format!(
+                "Shortcut {accel} could not be registered (another app may already use it)."
+            ));
+        }
+    }
+    failed
+}
+
+/// Report shortcuts that failed at startup to the main window.
+fn report_shortcut_failures(app: &AppHandle, failed: Vec<String>) {
+    if failed.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    // The UI is not listening yet while setup runs, so wait for the main window to load.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        for msg in failed {
+            eprintln!("{msg}");
+            let _ = app.emit("shortcut-failed", msg);
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         // First, so a second launch (sign-in autostart plus a click on the shortcut) focuses
@@ -1834,6 +2427,7 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -1845,6 +2439,14 @@ fn main() {
                 let _ = toggle_autostart(app.handle(), true);
             }
             tray(app.handle())?;
+            let failed = register_shortcuts(app.handle());
+            report_shortcut_failures(app.handle(), failed);
+            if app.state::<Keel>().settings.lock().unwrap().floating_timer {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = pill_open(handle).await;
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1879,6 +2481,11 @@ fn main() {
             use_vault,
             set_habit,
             add_task,
+            quickadd_open,
+            pill_open,
+            pill_close,
+            quickadd_state,
+            quickadd_done,
             set_task,
             rename_task,
             create_bucket,
@@ -1906,6 +2513,12 @@ fn main() {
             edit_focus,
             delete_focus,
             focus_relabel,
+            priority_toggle,
+            current_view,
+            current_open,
+            current_close,
+            current_done,
+            focus_bucket,
             focus_status,
             timer_open,
             timer_close,
@@ -1915,6 +2528,10 @@ fn main() {
             set_step,
             get_stats,
             habit_history,
+            calendar_add,
+            set_shortcut,
+            calendar_remove,
+            calendar_today,
             check_updates,
             download_update
         ])
