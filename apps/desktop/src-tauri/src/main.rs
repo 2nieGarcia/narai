@@ -1568,7 +1568,7 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
     };
     let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
         .title("Keel pill")
-        .inner_size(220.0, 64.0)
+        .inner_size(170.0, 34.0)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -1617,7 +1617,7 @@ async fn pill_close(app: AppHandle) {
 const QUICKADD: &str = "quickadd";
 
 /// Quick-add pill size in logical pixels; the page draws the pill inside a transparent window.
-const QUICKADD_SIZE: (f64, f64) = (640.0, 260.0);
+const QUICKADD_SIZE: (f64, f64) = (560.0, 240.0);
 
 /// Open the quick-add pill at the bottom of the monitor the mouse is on, above the taskbar.
 /// Async on purpose: a sync window build deadlocks on Windows.

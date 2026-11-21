@@ -5,27 +5,28 @@ body.pill-page {
   overflow: hidden;
   height: 100%;
 }
+/* No shadow: the window is only 2px bigger than the pill, so a shadow gets clipped into a grey box. */
 #pill {
   position: fixed;
-  inset: 6px;
+  inset: 2px;
+  width: fit-content;
+  margin: 0 auto;
   box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
   align-items: center;
+  padding: 0 4px 0 12px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--card);
   border: 1px solid var(--line-2);
-  box-shadow: var(--pop);
 }
 #pill .body {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 #pill-time {
-  font: 600 22px var(--mono);
+  font: 600 14px var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
@@ -34,21 +35,22 @@ body.pill-page {
 }
 #pill-time.idle {
   color: var(--faint);
+  padding-right: 8px;
 }
 #pill-btn {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--hover);
   color: var(--text);
-  font-size: 11px;
-  line-height: 28px;
+  font-size: 9px;
+  line-height: 22px;
   cursor: pointer;
 }
 #pill-bucket {
-  max-width: 150px;
+  max-width: 64px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

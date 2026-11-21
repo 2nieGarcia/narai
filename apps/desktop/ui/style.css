@@ -607,7 +607,7 @@ body.drift-card .btn.quiet:hover { background: color-mix(in srgb, var(--bad) 14%
 /* ---------- Quick-add pill: a transparent window, the pill drawn inside it. ---------- */
 html.qa, body.qa { height: 100%; background: transparent; overflow: hidden; }
 body.qa { display: flex; flex-direction: column; justify-content: flex-end; padding: 0 10px 10px; box-sizing: border-box; }
-.qa-list { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 4px; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--pop); }
+.qa-list { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 4px; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; }
 .qa-opt { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px; border-radius: 8px; font: 13px var(--mono); color: var(--muted); }
 .qa-opt.on { background: var(--accent-soft); }
 .qa-opt b { font-weight: 400; color: var(--text); }
@@ -617,7 +617,7 @@ body.qa { display: flex; flex-direction: column; justify-content: flex-end; padd
 .qa-ghost { position: absolute; inset: 0; display: flex; align-items: center; font: 15px var(--sans); white-space: pre; overflow: hidden; pointer-events: none; color: var(--faint); }
 .qa-ghost i { font-style: normal; visibility: hidden; }
 .qa-field input { position: relative; width: 100%; height: 100%; }
-.qa-pill { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--pop); }
+.qa-pill { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-2); }
 .qa-pill:focus-within { border-color: var(--accent-line); }
 .qa-plus { color: var(--accent); font: 600 20px/1 var(--sans); }
 .qa-pill input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: 15px var(--sans); }
