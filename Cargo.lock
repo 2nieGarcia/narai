@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "keel-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "proptest",
@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "keel-desktop"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "keel-core",
  "keel-fs",
@@ -2046,7 +2046,7 @@ dependencies = [
 
 [[package]]
 name = "keel-fs"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "keel-core",
