@@ -77,6 +77,8 @@ export type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { k
 
 export interface Focus {
   label: string | null;
+  /** Bucket the lock-in is for ("" = root Tasks); null = none. */
+  bucket: string | null;
   /** null = counting up. */
   planned_minutes: number | null;
   elapsed_ms: number;

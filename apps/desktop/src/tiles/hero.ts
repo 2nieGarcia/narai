@@ -167,6 +167,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     }));
 
   const tools = h("div", { class: "hero-tools" },
+    f && bucketPicker(f, s.today.buckets),
     f && !poppedOut && h("button", { class: "btn sm", title: "Open the clock in its own window", onclick: () => {
       invoke("timer_open").then(() => { poppedOut = true; }, (e) => toast({ kind: "err", title: String(e) })).finally(() => render());
     } }, "Pop out"),
@@ -185,6 +186,18 @@ export function heroTile(s: TodayScreen): HTMLElement {
     lengths,
     controls,
     tools);
+}
+
+/** Which bucket the running lock-in is for; switching it leaves the clock alone. */
+function bucketPicker(f: Focus, buckets: string[]): HTMLElement {
+  const opt = (value: string, text: string, on: boolean) => h("option", { value, selected: on }, text);
+  return h("label", { title: "What this lock-in is for. Changing it keeps the clock running." }, "Bucket",
+    h("select", { class: "input", style: "height:28px", onchange: (e) => {
+      const v = (e.target as HTMLSelectElement).value;
+      void act("focus_bucket", { bucket: v === "\u0000" ? null : v });
+    } },
+      opt("\u0000", "None", f.bucket === null),
+      ["", ...buckets].map((b) => opt(b, b ? b.replaceAll("/", " › ") : "Tasks", f.bucket === b))));
 }
 
 export function sideTiles(s: TodayScreen): HTMLElement {

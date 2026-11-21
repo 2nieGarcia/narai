@@ -1364,23 +1364,38 @@ struct NextTask {
 struct CurrentView {
     current: Option<String>,
     locked_in: bool,
+    /// The bucket the lock-in is for, if one is set.
+    bucket: Option<String>,
+    /// Every bucket path, for the picker ("" = root Tasks first).
+    buckets: Vec<String>,
     next: Vec<NextTask>,
 }
 
-/// The running lock-in's label and the next open tasks: from the starred buckets in their order,
-/// or every open task when no bucket is starred.
+/// The running lock-in and the next open tasks: the lock-in's bucket (and the buckets inside it)
+/// when one is set, else the starred buckets in their order, else every open task.
 #[tauri::command]
 fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
-    let (locked_in, current) = match keel.session.lock().unwrap().as_ref() {
-        Some(s) => (true, s.label.clone()),
-        None => (false, None),
+    let (locked_in, current, bucket) = match keel.session.lock().unwrap().as_ref() {
+        Some(s) => (true, s.label.clone(), s.bucket.clone()),
+        None => (false, None, None),
     };
     let priority = keel.settings.lock().unwrap().priority_buckets.clone();
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     let snapshot =
         keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
     let tasks = &snapshot.vault.tasks;
-    let picked: Vec<_> = if priority.is_empty() {
+    let picked: Vec<_> = if let Some(b) = &bucket {
+        // The root holds only tasks.md; a named bucket includes the buckets inside it.
+        let inside = |t: &&keel_core::tasks::Task| {
+            t.bucket == *b || (!b.is_empty() && t.bucket.starts_with(&format!("{b}/")))
+        };
+        tasks
+            .iter()
+            .filter(|t| !t.done)
+            .filter(inside)
+            .take(12)
+            .collect()
+    } else if priority.is_empty() {
         tasks.iter().filter(|t| !t.done).take(8).collect()
     } else {
         priority
@@ -1398,14 +1413,25 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
             raw_text: t.raw_text.clone(),
         })
         .collect();
+    let buckets = std::iter::once(String::new())
+        .chain(snapshot.vault.buckets.iter().cloned())
+        .collect();
     Ok(CurrentView {
         current,
         locked_in,
+        bucket,
+        buckets,
         next,
     })
 }
 
-/// Check a task off from the "now" window; every window refreshes.
+/// Point the running lock-in at another bucket (None = no bucket). The clock is untouched.
+#[tauri::command]
+async fn focus_bucket(app: AppHandle, bucket: Option<String>) -> Screen {
+    with_session(&app, |s, _| s.bucket = bucket)
+}
+
+/// Check a task off (or back on, for undo) from the "now" window; every window refreshes.
 #[tauri::command]
 fn current_done(
     app: AppHandle,
@@ -1413,9 +1439,10 @@ fn current_done(
     line: usize,
     raw_text: String,
     bucket: Option<String>,
+    done: bool,
 ) -> Result<(), String> {
     edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
-        edits::set_task_done(file, i, true)
+        edits::set_task_done(file, i, done)
     })?;
     let _ = app.emit("focus-changed", ());
     Ok(())
@@ -2427,6 +2454,7 @@ fn main() {
             current_open,
             current_close,
             current_done,
+            focus_bucket,
             focus_status,
             timer_open,
             timer_close,

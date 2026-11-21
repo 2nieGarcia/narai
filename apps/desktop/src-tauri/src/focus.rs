@@ -41,6 +41,8 @@ pub enum Alert {
 pub struct Session {
     pub id: u64,
     pub label: Option<String>,
+    /// Bucket the lock-in is for ("" = root Tasks); can change mid-session without touching the clock.
+    pub bucket: Option<String>,
     /// `None` counts up and never finishes by itself.
     pub planned: Option<Duration>,
     pub nudge: Option<Nudge>,
@@ -64,6 +66,7 @@ pub struct Session {
 #[derive(Clone, Debug, Serialize)]
 pub struct FocusStatus {
     pub label: Option<String>,
+    pub bucket: Option<String>,
     pub planned_minutes: Option<u64>,
     /// Active time so far (pauses and drift pauses excluded), the rule logged time uses.
     pub elapsed_ms: u64,
@@ -81,6 +84,7 @@ impl Session {
         Session {
             id,
             label,
+            bucket: None,
             planned,
             nudge: None,
             drifts: 0,
@@ -230,6 +234,7 @@ impl Session {
 
     pub fn status(&self, now: Instant) -> FocusStatus {
         FocusStatus {
+            bucket: self.bucket.clone(),
             label: self.label.clone(),
             planned_minutes: self.planned.map(|p| p.as_secs() / 60),
             elapsed_ms: self.active(now).as_millis() as u64,

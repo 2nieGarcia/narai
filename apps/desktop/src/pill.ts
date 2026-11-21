@@ -3,6 +3,7 @@
 import "./theme.js";
 
 interface Focus {
+  bucket: string | null;
   planned_minutes: number | null;
   elapsed_ms: number;
   remaining_ms: number;
@@ -34,8 +35,12 @@ function clock(ms: number): string {
     : `${Math.floor(total / 60)}:${pad(total % 60)}`;
 }
 
+const bucketEl = document.getElementById("pill-bucket")!;
+
 function paint(): void {
   const f = focus;
+  bucketEl.hidden = !f || f.bucket === null;
+  bucketEl.textContent = f && f.bucket !== null ? (f.bucket ? f.bucket.replaceAll("/", " › ") : "Tasks") : "";
   if (!f) {
     time.textContent = "--:--";
     time.className = "idle";
