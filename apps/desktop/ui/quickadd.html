@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="qa">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,10 +7,13 @@
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="js/quickadd.js"></script>
   </head>
-  <body class="timer">
-    <main>
-      <input id="text" type="text" placeholder="Add a task…" autofocus />
-      <select id="bucket"></select>
+  <body class="qa">
+    <main class="qa-pill">
+      <span class="qa-plus" aria-hidden="true">+</span>
+      <input id="text" type="text" autocomplete="off" spellcheck="false" aria-label="New task"
+        placeholder="Add a task   /bucket   /today   Tab switches bucket" />
+      <span id="due" class="qa-chip qa-due" hidden></span>
+      <span id="bucket" class="qa-chip" aria-live="polite"></span>
     </main>
   </body>
 </html>

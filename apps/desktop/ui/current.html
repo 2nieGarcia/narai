@@ -7,7 +7,12 @@
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="js/current.js"></script>
   </head>
-  <body class="timer" data-tauri-drag-region="deep">
-    <main id="current"></main>
+  <body class="note">
+    <header class="note-head" data-tauri-drag-region>
+      <span data-tauri-drag-region>Now</span>
+      <span class="note-keys" data-tauri-drag-region>↑↓ · Enter done · Esc</span>
+    </header>
+    <p id="now" class="note-now"></p>
+    <ul id="list" class="note-list" role="listbox" aria-label="Next tasks"></ul>
   </body>
 </html>

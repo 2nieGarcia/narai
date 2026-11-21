@@ -70,6 +70,8 @@ struct Settings {
     default_due: DefaultDue,
     /// Where the pop-out timer window was last left, in physical pixels.
     timer_window: Option<popout::Rect>,
+    /// Where the "now" window was last left, in physical pixels.
+    now_window: Option<popout::Rect>,
     /// Light, dark, or follow Windows: "system" | "light" | "dark".
     #[serde(deserialize_with = "mode_or_default")]
     mode: String,
@@ -330,6 +332,7 @@ impl Default for Settings {
             ollama_url: "http://127.0.0.1:11434".into(),
             default_due: DefaultDue::None,
             timer_window: None,
+            now_window: None,
             timer_mode: "up".into(),
             default_length: 25,
             daily_goal_hours: 8,
@@ -1349,6 +1352,8 @@ fn priority_toggle(app: AppHandle, keel: State<Keel>, bucket: String) -> Result<
 struct NextTask {
     text: String,
     bucket: String,
+    line: usize,
+    raw_text: String,
 }
 
 #[derive(Serialize)]
@@ -1358,7 +1363,8 @@ struct CurrentView {
     next: Vec<NextTask>,
 }
 
-/// The running lock-in's label and the first two open tasks from the priority buckets.
+/// The running lock-in's label and the next open tasks: from the starred buckets in their order,
+/// or every open task when no bucket is starred.
 #[tauri::command]
 fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
     let (locked_in, current) = match keel.session.lock().unwrap().as_ref() {
@@ -1366,28 +1372,28 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
         None => (false, None),
     };
     let priority = keel.settings.lock().unwrap().priority_buckets.clone();
-    let mut next = Vec::new();
-    if !priority.is_empty() {
-        let vault = keel.vault().ok_or("Choose a folder first.")?;
-        let snapshot =
-            keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
-        'buckets: for b in &priority {
-            for t in snapshot
-                .vault
-                .tasks
-                .iter()
-                .filter(|t| !t.done && t.bucket == *b)
-            {
-                next.push(NextTask {
-                    text: t.text.clone(),
-                    bucket: b.clone(),
-                });
-                if next.len() == 2 {
-                    break 'buckets;
-                }
-            }
-        }
-    }
+    let vault = keel.vault().ok_or("Choose a folder first.")?;
+    let snapshot =
+        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    let tasks = &snapshot.vault.tasks;
+    let picked: Vec<_> = if priority.is_empty() {
+        tasks.iter().filter(|t| !t.done).take(8).collect()
+    } else {
+        priority
+            .iter()
+            .flat_map(|b| tasks.iter().filter(move |t| !t.done && t.bucket == *b))
+            .take(8)
+            .collect()
+    };
+    let next = picked
+        .into_iter()
+        .map(|t| NextTask {
+            text: t.text.clone(),
+            bucket: t.bucket.clone(),
+            line: t.line_index,
+            raw_text: t.raw_text.clone(),
+        })
+        .collect();
     Ok(CurrentView {
         current,
         locked_in,
@@ -1395,30 +1401,90 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
     })
 }
 
-/// Small "now and next" window; stays until Escape. Async for the same reason as `timer_open`.
+/// Check a task off from the "now" window; every window refreshes.
+#[tauri::command]
+fn current_done(
+    app: AppHandle,
+    keel: State<Keel>,
+    line: usize,
+    raw_text: String,
+    bucket: Option<String>,
+) -> Result<(), String> {
+    edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edits::set_task_done(file, i, true)
+    })?;
+    let _ = app.emit("focus-changed", ());
+    Ok(())
+}
+
+/// Each monitor's work area (the screen minus the taskbar), the primary one first.
+fn work_areas(window: &WebviewWindow) -> Vec<popout::Rect> {
+    window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .into_iter()
+        .chain(window.available_monitors().unwrap_or_default())
+        .map(|m| {
+            let area = m.work_area();
+            popout::Rect {
+                x: area.position.x,
+                y: area.position.y,
+                width: area.size.width,
+                height: area.size.height,
+            }
+        })
+        .collect()
+}
+
+/// Small notepad-like "now and next" window, opened where it was last left. Async for the same
+/// reason as `timer_open`.
 #[tauri::command]
 async fn current_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(CURRENT) {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
-    WebviewWindowBuilder::new(&app, CURRENT, WebviewUrl::App("current.html".into()))
+    let window = WebviewWindowBuilder::new(&app, CURRENT, WebviewUrl::App("current.html".into()))
         .title("Keel now")
         .always_on_top(true)
         .decorations(false)
         .skip_taskbar(true)
-        .inner_size(360.0, 160.0)
+        .inner_size(300.0, 260.0)
+        .min_inner_size(220.0, 140.0)
         .center()
+        .visible(false)
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let saved = app.state::<Keel>().settings.lock().unwrap().now_window;
+    if let Some(saved) = saved {
+        let at = popout::place(saved, &work_areas(&window));
+        let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
+        let _ = window.set_size(PhysicalSize::new(at.width, at.height));
+    }
+    let _ = window.show();
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+/// Close the "now" window, keeping where it was so it opens there next time.
+fn close_current(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(CURRENT) {
+        if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
+            let rect = popout::Rect {
+                x: p.x,
+                y: p.y,
+                width: s.width,
+                height: s.height,
+            };
+            let _ = app.state::<Keel>().update(|st| st.now_window = Some(rect));
+        }
+        let _ = window.destroy();
+    }
 }
 
 #[tauri::command]
 async fn current_close(app: AppHandle) {
-    if let Some(window) = app.get_webview_window(CURRENT) {
-        let _ = window.destroy();
-    }
+    close_current(&app);
 }
 
 /// Open the lock-in clock in its own frameless window, where it was last left. Async on purpose:
@@ -1451,23 +1517,7 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
     let window = window.map_err(|e| e.to_string())?;
     let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
     if let Some(saved) = saved {
-        let monitors: Vec<popout::Rect> = window
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .into_iter()
-            .chain(window.available_monitors().unwrap_or_default())
-            .map(|m| {
-                let area = m.work_area();
-                popout::Rect {
-                    x: area.position.x,
-                    y: area.position.y,
-                    width: area.size.width,
-                    height: area.size.height,
-                }
-            })
-            .collect();
-        let at = popout::place(saved, &monitors);
+        let at = popout::place(saved, &work_areas(&window));
         // Move first: crossing to a monitor with another scale makes Windows resize the window.
         let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
         let _ = window.set_size(PhysicalSize::new(at.width, at.height));
@@ -1477,25 +1527,44 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
 
 const QUICKADD: &str = "quickadd";
 
-/// Open the small quick-add window. Async on purpose: a sync window build deadlocks on Windows.
+/// Quick-add pill size in logical pixels; the page draws the pill inside a transparent window.
+const QUICKADD_SIZE: (f64, f64) = (640.0, 72.0);
+
+/// Open the quick-add pill at the bottom of the monitor the mouse is on, above the taskbar.
+/// Async on purpose: a sync window build deadlocks on Windows.
 #[tauri::command]
 async fn quickadd_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(QUICKADD) {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
-    WebviewWindowBuilder::new(&app, QUICKADD, WebviewUrl::App("quickadd.html".into()))
+    let (w, h) = QUICKADD_SIZE;
+    let window = WebviewWindowBuilder::new(&app, QUICKADD, WebviewUrl::App("quickadd.html".into()))
         .title("Quick add")
-        .inner_size(460.0, 120.0)
+        .inner_size(w, h)
         .decorations(false)
+        .transparent(true)
+        .shadow(false)
         .always_on_top(true)
-        .center()
         .skip_taskbar(true)
         .resizable(false)
-        .focused(true)
+        .visible(false)
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let (pw, ph) = ((w * scale) as i32, (h * scale) as i32);
+        let x = area.position.x + (area.size.width as i32 - pw) / 2;
+        let y = area.position.y + area.size.height as i32 - ph - (24.0 * scale) as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = window.show();
+    window.set_focus().map_err(|e| e.to_string())
 }
 
 /// What the quick-add window needs: the bucket names and the one used last.
@@ -2116,24 +2185,28 @@ fn register_shortcuts(app: &AppHandle) {
                     return;
                 }
                 let app = app.clone();
-                // Hide only a timer you can see; a minimised or hidden one is brought back instead.
-                let shown = app.get_webview_window(TIMER).is_some_and(|w| {
-                    w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
-                });
-                if action == "timer" && shown {
-                    close_timer(&app);
-                } else if action == "timer" {
-                    tauri::async_runtime::spawn(async move {
-                        let _ = timer_open(app).await;
-                    });
+                // Every shortcut is a toggle: the pop-ups have no close button.
+                if action == "timer" {
+                    // The pill in the main window; the pop-out timer keeps its own button.
+                    let _ = app
+                        .state::<Keel>()
+                        .update(|s| s.floating_timer = !s.floating_timer);
+                    let _ = app.emit("focus-changed", ());
                 } else if action == "quickadd" {
-                    tauri::async_runtime::spawn(async move {
-                        let _ = quickadd_open(app).await;
-                    });
+                    match app.get_webview_window(QUICKADD) {
+                        Some(window) => drop(window.destroy()),
+                        None => drop(tauri::async_runtime::spawn(async move {
+                            let _ = quickadd_open(app).await;
+                        })),
+                    }
                 } else if action == "now" {
-                    tauri::async_runtime::spawn(async move {
-                        let _ = current_open(app).await;
-                    });
+                    if app.get_webview_window(CURRENT).is_some() {
+                        close_current(&app);
+                    } else {
+                        tauri::async_runtime::spawn(async move {
+                            let _ = current_open(app).await;
+                        });
+                    }
                 } else {
                     tauri::async_runtime::spawn(async move {
                         let paused = app
@@ -2264,6 +2337,7 @@ fn main() {
             current_view,
             current_open,
             current_close,
+            current_done,
             focus_status,
             timer_open,
             timer_close,
