@@ -98,6 +98,11 @@ pub fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
+/// Local minus UTC, in minutes, right now (for reading calendar feeds).
+pub fn utc_offset_minutes() -> i32 {
+    chrono::Local::now().offset().local_minus_utc() / 60
+}
+
 /// The local time of day as `HH:MM`, for the display-only start of a focus session (spec section 6).
 pub fn now_hhmm() -> String {
     chrono::Local::now().format("%H:%M").to_string()

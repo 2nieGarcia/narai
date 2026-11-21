@@ -68,6 +68,9 @@ export interface Prefs {
   timer_on_top: boolean;
   keel_on_top: boolean;
   week_start: "mon" | "sun";
+  priority_buckets: string[];
+  /** iCal feed URLs (secret addresses). */
+  calendars: string[];
 }
 
 export type Nudge = { kind: "idle"; minutes: number } | { kind: "paused" } | { kind: "drift"; app: string };

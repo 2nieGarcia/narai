@@ -139,6 +139,8 @@ them, and the whole screen stays usable while you work in another window.
   **Download** opens its installer in your browser; running it installs over Keel and keeps your
   folder and settings. While the repository is private the check always says "Couldn't check for
   updates".
+- **Calendar feeds.** Besides the update check, calendar feeds are the one thing Keel fetches from the
+  network: only from iCal URLs you add in Settings, over HTTPS, read-only, and never stored in your vault.
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
@@ -223,6 +225,12 @@ npm run tauri build                  # build the installer
 - `apps/desktop`: the Tauri shell and the TypeScript screen.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the decisions behind this.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To vote on what gets
+built next, add a 👍 to the issues you care about; the roadmap is the open issues sorted by
+that reaction. Rough ideas go to Discussions, in the Ideas category.
 
 ## Licence
 

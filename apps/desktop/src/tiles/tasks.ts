@@ -88,6 +88,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)),
       h("div", { class: "task-tools" },
         bucketFilter(),
+        h("button", { class: "btn ghost sm", title: "Show the current task and what is next", onclick: () => void window.__TAURI__.core.invoke("current_open") }, "Now"),
         h("div", { class: "seg", role: "group", "aria-label": "View" }, VIEWS.map(([v, l]) =>
           h("button", { "aria-pressed": String(ui.taskView === v), onclick: () => { ui.taskView = v; saveUi(); swapRender(".col-tasks, .col-cal, .col-habits"); } }, l))),
         board && h("div", { class: "seg", role: "group", "aria-label": "Group by" }, GROUPS.map(([v, l]) =>

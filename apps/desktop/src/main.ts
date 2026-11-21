@@ -28,6 +28,7 @@ void listen<string>("focus-error", (e) => {
   toast({ kind: "err", title: e.payload });
   void fetchScreen();
 });
+void listen<string>("shortcut-failed", (e) => toast({ kind: "err", title: e.payload }));
 // shortcut: no file watcher; the view can be up to 60 s stale, writes stay correct regardless.
 setInterval(() => document.visibilityState === "visible" && refresh(), 60_000);
 

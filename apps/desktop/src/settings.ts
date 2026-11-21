@@ -55,6 +55,23 @@ function updatesView(): HTMLElement {
       available && h("button", { class: "btn sm accent", onclick: () => void invoke("download_update") }, "Download")));
 }
 
+/** Feed addresses are secret, so only the start of each is shown. */
+function calendarsView(feeds: string[]): HTMLElement {
+  const input = h("input", { class: "input", placeholder: "https://… (iCal feed address)", "aria-label": "Calendar feed address", style: "flex:1;min-width:8rem" });
+  const add = async (): Promise<void> => {
+    if (input.value.trim() && (await act("calendar_add", { url: input.value }))) input.value = "";
+  };
+  input.onkeydown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Enter") void add();
+  };
+  return h("div", { class: "set stackd" },
+    h("div", { style: "display:flex;gap:6px" }, input, h("button", { class: "btn sm", onclick: () => void add() }, "Add")),
+    h("small", {}, "Read-only. Fetched over HTTPS from the address you add; never stored in your vault."),
+    feeds.map((url) => h("div", { style: "display:flex;gap:6px;align-items:center" },
+      h("code", { class: "path", style: "flex:1" }, url.length > 30 ? `${url.slice(0, 30)}…` : url),
+      h("button", { class: "btn sm", onclick: () => void act("calendar_remove", { url }) }, "Remove"))));
+}
+
 export function settingsDrawer(s: TodayScreen): Node[] {
   const p = s.prefs;
   const close = (): void => {
@@ -148,6 +165,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Weeks start on", "Calendar and consistency grid", seg(p.week_start, [["mon", "Monday"], ["sun", "Sunday"]], "Week start", (v) => set("week_start", v))),
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
           row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); }))),
+        h("div", { class: "sec" }, h("h3", {}, "Calendars"), calendarsView(p.calendars)),
         h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },

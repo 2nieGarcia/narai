@@ -11,6 +11,7 @@ import { anchorFocus, floatingPill, heroTile, paintClocks, sideTiles, startTimer
 import { habitsTile } from "./tiles/habits.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
+import { eventsTile } from "./tiles/eventsTile.js";
 import { rhythmTile } from "./tiles/rhythm.js";
 import { sessionsTile } from "./tiles/sessions.js";
 import { consistencyTile } from "./tiles/consistency.js";
@@ -147,7 +148,7 @@ const heroHidden = (s: TodayScreen): boolean => s.prefs.layout.some((r) => r.row
 
 const ROW_TILES: Record<Prefs["layout"][number]["row"], (s: TodayScreen) => Child[]> = {
   hero: (s) => [heroTile(s), sideTiles(s)],
-  work: (s) => [habitsTile(s), calendarTile(s), tasksTile(s)],
+  work: (s) => [habitsTile(s), calendarTile(s), eventsTile(s), tasksTile(s)],
   rhythm: (s) => [rhythmTile(s), sessionsTile(s)],
   consistency: (s) => [consistencyTile(s)],
 };
