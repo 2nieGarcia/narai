@@ -28,10 +28,13 @@ function dueFor(word: string): string | null {
   return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + ahead));
 }
 
+/** A bucket's command form: lowercase, spaces as "-" ("School/Math Notes" -> "school/math-notes"). */
+const slug = (b: string): string => (b ? b.toLowerCase().replaceAll(" ", "-") : "tasks");
+
 /** Buckets matching a "/word": the last part starting with it first, then any part containing it. */
 function bucketsFor(word: string): string[] {
-  const w = word.toLowerCase();
-  const name = (b: string): string => (b ? b.toLowerCase() : "tasks");
+  const w = slug(word);
+  const name = slug;
   const starts = buckets.filter((b) => name(b).split("/").pop()!.startsWith(w));
   return [...starts, ...buckets.filter((b) => name(b).includes(w) && !starts.includes(b))];
 }
@@ -85,13 +88,128 @@ function step(by: number): void {
   paint();
 }
 
+// ---- Command autocomplete: the "/word" under the caret lists due commands and buckets. ----
+const listEl = document.getElementById("list") as HTMLElement;
+const ghostEl = document.getElementById("ghost") as HTMLElement;
+interface Sugg {
+  cmd: string;
+  right: string;
+  bucket: boolean;
+}
+let sugg: Sugg[] = [];
+let hi = 0;
+let typed = "";
+let range: [number, number] = [0, 0];
+let dismissed = false;
+
+function candidates(): Sugg[] {
+  const due = ["today", "tomorrow", "mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((cmd) => ({
+    cmd,
+    right: dueFor(cmd) ?? "",
+    bucket: false,
+  }));
+  const bs = buckets.map((b) => ({ cmd: slug(b), right: label(b), bucket: true }));
+  return [...due, ...bs];
+}
+
+function refresh(): void {
+  const v = text.value;
+  const caret = text.selectionStart ?? v.length;
+  let s = caret;
+  while (s > 0 && !/\s/.test(v[s - 1]!)) s--;
+  let e = caret;
+  while (e < v.length && !/\s/.test(v[e]!)) e++;
+  const word = v.slice(s, e);
+  sugg = [];
+  if (!dismissed && word.startsWith("/")) {
+    range = [s, e];
+    typed = word.slice(1).toLowerCase();
+    const all = candidates();
+    const pre = all.filter((c) => c.cmd.startsWith(typed) || (c.bucket && c.cmd.split("/").pop()!.startsWith(typed)));
+    sugg = [...pre, ...all.filter((c) => c.cmd.includes(typed) && !pre.includes(c))].slice(0, 6);
+  }
+  hi = Math.min(hi, Math.max(sugg.length - 1, 0));
+  renderList();
+}
+
+function renderList(): void {
+  listEl.hidden = sugg.length === 0;
+  listEl.replaceChildren(
+    ...sugg.map((c, i) => {
+      const row = document.createElement("div");
+      row.className = "qa-opt" + (i === hi ? " on" : "");
+      row.setAttribute("role", "option");
+      const name = document.createElement("span");
+      const lead = c.cmd.startsWith(typed) ? typed.length : 0;
+      const b = document.createElement("b");
+      b.textContent = "/" + c.cmd.slice(0, lead);
+      name.append(b, c.cmd.slice(lead));
+      const right = document.createElement("span");
+      right.className = "qa-r";
+      right.textContent = c.right;
+      row.append(name, right);
+      if (c.bucket) {
+        const tag = document.createElement("span");
+        tag.className = "qa-tag";
+        tag.textContent = "bucket";
+        row.append(tag);
+      }
+      row.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        hi = i;
+        complete();
+      });
+      return row;
+    }),
+  );
+  // Ghost text: the rest of the highlighted command, only when typing at the end.
+  const top = sugg[hi];
+  const atEnd = text.selectionStart === text.value.length && range[1] === text.value.length;
+  const rest = top && atEnd && top.cmd.startsWith(typed) ? top.cmd.slice(typed.length) : "";
+  const hidden = document.createElement("i");
+  hidden.textContent = text.value;
+  ghostEl.replaceChildren(hidden, rest);
+}
+
+function complete(): void {
+  const c = sugg[hi];
+  if (!c) return;
+  const ins = "/" + c.cmd + " ";
+  text.value = text.value.slice(0, range[0]) + ins + text.value.slice(range[1]).replace(/^\s+/, "");
+  text.setSelectionRange(range[0] + ins.length, range[0] + ins.length);
+  paint();
+  refresh();
+}
+
 let saving = false;
-text.addEventListener("input", paint);
+text.addEventListener("input", () => {
+  dismissed = false;
+  hi = 0;
+  paint();
+  refresh();
+});
+text.addEventListener("keyup", (e) => {
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh();
+});
+text.addEventListener("click", refresh);
 text.addEventListener("keydown", async (e) => {
-  if (e.key === "Escape") return void close();
+  const open = sugg.length > 0;
+  if (e.key === "Escape") {
+    if (!open) return void close();
+    dismissed = true;
+    return refresh();
+  }
   if (e.key === "Tab" || e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    return step(e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
+    const by = e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1;
+    if (!open) return step(by);
+    if (e.key === "Tab" && !e.shiftKey) return complete();
+    hi = (hi + by + sugg.length) % sugg.length;
+    return renderList();
+  }
+  if (e.key === "Enter" && open && sugg[hi]!.cmd !== typed) {
+    e.preventDefault();
+    return complete();
   }
   if (e.key !== "Enter" || saving) return;
   const p = parse();

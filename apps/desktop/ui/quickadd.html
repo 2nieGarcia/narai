@@ -8,10 +8,14 @@
     <script type="module" src="js/quickadd.js"></script>
   </head>
   <body class="qa">
+    <div id="list" class="qa-list" role="listbox" hidden></div>
     <main class="qa-pill">
       <span class="qa-plus" aria-hidden="true">+</span>
-      <input id="text" type="text" autocomplete="off" spellcheck="false" aria-label="New task"
-        placeholder="Add a task   /bucket   /today   Tab switches bucket" />
+      <span class="qa-field">
+        <span id="ghost" class="qa-ghost" aria-hidden="true"></span>
+        <input id="text" type="text" autocomplete="off" spellcheck="false" aria-label="New task"
+          placeholder="Add a task   type / for commands" />
+      </span>
       <span id="due" class="qa-chip qa-due" hidden></span>
       <span id="bucket" class="qa-chip" aria-live="polite"></span>
     </main>
