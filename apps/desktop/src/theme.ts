@@ -40,4 +40,14 @@ reduced.addEventListener("change", redo);
 void window.__TAURI__.core.invoke<Appearance>("appearance").then(apply);
 void window.__TAURI__.event.listen<Appearance>("appearance-changed", (e) => apply(e.payload));
 
+// A scrollbar thumb shows while its box scrolls and fades 800 ms after (the CSS does the fade).
+const fades = new WeakMap<Element, number>();
+document.addEventListener("scroll", (e) => {
+  const el = e.target instanceof Document ? document.documentElement : e.target;
+  if (!(el instanceof Element)) return;
+  el.classList.add("scrolling");
+  clearTimeout(fades.get(el));
+  fades.set(el, window.setTimeout(() => el.classList.remove("scrolling"), 800));
+}, true);
+
 export {};

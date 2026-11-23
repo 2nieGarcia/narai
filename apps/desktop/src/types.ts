@@ -55,7 +55,6 @@ export interface Prefs {
   pause_minutes: number;
   drift_seconds: number;
   pause_on_drift: boolean;
-  clock_size: number;
   timer_mode: "up" | "down";
   default_length: number;
   daily_goal_hours: number;
@@ -68,6 +67,10 @@ export interface Prefs {
   toast_seconds: number;
   floating_timer: boolean;
   timer_on_top: boolean;
+  pill_spot: string;
+  now_spot: string;
+  pill_scale: 80 | 100 | 125 | 150;
+  now_scale: 80 | 100 | 125 | 150;
   keel_on_top: boolean;
   week_start: "mon" | "sun";
   priority_buckets: string[];

@@ -4,7 +4,7 @@ import { h, ic } from "../ui/dom.js";
 import {
   bucketStats, childBuckets, rootEmpty, goTo, groupByPath, inFilter, kidsOf, leaf, openTasks, parentOf, pretty, st, tasksIn, viewAt, topBuckets,
 } from "./tasks-core.js";
-import { bucketLabel, bucketTarget, bucketTools, deleteConfirm, newBucketRow, newRow, taskList } from "./tasks-parts.js";
+import { bucketLabel, bucketTarget, bucketTools, newBucketRow, newRow, taskList } from "./tasks-parts.js";
 
 const pathCrumbs = (p: string): string[] => ["", ...(p ? p.split("/").map((_, i, a) => a.slice(0, i + 1).join("/")) : [])];
 const folderIcon = (size: number): HTMLElement => h("span", { class: "fi" }, ic("folderFill", size));
@@ -29,8 +29,7 @@ function folderCard(b: string): HTMLElement {
       st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b)),
       h("span", { class: "fmeta" }, `${s.open} open`, s.kids > 0 && ` · ${s.kids} inside`, s.due > 0 && h("span", { class: "tag accent" }, `${s.due} due`)),
       h("span", { class: "fbar", "aria-hidden": "true" }, h("i", { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%` }))),
-    st.renaming !== b && bucketTools(b),
-    deleteConfirm(b));
+    st.renaming !== b && bucketTools(b));
 }
 export function foldersView(): HTMLElement {
   const at = viewAt();
@@ -59,7 +58,6 @@ function millerCol(p: string, selected: string | undefined): HTMLElement {
         h("span", { class: "count" }, String(bucketStats(b).open)),
         st.renaming !== b && bucketTools(b),
         h("span", { class: "chev", "aria-hidden": "true" }, ic("right", 14))),
-      deleteConfirm(b),
     ]),
     st.newBucketIn === p && isWritable() ? newBucketRow(p) : addBtn("newrow", p, ic("folderPlus", 14), "New folder"),
     !rootEmpty(p) && [
@@ -105,7 +103,6 @@ export function projectsView(): HTMLElement {
       h("div", { class: "phead" },
         h("div", {}, h("h3", { class: "ptitle" }, at ? leaf(at) : "All tasks"), at.includes("/") && h("span", { class: "faint", style: "font-size:12px" }, `in ${pretty(parentOf(at))}`)),
         at && st.renaming !== at && bucketTools(at)),
-      at && deleteConfirm(at),
       h("div", { class: "board" },
         !rootEmpty(at) && (inFilter(at) || !secs.length) && h("div", { class: "bcol" },
           h("div", { class: "bcol-head", "data-drop-group": inFilter(at) ? g.key : null }, h("span", { class: "bname" }, at ? "No section" : "No bucket"), h("span", { class: "count" }, String(tasksIn(g).length))),
@@ -117,7 +114,6 @@ export function projectsView(): HTMLElement {
             h("div", { class: "bcol-head", "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, "data-bucket-drop": b, "data-drop-group": inFilter(b) ? sg.key : null },
               st.renaming === b ? bucketLabel(b) : [h("span", { class: "bname" }, leaf(b)), h("span", { class: "count", title: "Open tasks here and inside" }, String(bucketStats(b).open))],
               st.renaming !== b && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(b))),
-            deleteConfirm(b),
             deeper > 0 && h("button", { class: "subchip", onclick: () => goTo(b) }, folderIcon(13), `${deeper} inside`, ic("right", 12)),
             inFilter(b) && [taskList(sg, true), newRow(sg)]);
         }),

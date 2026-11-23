@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 beta — November 2026
 
 ### New
 
@@ -16,6 +16,25 @@
   edit mode; hidden cards wait in a tray. Current session and daily goal are separate cards, and small
   cards switch to a compact form. Your old row layout carries over.
   ([#44](https://github.com/2nieGarcia/keel/issues/44))
+- The floating pill sizes itself to the clock, bucket and button, so nothing gets cut off.
+  ([#52](https://github.com/2nieGarcia/keel/issues/52))
+- The floating pill and the Now window can sit on a fixed spot (a corner or the top or bottom centre),
+  snap to the screen edges and the centre lines when you drop them near one, and come in four sizes.
+  Settings → Timer.
+  ([#53](https://github.com/2nieGarcia/keel/issues/53))
+- Dashboard cards fit their size instead of scrolling: lists show the rows that fit and a "+N more"
+  button opens the whole card in a pop-out (the calendar's due list too), the calendar shrinks to a week, and the consistency grid
+  shrinks its cells. The session rhythm text no longer stretches, and scrollbars are slimmer and only
+  show while you scroll or hover. Tasks still scrolls. ([#55](https://github.com/2nieGarcia/keel/issues/55))
+- Every "are you sure?" (stop a lock-in, delete a task, bucket, session or archived habit) is one panel
+  next to the button you pressed. The buttons say what they do, and focus starts on Keep when the
+  action can't be undone. ([#57](https://github.com/2nieGarcia/keel/issues/57))
+- The pop-out timer is a clean face made to be filmed: big bold HH MM SS digits in your accent colour,
+  a thin progress bar (or a ring when the window is square), and the controls only show while the mouse
+  is over it. Space pauses. ([#58](https://github.com/2nieGarcia/keel/issues/58))
+- An open task edits in place: its name becomes editable where it sits, the steps follow, and one line
+  holds the date, delete and close. Opening a task no longer scrolls the tasks card back to the top.
+- The lock-in clock sizes itself to its card, so the clock size slider is gone.
 
 ## 0.4.2 beta — November 2026
 

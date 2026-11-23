@@ -39,6 +39,7 @@ export function popover(anchor: HTMLElement, content: Node, opts: { onKey?: (e: 
   };
   const key = (e: KeyboardEvent): void => {
     if (e.key === "Escape") {
+      e.stopPropagation(); // a popover inside a dialog closes alone
       closePop();
       anchor.focus();
     } else opts.onKey?.(e);

@@ -1,8 +1,9 @@
 // The timer: hero tile, the two side tiles (current session, daily goal) and the floating pill.
 // The session lives in Rust (`screen.focus`). Clocks are never re-rendered to tick: when a fresh
 // Screen arrives we note when it arrived, and `paintClocks` (every 250 ms) writes the digits.
-import { act, chime, fetchScreen, invoke, render, setClockSize, today } from "../app.js";
+import { act, chime, fetchScreen, invoke, render, today } from "../app.js";
 import { bucketLabel, openBucketTree } from "../ui/bucket-tree.js";
+import { askAt } from "../ui/confirm.js";
 import { h, ic } from "../ui/dom.js";
 import { hm, hms, ms2 } from "../ui/fmt.js";
 import { layoutSegs, setDigits } from "../ui/motion.js";
@@ -13,8 +14,6 @@ import type { Focus, TodayScreen } from "../types.js";
 let anchorAt = 0;
 /** When the count-down hits zero, in this page's clock. */
 let endsAt = 0;
-/** The stop box: "stop" asks log or not; "discard" asks to confirm throwing the time away. */
-let stopAsk: null | "stop" | "discard" = null;
 /** The custom count-down length being typed (minutes), kept across renders. */
 let customLen = "";
 let breakingDown = false;
@@ -26,13 +25,35 @@ export function anchorFocus(s: TodayScreen): void {
   anchorAt = Date.now();
   endsAt = s.focus ? anchorAt + s.focus.remaining_ms : 0;
   if (!s.focus) {
-    stopAsk = null;
     breakingDown = false;
   }
 }
 
 export const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 export const elapsedMs = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
+
+/** Stop asks first: log the time (the usual answer), keep going, or throw it away after a second ask. */
+function askStop(anchor: HTMLElement, f: Focus): void {
+  const m = Math.floor(elapsedMs(f) / 60000);
+  askAt(anchor, {
+    title: "Stop the lock-in?",
+    detail: m > 0 ? `${hm(m)} so far.` : "Less than a minute so far, so nothing gets logged.",
+    confirm: m > 0 ? `Log ${hm(m)}` : "Stop",
+    cancel: "Keep going",
+    onConfirm: () => void act("focus_stop"),
+    extra: m > 0 ? {
+      label: "Don't log",
+      onClick: () => askAt(anchor, {
+        title: `Throw away ${hm(m)}?`,
+        detail: "Nothing gets logged. This can't be undone.",
+        confirm: "Throw away",
+        danger: true,
+        cancel: "Keep going",
+        onConfirm: () => void act("focus_discard"),
+      }),
+    } : undefined,
+  });
+}
 const leftMs = (f: Focus): number => (stopped(f) ? f.remaining_ms : Math.max(0, endsAt - Date.now()));
 
 /** Minutes a new count-down would run: the custom box if filled, else the saved default. */
@@ -58,7 +79,6 @@ export function startTimer(): void {
 
 /** `focus-finished` from Rust: say what was logged, chime unless it was thrown away. */
 export function onFocusFinished(p: { minutes: number; discarded: boolean; error: string | null }): void {
-  stopAsk = null;
   if (p.error) toast({ kind: "err", title: "The session was not logged.", body: p.error });
   else if (p.discarded) toast({ kind: "info", title: "Stopped. Nothing was logged." });
   else if (p.minutes > 0) {
@@ -108,14 +128,6 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
           } }, "Break it down")));
 }
 
-function clockSlider(size: number): HTMLInputElement {
-  return h("input", {
-    type: "range", min: 10, max: 100, value: String(size), "aria-label": "Clock size",
-    oninput: (e) => setClockSize(Number(e.target.value)),
-    onchange: (e) => void act("set_preference", { key: "clock_size", value: Number(e.target.value) }),
-  });
-}
-
 export function heroTile(s: TodayScreen): HTMLElement {
   const f = s.focus;
   const run = f !== null;
@@ -130,24 +142,12 @@ export function heroTile(s: TodayScreen): HTMLElement {
 
   let controls: HTMLElement | null;
   if (f?.nudge?.kind === "paused") controls = null; // the pause prompt carries its own Resume and Finish
-  else if (f && stopAsk) {
-    const m = Math.floor(elapsedMs(f) / 60000);
-    controls = stopAsk === "discard"
-      ? h("div", { class: "stop-ask", role: "alert" },
-          h("span", {}, `Throw away ${m} ${m === 1 ? "minute" : "minutes"}? This can't be undone.`),
-          h("button", { class: "btn danger", onclick: () => { stopAsk = null; void act("focus_discard"); } }, "Throw away"),
-          h("button", { class: "btn ghost", onclick: () => { stopAsk = "stop"; render(); } }, "Keep"))
-      : h("div", { class: "stop-ask", role: "alert" },
-          h("span", {}, `Stop now? ${hm(m)} so far.`),
-          h("button", { class: "btn accent", onclick: () => { stopAsk = null; void act("focus_stop"); } }, m > 0 ? `Log ${hm(m)}` : "Stop"),
-          h("button", { class: "btn", onclick: () => { stopAsk = "discard"; render(); } }, "Don't log"),
-          h("button", { class: "btn ghost", onclick: () => { stopAsk = null; render(); } }, "Keep going"));
-  } else if (!f) {
+  else if (!f) {
     controls = h("div", { class: "controls" }, h("button", { class: "btn accent big", disabled: !writable, title: writable ? null : "This vault is read-only.", onclick: startTimer }, ic("play"), "Start"));
   } else {
     controls = h("div", { class: "controls" },
       stopped(f) ? h("button", { class: "btn accent big", onclick: () => void act("focus_resume") }, "Resume") : h("button", { class: "btn big", onclick: () => void act("focus_pause") }, "Pause"),
-      h("button", { class: "btn ghost", onclick: () => { stopAsk = "stop"; render(); } }, "Stop…"));
+      h("button", { class: "btn ghost", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"));
   }
 
   const lengths = !run && down && h("div", { class: "lengths" },
@@ -174,8 +174,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     } }, "Pop out"),
     f && poppedOut && h("span", {}, "The clock is also in its own window."),
     f && poppedOut && h("button", { class: "btn sm", onclick: () => void invoke("timer_close") }, "Bring it back"),
-    h("label", { title: "Keep the Keel window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"),
-    h("label", {}, "Size", clockSlider(Math.round(s.prefs.clock_size))));
+    h("label", { title: "Keep the Keel window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"));
 
   return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
     h("div", { class: "tile-head" },
@@ -211,6 +210,7 @@ export function goalTile(s: TodayScreen): HTMLElement {
   return h("section", { class: "tile", "aria-label": "Daily goal" },
     h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
     h("div", { class: "goal-num", id: "goal-num" }, ""),
+    h("div", { class: "hours", id: "goal-hours", "aria-hidden": "true" }, Array.from({ length: goal }, () => h("i"))),
     h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
       h("input", {
         class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
@@ -219,8 +219,7 @@ export function goalTile(s: TodayScreen): HTMLElement {
           if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
           else toast({ kind: "err", title: "Use 1 to 16 hours." });
         },
-      }), "h target"),
-      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i"))));
+      }), "h target"));
 }
 
 const byId = (id: string): HTMLElement | null => document.getElementById(id);
@@ -250,6 +249,7 @@ export function paintClocks(): void {
     if (sub) sub.textContent = !f ? "Ready when you are." : f.drift_paused ? "Paused while you drifted. Time on a distraction doesn't count." : f.paused ? "Paused. Pauses don't count." : "Locked in.";
   }
   setDigits(byId("sess-clock"), hms(e));
+  byId("sess-clock")?.classList.toggle("idle", !f);
   const mini = byId("mini-clock");
   if (mini) mini.textContent = `${f ? (stopped(f) ? "❚❚" : "●") : "○"} ${down && run ? ms2(left) : hms(total)}`;
   const frac = f ? (down ? e / (planned * 60000) : (e % 3600000) / 3600000) : 0;
@@ -264,8 +264,8 @@ export function paintClocks(): void {
   setDigits(byId("goal-num"), remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`);
   const word = byId("goal-word");
   if (word) word.textContent = remain > 0 ? "remaining of" : "over your";
-  const on = Math.floor(total / (15 * 60000));
-  [...(byId("goal-dots")?.children ?? [])].forEach((d, i) => d.classList.toggle("on", i < on));
+  const done = total / 3600000;
+  [...(byId("goal-hours")?.children ?? [])].forEach((d, i) => (d as HTMLElement).style.setProperty("--f", String(Math.max(0, Math.min(1, done - i)))));
 }
 setInterval(paintClocks, 250);
 

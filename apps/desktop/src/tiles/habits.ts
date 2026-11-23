@@ -2,6 +2,7 @@
 import { act, invoke, once, render, view } from "../app.js";
 import { checkSvg, h, ic, type Child } from "../ui/dom.js";
 import { layoutSegs, requestPulse } from "../ui/motion.js";
+import { askAt } from "../ui/confirm.js";
 import { toast } from "../ui/toast.js";
 import type { HabitItem, HabitToday, TodayScreen } from "../types.js";
 
@@ -17,8 +18,6 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 let mode: "today" | "all" = "today";
 let list: HabitItem[] = [];
-/** Slug of the archived habit whose delete confirmation is showing. */
-let deleting: string | null = null;
 
 async function loadList(): Promise<void> {
   try {
@@ -51,7 +50,7 @@ function todayRows(s: TodayScreen): HTMLElement {
   if (!rows.length) {
     return h("p", { class: "muted" }, "Nothing scheduled today. ", writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, "Add a habit"));
   }
-  return h("ul", { class: "list" }, rows.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}`, "data-flip": "h:" + hb.slug },
+  return h("ul", { class: "list", "data-fit": "1" }, rows.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}`, "data-flip": "h:" + hb.slug },
     h("span", { class: "time" }, hb.time ?? "any"),
     h("span", { class: "check round" },
       h("input", { type: "checkbox", checked: hb.done, disabled: !writable, "aria-label": hb.name, onchange: (e) => setHabit(s, hb, e.target.checked) }),
@@ -67,18 +66,24 @@ function allRows(writable: boolean): Child[] {
     h("div", { class: "body" },
       h("span", { class: "name" }, hb.name),
       h("span", { class: "sub" }, (hb.days ? hb.days.join(", ") : "Every day") + (hb.time ? ` · ${hb.time}` : "")),
-      writable && hb.archived && deleting === hb.slug && h("div", { class: "confirm", role: "alert" },
-        h("span", { style: "flex:1" }, `Delete the file habits/${hb.slug}.md? This can't be undone.`),
-        h("button", { class: "btn sm yes", onclick: async () => {
-          if (await act("delete_habit", { slug: hb.slug })) deleting = null;
-          await loadList();
-          render();
-        } }, "Delete"),
-        h("button", { class: "btn sm", onclick: () => { deleting = null; render(); } }, "Keep"))),
+      ),
     h("div", { class: "habit-actions" },
       writable && !hb.archived && h("button", { class: "btn sm", onclick: () => openHabitDialog(hb) }, "Edit"),
-      writable && hb.archived && deleting !== hb.slug && h("button", { class: "btn sm", onclick: async () => { await act("restore_habit", { slug: hb.slug }); await loadList(); render(); } }, "Restore"),
-      writable && hb.archived && deleting !== hb.slug && h("button", { class: "btn sm danger", onclick: () => { deleting = hb.slug; render(); } }, "Delete…")));
+      writable && hb.archived && h("button", { class: "btn sm", onclick: async () => { await act("restore_habit", { slug: hb.slug }); await loadList(); render(); } }, "Restore"),
+      writable && hb.archived && h("button", {
+        class: "btn sm danger",
+        onclick: (e: Event) => askAt(e.currentTarget as HTMLElement, {
+          title: `Delete ${hb.name}?`,
+          detail: `Removes habits/${hb.slug}.md. This can't be undone.`,
+          confirm: "Delete",
+          danger: true,
+          onConfirm: async () => {
+            await act("delete_habit", { slug: hb.slug });
+            await loadList();
+            render();
+          },
+        }),
+      }, "Delete…")));
   const active = list.filter((x) => !x.archived);
   const archived = list.filter((x) => x.archived);
   return [
@@ -97,7 +102,7 @@ export function habitsTile(s: TodayScreen): HTMLElement {
         h("span", { class: "tile-title" }, "All habits"),
         h("div", { class: "habit-actions" },
           writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, ic("plus", 14), "New"),
-          h("button", { class: "btn sm", onclick: () => { mode = "today"; deleting = null; render(); } }, "Done"))),
+          h("button", { class: "btn sm", onclick: () => { mode = "today"; render(); } }, "Done"))),
       h("p", { class: "muted", style: "margin-bottom:8px" }, "Small things, done often, by the person you are becoming."),
       ...allRows(writable));
   }
@@ -109,10 +114,6 @@ export function habitsTile(s: TodayScreen): HTMLElement {
       h("div", { class: "habit-actions" },
         writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, ic("plus", 14), "New"),
         h("button", { class: "btn ghost sm", onclick: () => void openAll() }, "All habits"))),
-    // Shown instead of the rows when the card is short (see "Card grid" in style.css).
-    h("div", { class: "habits-sum" },
-      h("span", { class: "mono" }, `${done}/${habits.length}`),
-      h("span", { class: "hs-dots", "aria-hidden": "true" }, habits.map((x) => h("i", { class: x.done ? "on" : "" })))),
     todayRows(s));
 }
 

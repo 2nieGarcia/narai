@@ -124,6 +124,10 @@ export function settingsDrawer(s: TodayScreen): Node[] {
     });
   const row = (label: string, hint: string | null, control: Node) =>
     h("div", { class: "set" }, h("div", { class: "l" }, h("span", {}, label), hint && h("small", {}, hint)), control);
+  const SPOTS: [string, string][] = [["free", "Where I left it"], ["top-left", "Top left"], ["top-center", "Top center"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom center"], ["bottom-right", "Bottom right"]];
+  const SIZES: [80 | 100 | 125 | 150, string][] = [[80, "Small"], [100, "Normal"], [125, "Large"], [150, "Extra large"]];
+  const spot = (key: string, cur: string, label: string) =>
+    h("select", { class: "input", "aria-label": label, onchange: (e) => set(key, e.target.value) }, SPOTS.map(([v, l]) => h("option", { value: v, selected: cur === v }, l)));
   const unit = (n: Node, u: string) => h("span", { style: "display:flex;gap:6px;align-items:center" }, n, h("span", { class: "faint" }, u));
   const isLight = document.documentElement.dataset.mode === "light";
   const customAccent = !ACCENTS.some(([v]) => v === p.accent);
@@ -162,6 +166,10 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
           row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
           row("Floating timer pill", "A small always-on-top clock. Ctrl+Alt+K shows or hides it.", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
+          row("Pill position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Pill position")),
+          row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
+          row("Now window position", "The current task window, Ctrl+Alt+J", spot("now_spot", p.now_spot, "Now window position")),
+          row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
           row("Keep Keel on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Keel on top", (v) => set("keel_on_top", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
         h("div", { class: "sec" }, h("h3", {}, "Notifications"),

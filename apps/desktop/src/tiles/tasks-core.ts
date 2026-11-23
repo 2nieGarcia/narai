@@ -11,16 +11,14 @@ export const S = (): TodayScreen => today() as TodayScreen;
 /** Transient view state: what is open, being named or confirmed. Not remembered across launches. */
 export const st: {
   open: string | null;
-  deleting: string | null;
   newIn: string | null;
   newBucketIn: string | null;
   renaming: string | null;
-  delBucket: string | null;
   focusStep: string | null;
   addDue: string | undefined;
   addBucket: string;
   draft: string;
-} = { open: null, deleting: null, newIn: null, newBucketIn: null, renaming: null, delBucket: null, focusStep: null, addDue: undefined, addBucket: "", draft: "" };
+} = { open: null, newIn: null, newBucketIn: null, renaming: null, focusStep: null, addDue: undefined, addBucket: "", draft: "" };
 
 // ---------- task identity ----------
 // `id` (raw text + nth duplicate) survives moves and re-orders, so a dropped task can glide.
@@ -200,7 +198,6 @@ export async function renameTask(t: Task, name: string): Promise<void> {
 export const setDue = (t: Task, due: string): Promise<boolean> => act("set_task_due", { ...args(t), due: due || null });
 
 export async function deleteTask(t: Task): Promise<void> {
-  st.deleting = null;
   st.open = null;
   const ok = await act("delete_task", args(t));
   if (ok) toast({ kind: "ok", title: "Task deleted", body: t.text });
@@ -394,7 +391,6 @@ export async function deleteBucket(path: string): Promise<void> {
   const n = S().today.tasks.filter((t) => t.bucket === path).length;
   const wasFiltered = ui.bucketFilter.includes(path);
   ui.bucketFilter = ui.bucketFilter.filter((f) => f !== path);
-  st.delBucket = null;
   saveUi();
   const ok = await act("delete_bucket", { path });
   if (ok) {
