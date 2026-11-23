@@ -57,8 +57,6 @@ struct Settings {
     drift_seconds: u64,
     /// Stop the lock-in clock while a distraction stays in front past `drift_seconds`.
     pause_on_drift: bool,
-    /// Focus clock size, 10-100 (% of the largest that fits the window).
-    clock_size: u64,
     /// Ask the local model for first steps whenever a task is added (shown for approval).
     auto_steps: bool,
     /// The local model that breaks tasks into first steps.
@@ -473,7 +471,6 @@ impl Default for Settings {
             pause_minutes: 5,
             drift_seconds: 20,
             pause_on_drift: true,
-            clock_size: 40,
             auto_steps: true,
             model: "llama3.2:1b".into(),
             ollama_url: "http://127.0.0.1:11434".into(),
@@ -2337,10 +2334,6 @@ fn set_preference(
         "drift_seconds" => {
             let n = number(600)?;
             keel.update(|s| s.drift_seconds = n)?
-        }
-        "clock_size" => {
-            let n = number(100)?.max(10);
-            keel.update(|s| s.clock_size = n)?
         }
         "timer_mode" => {
             let mode = parse_timer_mode(&value)?;

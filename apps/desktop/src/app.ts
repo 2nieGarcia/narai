@@ -110,16 +110,11 @@ export async function once(key: string, run: () => Promise<void>): Promise<void>
 
 export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then(show, (e) => toast({ kind: "err", title: String(e) }));
 
-export function setClockSize(size: number): void {
-  document.documentElement.style.setProperty("--clock-size", String(size / 100));
-}
-
 export function show(s: Screen): void {
   const fresh = s !== screen;
   screen = s;
   if (s.screen === "today") {
     configureToasts(s.prefs.toasts, s.prefs.toast_seconds, false);
-    setClockSize(s.prefs.clock_size);
     if (fresh) anchorFocus(s);
   }
   render();

@@ -1,7 +1,7 @@
 // The timer: hero tile, the two side tiles (current session, daily goal) and the floating pill.
 // The session lives in Rust (`screen.focus`). Clocks are never re-rendered to tick: when a fresh
 // Screen arrives we note when it arrived, and `paintClocks` (every 250 ms) writes the digits.
-import { act, chime, fetchScreen, invoke, render, setClockSize, today } from "../app.js";
+import { act, chime, fetchScreen, invoke, render, today } from "../app.js";
 import { bucketLabel, openBucketTree } from "../ui/bucket-tree.js";
 import { askAt } from "../ui/confirm.js";
 import { h, ic } from "../ui/dom.js";
@@ -128,14 +128,6 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
           } }, "Break it down")));
 }
 
-function clockSlider(size: number): HTMLInputElement {
-  return h("input", {
-    type: "range", min: 10, max: 100, value: String(size), "aria-label": "Clock size",
-    oninput: (e) => setClockSize(Number(e.target.value)),
-    onchange: (e) => void act("set_preference", { key: "clock_size", value: Number(e.target.value) }),
-  });
-}
-
 export function heroTile(s: TodayScreen): HTMLElement {
   const f = s.focus;
   const run = f !== null;
@@ -182,8 +174,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     } }, "Pop out"),
     f && poppedOut && h("span", {}, "The clock is also in its own window."),
     f && poppedOut && h("button", { class: "btn sm", onclick: () => void invoke("timer_close") }, "Bring it back"),
-    h("label", { title: "Keep the Keel window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"),
-    h("label", {}, "Size", clockSlider(Math.round(s.prefs.clock_size))));
+    h("label", { title: "Keep the Keel window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"));
 
   return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
     h("div", { class: "tile-head" },
