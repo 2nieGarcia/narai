@@ -158,7 +158,7 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   request. `release.yml` runs on a `v*` tag: it builds the NSIS installer on Windows and the
   .deb, .rpm and AppImage on Ubuntu 22.04 (the oldest supported, for the widest glibc reach),
   renames them to fixed names (`Keel-Windows-Setup.exe`, `Keel-Linux-Ubuntu-Debian.deb`, `Keel-Linux-Fedora-openSUSE.rpm`,
-  `Keel-Linux-Any.AppImage`, plus a legacy `Keel_x64-setup.exe` copy until 0.5.0) so `releases/latest/download/...` links never change, and uploads them
+  `Keel-Linux-Any.AppImage`) so `releases/latest/download/...` links never change, and uploads them
   to the tag's release, creating it only if it is missing so hand-written notes survive. Run by
   hand with `dry_run`, it only keeps the files as workflow artifacts.
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 beta — November 2026
 
 ### New
 
@@ -29,9 +29,12 @@
 - Every "are you sure?" (stop a lock-in, delete a task, bucket, session or archived habit) is one panel
   next to the button you pressed. The buttons say what they do, and focus starts on Keep when the
   action can't be undone. ([#57](https://github.com/2nieGarcia/keel/issues/57))
-- The pop-out timer was redone: the clock fills the window at any size, the bucket is a small chip you
-  can change, Pause and Stop are full-size buttons, Space pauses, and a count-down shows a thin
-  progress line. ([#58](https://github.com/2nieGarcia/keel/issues/58))
+- The pop-out timer is a clean face made to be filmed: big bold HH MM SS digits in your accent colour,
+  a thin progress bar (or a ring when the window is square), and the controls only show while the mouse
+  is over it. Space pauses. ([#58](https://github.com/2nieGarcia/keel/issues/58))
+- An open task edits in place: its name becomes editable where it sits, the steps follow, and one line
+  holds the date, delete and close. Opening a task no longer scrolls the tasks card back to the top.
+- The lock-in clock sizes itself to its card, so the clock size slider is gone.
 
 ## 0.4.2 beta — November 2026
 
