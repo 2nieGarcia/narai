@@ -1719,7 +1719,7 @@ fn work_areas(window: &WebviewWindow) -> Vec<popout::Rect> {
 }
 
 /// The work area of the monitor a floating window is on, plus its snap margin and snap distance
-/// (12 and 24 logical px, in physical pixels). Shared by the pill and the Now window.
+/// (12 and 96 logical px, in physical pixels). Shared by the pill and the Now window.
 fn floating_area(window: &WebviewWindow) -> Option<(popout::Rect, i32, i32)> {
     let m = window
         .current_monitor()
@@ -1733,7 +1733,7 @@ fn floating_area(window: &WebviewWindow) -> Option<(popout::Rect, i32, i32)> {
         width: a.size.width,
         height: a.size.height,
     };
-    Some((area, (12.0 * sf) as i32, (24.0 * sf) as i32))
+    Some((area, (12.0 * sf) as i32, (96.0 * sf) as i32))
 }
 
 /// Put `window` on a named spot of its monitor. False for "free" or when there is no monitor.
@@ -1802,6 +1802,30 @@ fn snap_after_drop(window: &tauri::Window) {
     });
 }
 
+/// Labels whose window is being built right now. Two fast presses can both pass the
+/// `get_webview_window` check before either build lands; the window Tauri then loses track of
+/// can never be closed (#48). Holding a slot makes the second call a no-op.
+static OPENING: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+struct Opening(&'static str);
+
+impl Opening {
+    fn claim(label: &'static str) -> Option<Self> {
+        let mut busy = OPENING.lock().unwrap();
+        if busy.contains(&label) {
+            return None;
+        }
+        busy.push(label);
+        Some(Opening(label))
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        OPENING.lock().unwrap().retain(|l| *l != self.0);
+    }
+}
+
 /// Small notepad-like "now and next" window, opened where it was last left. Async for the same
 /// reason as `timer_open`.
 #[tauri::command]
@@ -1810,6 +1834,9 @@ async fn current_open(app: AppHandle) -> Result<(), String> {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
+    let Some(_opening) = Opening::claim(CURRENT) else {
+        return Ok(());
+    };
     let (saved, spot, scale) = {
         let s = app.state::<Keel>().settings.lock().unwrap().clone();
         (
@@ -1871,11 +1898,9 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         reassert_on_top(&app);
         return window.set_focus().map_err(|e| e.to_string());
     }
-    // A double-click sends two calls; both can pass the check above before either window exists (#48).
-    static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if OPENING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    let Some(_opening) = Opening::claim(TIMER) else {
         return Ok(());
-    }
+    };
     let on_top = app.state::<Keel>().settings.lock().unwrap().timer_on_top;
     let window = WebviewWindowBuilder::new(&app, TIMER, WebviewUrl::App("timer.html".into()))
         .title("Keel timer")
@@ -1885,10 +1910,8 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         .min_inner_size(220.0, 140.0)
         .center()
         .visible(false) // `ready` shows it once painted
-        .build();
-    // Built (or failed): from here the check above finds the window, so the guard can drop.
-    OPENING.store(false, std::sync::atomic::Ordering::SeqCst);
-    let window = window.map_err(|e| e.to_string())?;
+        .build()
+        .map_err(|e| e.to_string())?;
     let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
     if let Some(saved) = saved {
         let at = popout::place(saved, &work_areas(&window));
@@ -1905,6 +1928,9 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(PILL) {
         return window.show().map_err(|e| e.to_string());
     }
+    let Some(_opening) = Opening::claim(PILL) else {
+        return Ok(());
+    };
     let (on_top, saved, spot, scale) = {
         let s = app.state::<Keel>().settings.lock().unwrap().clone();
         (s.timer_on_top, s.pill_window, s.pill_spot, s.pill_scale)
@@ -1927,6 +1953,8 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
     } else if let Some(saved) = saved {
         let at = popout::place(saved, &work_areas(&window));
         let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
+        // Same size as when it closed, so `pill_fit` keeping the centre does not drift it.
+        let _ = window.set_size(PhysicalSize::new(at.width, at.height));
     } else if let Some(m) = window.primary_monitor().ok().flatten() {
         let (area, scale) = (m.work_area(), m.scale_factor());
         let size = window.outer_size().unwrap_or(PhysicalSize::new(0, 0));
@@ -2005,6 +2033,9 @@ async fn quickadd_open(app: AppHandle) -> Result<(), String> {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
+    let Some(_opening) = Opening::claim(QUICKADD) else {
+        return Ok(());
+    };
     let (w, h) = QUICKADD_SIZE;
     let window = WebviewWindowBuilder::new(&app, QUICKADD, WebviewUrl::App("quickadd.html".into()))
         .title("Quick add")
