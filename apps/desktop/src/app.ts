@@ -242,7 +242,9 @@ function page(s: TodayScreen): HTMLElement {
           if (!s.focus) startTimer();
           else void act(stopped(s.focus) ? "focus_resume" : "focus_pause");
         } }, !s.focus ? "Start lock-in" : stopped(s.focus) ? "Resume" : "Pause"),
-        view.editLayout && h("button", { class: "btn accent", onclick: () => { view.editLayout = false; render(); } }, "Done"),
+        view.editLayout
+          ? h("button", { class: "btn accent", onclick: () => { view.editLayout = false; render(); } }, "Done")
+          : h("button", { class: "btn icon", title: "Edit layout", "aria-label": "Edit layout", onclick: () => { view.editLayout = true; render(); } }, ic("grip")),
         h("button", { class: "btn", onclick: () => { view.drawer = true; render(); } }, ic("gear"), "Settings"))),
     healthBanner(s),
     view.editLayout && layoutTray(s),

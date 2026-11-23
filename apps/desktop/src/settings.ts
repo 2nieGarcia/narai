@@ -156,7 +156,6 @@ export function settingsDrawer(s: TodayScreen): Node[] {
             return row(name, null, h("button", { class: "btn icon", "aria-pressed": String(c.visible), "aria-label": `Show ${name}`, onclick: () => set("cards", p.cards.map((x, j) => (j === i ? { ...x, visible: !x.visible, ...(!x.visible ? { y: 500 } : {}) } : x))) }, ic(c.visible ? "eye" : "eye-off")));
           }),
           h("div", { class: "set" },
-            h("button", { class: "btn sm", onclick: () => { view.drawer = false; view.editLayout = true; render(); } }, "Edit layout on the dashboard"),
             h("button", { class: "btn sm", onclick: () => set("cards", []) }, "Reset layout"))),
         h("div", { class: "sec" }, h("h3", {}, "Timer"),
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
