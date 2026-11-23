@@ -46,8 +46,10 @@ export interface TodayView {
   duplicate_names: string[];
 }
 
+export type CardId = "hero" | "session" | "goal" | "habits" | "calendar" | "events" | "tasks" | "rhythm" | "sessions" | "consistency";
+
 export interface Prefs {
-  layout: { row: "hero" | "work" | "rhythm" | "consistency"; visible: boolean }[];
+  cards: { id: CardId; visible: boolean; x: number; y: number; w: number; h: number }[];
   distractions: string[];
   idle_minutes: number;
   pause_minutes: number;
@@ -69,6 +71,8 @@ export interface Prefs {
   keel_on_top: boolean;
   week_start: "mon" | "sun";
   priority_buckets: string[];
+  /** Bucket the user is working in: null = none, "" = root Tasks. */
+  current_bucket: string | null;
   /** iCal feed URLs (secret addresses). */
   calendars: string[];
   /** System-wide shortcuts, e.g. "Ctrl+Alt+K"; "" = off. */

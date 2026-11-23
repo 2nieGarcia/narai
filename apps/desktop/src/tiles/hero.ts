@@ -2,6 +2,7 @@
 // The session lives in Rust (`screen.focus`). Clocks are never re-rendered to tick: when a fresh
 // Screen arrives we note when it arrived, and `paintClocks` (every 250 ms) writes the digits.
 import { act, chime, fetchScreen, invoke, render, setClockSize, today } from "../app.js";
+import { bucketLabel, openBucketTree } from "../ui/bucket-tree.js";
 import { h, ic } from "../ui/dom.js";
 import { hm, hms, ms2 } from "../ui/fmt.js";
 import { layoutSegs, setDigits } from "../ui/motion.js";
@@ -167,7 +168,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     }));
 
   const tools = h("div", { class: "hero-tools" },
-    f && bucketPicker(f, s.today.buckets),
+    bucketPicker(s),
     f && !poppedOut && h("button", { class: "btn sm", title: "Open the clock in its own window", onclick: () => {
       invoke("timer_open").then(() => { poppedOut = true; }, (e) => toast({ kind: "err", title: String(e) })).finally(() => render());
     } }, "Pop out"),
@@ -188,38 +189,38 @@ export function heroTile(s: TodayScreen): HTMLElement {
     tools);
 }
 
-/** Which bucket the running lock-in is for; switching it leaves the clock alone. */
-function bucketPicker(f: Focus, buckets: string[]): HTMLElement {
-  const opt = (value: string, text: string, on: boolean) => h("option", { value, selected: on }, text);
-  return h("label", { title: "What this lock-in is for. Changing it keeps the clock running." }, "Bucket",
-    h("select", { class: "input", style: "height:28px", onchange: (e) => {
-      const v = (e.target as HTMLSelectElement).value;
-      void act("focus_bucket", { bucket: v === "\u0000" ? null : v });
-    } },
-      opt("\u0000", "None", f.bucket === null),
-      ["", ...buckets].map((b) => opt(b, b ? b.replaceAll("/", " › ") : "Tasks", f.bucket === b))));
+/** The saved current bucket; lock-ins start with it, and changing it mid-lock-in keeps the clock running. */
+function bucketPicker(s: TodayScreen): HTMLElement {
+  const current = s.prefs.current_bucket;
+  const btn = h("button", {
+    class: "btn sm", "aria-haspopup": "listbox", title: "The bucket you are working in. A lock-in starts with it.",
+    onclick: () => openBucketTree({ anchor: btn, buckets: s.today.buckets, current, allowNone: true, onPick: (b) => void act("focus_bucket", { bucket: b }) }),
+  }, `Bucket: ${bucketLabel(current)} ▾`);
+  return btn;
 }
 
-export function sideTiles(s: TodayScreen): HTMLElement {
+export function sessionTile(): HTMLElement {
+  return h("section", { class: "tile", "aria-label": "Current session" },
+    h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Current session"), h("span", { class: "faint mono", style: "font-size:12px", id: "sess-of" }, "")),
+    h("div", { class: "mid-clock", id: "sess-clock" }, "00:00:00"),
+    h("div", { class: "track", id: "sess-track" }, h("i"), h("b")));
+}
+
+export function goalTile(s: TodayScreen): HTMLElement {
   const goal = s.prefs.daily_goal_hours;
-  return h("div", { class: "col-side" },
-    h("section", { class: "tile", "aria-label": "Current session" },
-      h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Current session"), h("span", { class: "faint mono", style: "font-size:12px", id: "sess-of" }, "")),
-      h("div", { class: "mid-clock", id: "sess-clock" }, "00:00:00"),
-      h("div", { class: "track", id: "sess-track" }, h("i"), h("b"))),
-    h("section", { class: "tile", "aria-label": "Daily goal" },
-      h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
-      h("div", { class: "goal-num", id: "goal-num" }, ""),
-      h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
-        h("input", {
-          class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
-          onchange: (e) => {
-            const v = Math.round(Number(e.target.value));
-            if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
-            else toast({ kind: "err", title: "Use 1 to 16 hours." });
-          },
-        }), "h target"),
-      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i")))));
+  return h("section", { class: "tile", "aria-label": "Daily goal" },
+    h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
+    h("div", { class: "goal-num", id: "goal-num" }, ""),
+    h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
+      h("input", {
+        class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
+        onchange: (e) => {
+          const v = Math.round(Number(e.target.value));
+          if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
+          else toast({ kind: "err", title: "Use 1 to 16 hours." });
+        },
+      }), "h target"),
+      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i"))));
 }
 
 const byId = (id: string): HTMLElement | null => document.getElementById(id);

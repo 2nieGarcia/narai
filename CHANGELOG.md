@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- A current bucket you can set at any time, with or without a lock-in. A lock-in starts with it, and
+  changing it mid-session keeps the clock running. A bucket that was renamed or deleted falls back to
+  none. ([#51](https://github.com/2nieGarcia/keel/issues/51))
+- One bucket picker on the dashboard, in the Now window (Tab) and in quick add (Tab): one level at a
+  time, arrow keys to move and go in or out of nested buckets, Enter picks, Esc closes.
+  ([#51](https://github.com/2nieGarcia/keel/issues/51), [#54](https://github.com/2nieGarcia/keel/issues/54))
+- The Now window lists the current bucket's open tasks and then today's habits that are still due.
+  Enter checks either off, Ctrl+Z undoes. ([#51](https://github.com/2nieGarcia/keel/issues/51))
+- Dashboard cards on a grid: move, resize and hide each card. The grid button in the header turns on
+  edit mode; hidden cards wait in a tray. Current session and daily goal are separate cards, and small
+  cards switch to a compact form. Your old row layout carries over.
+  ([#44](https://github.com/2nieGarcia/keel/issues/44))
+
 ## 0.4.2 beta — November 2026
 
 Global shortcuts, a quick-add bar, a Now window, lock-ins tied to a bucket, a smaller floating pill

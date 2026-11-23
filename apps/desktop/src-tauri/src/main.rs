@@ -97,6 +97,8 @@ struct Settings {
     timer_on_top: bool,
     /// Bucket the quick-add window used last ("" = root Tasks).
     last_bucket: String,
+    /// The bucket the user is working in (None = none, "" = root Tasks). Lock-ins start with it (#51).
+    current_bucket: Option<String>,
     /// Keep the main window above other windows, at all times (#47).
     keel_on_top: bool,
     /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
@@ -112,9 +114,12 @@ struct Settings {
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
-    /// Dashboard rows in order, each shown or hidden. Unknown rows are dropped, missing ones added.
-    #[serde(deserialize_with = "layout_or_default")]
-    layout: Vec<LayoutRow>,
+    /// Dashboard cards on a 12-column grid. Unknown ids are dropped, missing ones added.
+    #[serde(deserialize_with = "cards_or_default")]
+    cards: Vec<Card>,
+    /// The retired row `layout`; read once to build `cards`, never written back.
+    #[serde(skip_serializing)]
+    layout: Option<serde_json::Value>,
     /// The retired `theme` setting; read once to pick `mode`, never written back.
     #[serde(skip_serializing)]
     theme: Option<serde_json::Value>,
@@ -208,6 +213,122 @@ fn normalize_layout(value: &serde_json::Value) -> Vec<LayoutRow> {
     out
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Card {
+    id: String,
+    visible: bool,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+/// Default cards per old row: (id, x, y local to the row, w, h), and the row's height.
+type RowCards = (
+    &'static str,
+    u32,
+    &'static [(&'static str, u32, u32, u32, u32)],
+);
+const ROW_CARDS: [RowCards; 4] = [
+    (
+        "hero",
+        5,
+        &[
+            ("hero", 0, 0, 8, 5),
+            ("session", 8, 0, 4, 2),
+            ("goal", 8, 2, 4, 3),
+        ],
+    ),
+    (
+        "work",
+        12,
+        &[
+            ("habits", 0, 0, 6, 6),
+            ("calendar", 6, 0, 6, 4),
+            ("events", 6, 4, 6, 2),
+            ("tasks", 0, 6, 12, 6),
+        ],
+    ),
+    (
+        "rhythm",
+        4,
+        &[("rhythm", 0, 0, 6, 4), ("sessions", 6, 0, 6, 4)],
+    ),
+    ("consistency", 4, &[("consistency", 0, 0, 12, 4)]),
+];
+
+/// Cards of one old row, shifted down by `y0`.
+fn row_cards(row: &str, y0: u32, visible: bool) -> (Vec<Card>, u32) {
+    let (_, height, cards) = ROW_CARDS.iter().find(|r| r.0 == row).unwrap();
+    let cards = cards
+        .iter()
+        .map(|&(id, x, y, w, h)| Card {
+            id: id.into(),
+            visible,
+            x,
+            y: y0 + y,
+            w,
+            h,
+        })
+        .collect();
+    (cards, *height)
+}
+
+/// Keep known cards (first one wins, fields clamped), append missing ones below. With no
+/// stored cards, stack the default groups in the order of the old row `layout`.
+fn normalize_cards(cards: &serde_json::Value, layout: &serde_json::Value) -> Vec<Card> {
+    let known = |id: &str| ROW_CARDS.iter().any(|r| r.2.iter().any(|c| c.0 == id));
+    let num = |item: &serde_json::Value, key: &str| item.get(key).and_then(|v| v.as_u64());
+    let mut out: Vec<Card> = Vec::new();
+    let stored = cards.as_array().filter(|a| !a.is_empty());
+    for item in stored.into_iter().flatten() {
+        let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !known(id) || out.iter().any(|c| c.id == id) {
+            continue;
+        }
+        let w = num(item, "w").unwrap_or(1).clamp(1, 12) as u32;
+        out.push(Card {
+            id: id.into(),
+            visible: item
+                .get("visible")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            x: num(item, "x").unwrap_or(0).min(u64::from(12 - w)) as u32,
+            y: num(item, "y").unwrap_or(0).min(500) as u32,
+            w,
+            h: num(item, "h").unwrap_or(1).clamp(1, 24) as u32,
+        });
+    }
+    if stored.is_some() {
+        let mut y = out.iter().map(|c| c.y + c.h).max().unwrap_or(0);
+        for (_, _, defaults) in ROW_CARDS {
+            for &(id, x, _, w, h) in defaults {
+                if !out.iter().any(|c| c.id == id) {
+                    out.push(Card {
+                        id: id.into(),
+                        visible: true,
+                        x,
+                        y,
+                        w,
+                        h,
+                    });
+                    y += h;
+                }
+            }
+        }
+        return out;
+    }
+    let mut y = 0;
+    for row in normalize_layout(layout) {
+        let (cards, height) = row_cards(&row.row, y, row.visible);
+        out.extend(cards);
+        y += height;
+    }
+    out
+}
+
 const DEFAULT_ACCENT: &str = "#f2602b";
 
 fn parse_accent(value: &serde_json::Value) -> Result<String, String> {
@@ -257,13 +378,19 @@ fn toasts_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D
 fn week_start_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     stored(d, |v| one_of(v, &WEEK_STARTS, "week start"), "mon")
 }
-fn layout_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<LayoutRow>, D::Error> {
-    Ok(normalize_layout(&serde_json::Value::deserialize(d)?))
+fn cards_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Card>, D::Error> {
+    Ok(normalize_cards(
+        &serde_json::Value::deserialize(d)?,
+        &serde_json::Value::Null,
+    ))
 }
 
 impl Settings {
-    /// Turn a retired `theme` into a `mode` once. Unknown values mean System.
+    /// Turn a retired `theme` into a `mode`, and a retired row `layout` into `cards`, once.
     fn migrated(mut self) -> Self {
+        if let Some(layout) = self.layout.take() {
+            self.cards = normalize_cards(&serde_json::Value::Null, &layout);
+        }
         if let Some(theme) = self.theme.take() {
             self.mode = match theme.as_str() {
                 Some("keel-dark" | "midnight") => "dark",
@@ -349,6 +476,7 @@ impl Default for Settings {
             floating_timer: true,
             timer_on_top: true,
             last_bucket: String::new(),
+            current_bucket: None,
             keel_on_top: false,
             autostart: false,
             shortcut_timer: "Ctrl+Alt+K".into(),
@@ -356,7 +484,8 @@ impl Default for Settings {
             shortcut_quickadd: "Ctrl+Alt+N".into(),
             shortcut_now: "Ctrl+Alt+J".into(),
             week_start: "mon".into(),
-            layout: normalize_layout(&serde_json::Value::Null),
+            cards: normalize_cards(&serde_json::Value::Null, &serde_json::Value::Null),
+            layout: None,
             theme: None,
             priority_buckets: Vec::new(),
         }
@@ -447,23 +576,36 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             vault: shown(&vault),
             reason: e.to_string(),
         },
-        Ok(s) => Screen::Today {
-            vault: shown(&vault),
-            today: Box::new(today_view(&s.vault, today)),
-            conflicts: s.conflicts,
-            unreadable: s.unreadable,
-            read_only: s.read_only,
-            autostart: app.autolaunch().is_enabled().unwrap_or(false),
-            focus: keel
-                .session
-                .lock()
-                .unwrap()
-                .as_ref()
-                .map(|s| s.status(Instant::now())),
-            prefs: Box::new(keel.settings.lock().unwrap().clone()),
-            drift_available: focus::drift_available(),
-        },
+        Ok(s) => {
+            let view = today_view(&s.vault, today);
+            // A bucket that was renamed or deleted since it was saved falls back to none.
+            let saved = keel.settings.lock().unwrap().current_bucket.clone();
+            if known_bucket(saved.clone(), &view.buckets) != saved {
+                let _ = keel.update(|s| s.current_bucket = None);
+            }
+            Screen::Today {
+                vault: shown(&vault),
+                today: Box::new(view),
+                conflicts: s.conflicts,
+                unreadable: s.unreadable,
+                read_only: s.read_only,
+                autostart: app.autolaunch().is_enabled().unwrap_or(false),
+                focus: keel
+                    .session
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|s| s.status(Instant::now())),
+                prefs: Box::new(keel.settings.lock().unwrap().clone()),
+                drift_available: focus::drift_available(),
+            }
+        }
     }
+}
+
+/// The saved bucket if it still exists ("" = root Tasks always does), else None.
+fn known_bucket(b: Option<String>, buckets: &[String]) -> Option<String> {
+    b.filter(|b| b.is_empty() || buckets.contains(b))
 }
 
 /// OneDrive ships with Windows, so a vault there syncs for free with no server of ours.
@@ -1280,6 +1422,7 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
     }
     let keel = app.state::<Keel>();
     writable_vault(&keel)?;
+    let bucket = keel.settings.lock().unwrap().current_bucket.clone();
     let id = {
         let mut session = keel.session.lock().unwrap();
         if session.is_some() {
@@ -1287,12 +1430,14 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
         }
         let label = focus::clean_label(label);
         let id = now_id();
-        *session = Some(Session::new(
+        let mut new = Session::new(
             id,
             label,
             minutes.map(|m| Duration::from_secs(m * 60)),
             Instant::now(),
-        ));
+        );
+        new.bucket = bucket;
+        *session = Some(new);
         id
     };
     let handle = app.clone();
@@ -1422,25 +1567,40 @@ struct NextTask {
 struct CurrentView {
     current: Option<String>,
     locked_in: bool,
-    /// The bucket the lock-in is for, if one is set.
+    /// The saved current bucket, if one is set ("" = root Tasks).
     bucket: Option<String>,
-    /// Every bucket path, for the picker ("" = root Tasks first).
+    /// Every bucket path except the root, for the picker.
     buckets: Vec<String>,
     next: Vec<NextTask>,
+    /// Today's habits that are due and not done yet.
+    habits: Vec<NowHabit>,
+    /// Today, ISO `YYYY-MM-DD`, for `set_habit`.
+    date: String,
 }
 
-/// The running lock-in and the next open tasks: the lock-in's bucket (and the buckets inside it)
-/// when one is set, else the starred buckets in their order, else every open task.
+#[derive(Serialize)]
+struct NowHabit {
+    name: String,
+    slug: String,
+}
+
+/// The running lock-in, the saved current bucket's open tasks (and the buckets inside it; no bucket
+/// = the starred buckets in their order, else every open task), then today's habits left to do.
 #[tauri::command]
 fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
-    let (locked_in, current, bucket) = match keel.session.lock().unwrap().as_ref() {
-        Some(s) => (true, s.label.clone(), s.bucket.clone()),
-        None => (false, None, None),
+    let (locked_in, current) = match keel.session.lock().unwrap().as_ref() {
+        Some(s) => (true, s.label.clone()),
+        None => (false, None),
     };
-    let priority = keel.settings.lock().unwrap().priority_buckets.clone();
+    let (saved, priority) = {
+        let s = keel.settings.lock().unwrap();
+        (s.current_bucket.clone(), s.priority_buckets.clone())
+    };
     let vault = keel.vault().ok_or("Choose a folder first.")?;
-    let snapshot =
-        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    let today = keel_fs::today();
+    let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let view = today_view(&snapshot.vault, today);
+    let bucket = known_bucket(saved, &view.buckets);
     let tasks = &snapshot.vault.tasks;
     let picked: Vec<_> = if let Some(b) = &bucket {
         // The root holds only tasks.md; a named bucket includes the buckets inside it.
@@ -1471,22 +1631,32 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
             raw_text: t.raw_text.clone(),
         })
         .collect();
-    let buckets = std::iter::once(String::new())
-        .chain(snapshot.vault.buckets.iter().cloned())
+    let habits = view
+        .habits
+        .iter()
+        .filter(|h| !h.done)
+        .map(|h| NowHabit {
+            name: h.name.clone(),
+            slug: h.slug.clone(),
+        })
         .collect();
     Ok(CurrentView {
         current,
         locked_in,
         bucket,
-        buckets,
+        buckets: view.buckets,
         next,
+        habits,
+        date: today.format("%Y-%m-%d").to_string(),
     })
 }
 
-/// Point the running lock-in at another bucket (None = no bucket). The clock is untouched.
+/// Save the current bucket (None = no bucket) and point a running lock-in at it. The clock is untouched.
 #[tauri::command]
-async fn focus_bucket(app: AppHandle, bucket: Option<String>) -> Screen {
-    with_session(&app, |s, _| s.bucket = bucket)
+async fn focus_bucket(app: AppHandle, bucket: Option<String>) -> Result<Screen, String> {
+    app.state::<Keel>()
+        .update(|s| s.current_bucket = bucket.clone())?;
+    Ok(with_session(&app, |s, _| s.bucket = bucket))
 }
 
 /// Check a task off (or back on, for undo) from the "now" window; every window refreshes.
@@ -2071,9 +2241,9 @@ fn set_preference(
                 let _ = window.set_always_on_top(on);
             }
         }
-        "layout" => {
-            let v = normalize_layout(&value);
-            keel.update(|s| s.layout = v)?
+        "cards" => {
+            let v = normalize_cards(&value, &serde_json::Value::Null);
+            keel.update(|s| s.cards = v)?
         }
         "week_start" => {
             let v = one_of(&value, &WEEK_STARTS, "week start")?;
@@ -2703,6 +2873,23 @@ mod tests {
     }
 
     #[test]
+    fn known_bucket_keeps_only_existing_buckets() {
+        let list = vec!["School".to_string(), "School/Math".to_string()];
+        assert_eq!(known_bucket(Some("Gone".into()), &list), None);
+        assert_eq!(
+            known_bucket(Some("School/Math".into()), &list),
+            Some("School/Math".into())
+        );
+        assert_eq!(
+            known_bucket(Some(String::new()), &list),
+            Some(String::new())
+        );
+        assert_eq!(known_bucket(None, &list), None);
+        let s: Settings = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(s.current_bucket, None);
+    }
+
+    #[test]
     fn settings_saved_before_appearance_existed_get_the_defaults() {
         let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
         assert_eq!(
@@ -2717,42 +2904,69 @@ mod tests {
         assert_eq!(s.week_start, "mon");
     }
 
-    fn rows(v: &[LayoutRow]) -> Vec<(&str, bool)> {
-        v.iter().map(|r| (r.row.as_str(), r.visible)).collect()
+    fn pos(cards: &[Card], id: &str) -> (u32, u32, u32, u32, bool) {
+        let c = cards.iter().find(|c| c.id == id).unwrap();
+        (c.x, c.y, c.w, c.h, c.visible)
     }
 
     #[test]
-    fn settings_without_layout_get_the_four_rows() {
+    fn settings_without_cards_or_layout_get_the_default_cards() {
         let s: Settings = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(
-            rows(&s.layout),
-            [
-                ("hero", true),
-                ("work", true),
-                ("rhythm", true),
-                ("consistency", true)
-            ]
-        );
+        let s = s.migrated();
+        assert_eq!(s.cards.len(), 10);
+        assert!(s.cards.iter().all(|c| c.visible));
+        assert_eq!(pos(&s.cards, "hero"), (0, 0, 8, 5, true));
+        assert_eq!(pos(&s.cards, "goal"), (8, 2, 4, 3, true));
+        assert_eq!(pos(&s.cards, "habits"), (0, 5, 6, 6, true));
+        assert_eq!(pos(&s.cards, "tasks"), (0, 11, 12, 6, true));
+        assert_eq!(pos(&s.cards, "sessions"), (6, 17, 6, 4, true));
+        assert_eq!(pos(&s.cards, "consistency"), (0, 21, 12, 4, true));
     }
 
     #[test]
-    fn layout_drops_unknown_and_duplicate_rows_and_adds_missing() {
-        let v = json!([{"row":"rhythm","visible":false},{"row":"bogus"},{"row":"rhythm","visible":true},{"row":"hero"}]);
-        assert_eq!(
-            rows(&normalize_layout(&v)),
-            [
-                ("rhythm", false),
-                ("hero", true),
-                ("work", true),
-                ("consistency", true)
-            ]
-        );
+    fn an_old_row_layout_becomes_cards_once() {
+        let stored =
+            r#"{"layout":[{"row":"rhythm","visible":true},{"row":"hero","visible":false}]}"#;
+        let s = serde_json::from_str::<Settings>(stored).unwrap().migrated();
+        assert_eq!(s.cards.len(), 10);
+        assert_eq!(pos(&s.cards, "rhythm"), (0, 0, 6, 4, true));
+        assert_eq!(pos(&s.cards, "hero"), (0, 4, 8, 5, false));
+        assert_eq!(pos(&s.cards, "session"), (8, 4, 4, 2, false));
+        assert_eq!(pos(&s.cards, "goal"), (8, 6, 4, 3, false));
+        assert_eq!(pos(&s.cards, "habits"), (0, 9, 6, 6, true));
+        assert_eq!(pos(&s.cards, "consistency"), (0, 21, 12, 4, true));
+        let v = serde_json::to_value(&s).unwrap();
+        assert!(v.get("layout").is_none() && v.get("cards").is_some());
     }
 
     #[test]
-    fn a_non_array_layout_is_the_default() {
-        assert_eq!(normalize_layout(&json!("x")), normalize_layout(&json!([])));
-        assert_eq!(normalize_layout(&json!(null)).len(), 4);
+    fn cards_drop_unknown_and_duplicate_ids_clamp_and_add_missing() {
+        let v = json!([
+            {"id":"bogus","x":0,"y":0,"w":2,"h":2},
+            {"id":"rhythm","x":0,"y":0,"w":40,"h":2},
+            {"id":"rhythm","x":1,"y":1,"w":3,"h":3},
+            {"id":"goal","x":11,"y":1,"w":4,"h":3,"visible":false}
+        ]);
+        let cards = normalize_cards(&v, &json!(null));
+        assert_eq!(cards.len(), 10);
+        assert!(cards.iter().all(|c| c.id != "bogus"));
+        assert_eq!(pos(&cards, "rhythm"), (0, 0, 12, 2, true));
+        assert_eq!(pos(&cards, "goal"), (8, 1, 4, 3, false));
+        assert_eq!(pos(&cards, "hero").1, 4);
+    }
+
+    #[test]
+    fn empty_or_bad_cards_are_the_default_layout() {
+        let default = normalize_cards(&json!(null), &json!(null));
+        assert_eq!(normalize_cards(&json!([]), &json!(null)), default);
+        assert_eq!(normalize_cards(&json!("x"), &json!("y")), default);
+    }
+
+    #[test]
+    fn saved_settings_have_cards_and_no_layout() {
+        let v = serde_json::to_value(Settings::default()).unwrap();
+        assert!(v.get("cards").is_some());
+        assert!(v.get("layout").is_none());
     }
 
     #[test]

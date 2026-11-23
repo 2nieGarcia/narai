@@ -5,12 +5,15 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/vendor.mjs && tsc",
     "watch": "tsc --watch",
     "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.4",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "gridstack": "14.1.0"
   }
 }

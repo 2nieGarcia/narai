@@ -1,12 +1,11 @@
 // The Settings drawer. Every change goes through `set_preference` (or `set_autostart`); a refusal
 // from Rust becomes an error toast and the drawer shows the saved value again.
-import { act, invoke, render, saveUi, ui, view } from "./app.js";
+import { act, CARDS, invoke, render, saveUi, ui, view } from "./app.js";
 import { h, ic } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
 import type { TodayScreen } from "./types.js";
 
 const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
-const ROW_NAMES: Record<string, string> = { hero: "Lock-in", work: "Habits, calendar and tasks", rhythm: "Rhythm and sessions", consistency: "Consistency" };
 // value, label, dark page, dark card, light page, light card
 const BGS: [string, string, string, string, string, string][] = [
   ["charcoal", "Charcoal", "#141414", "#1c1c1c", "#efeeea", "#fff"],
@@ -152,15 +151,12 @@ export function settingsDrawer(s: TodayScreen): Node[] {
             h("div", { class: "bgs", role: "radiogroup", "aria-label": "Background" }, BGS.map(([v, l, db, dc, lb, lc]) => h("button", { class: "bgt", role: "radio", "aria-checked": String(p.background === v), onclick: () => set("background", v) },
               h("span", { class: "pv", style: `background:${isLight ? lb : db};--pv-card:${isLight ? lc : dc};border:1px solid var(--line)` }), l))))),
         h("div", { class: "sec" }, h("h3", {}, "Layout"),
-          p.layout.map((r, i) => {
-            const name = ROW_NAMES[r.row] ?? r.row;
-            const move = (to: number) => { const next = [...p.layout]; next.splice(to, 0, ...next.splice(i, 1)); set("layout", next); };
-            return row(name, null, h("span", { style: "display:flex;gap:4px" },
-              h("button", { class: "btn icon", "aria-pressed": String(r.visible), "aria-label": `Show ${name}`, onclick: () => set("layout", p.layout.map((x, j) => (j === i ? { ...x, visible: !x.visible } : x))) }, ic(r.visible ? "eye" : "eye-off")),
-              h("button", { class: "btn icon", "aria-label": `Move ${name} up`, disabled: i === 0, onclick: () => move(i - 1) }, ic("up")),
-              h("button", { class: "btn icon", "aria-label": `Move ${name} down`, disabled: i === p.layout.length - 1, onclick: () => move(i + 1) }, ic("chev"))));
+          p.cards.map((c, i) => {
+            const name = CARDS[c.id]?.title ?? c.id;
+            return row(name, null, h("button", { class: "btn icon", "aria-pressed": String(c.visible), "aria-label": `Show ${name}`, onclick: () => set("cards", p.cards.map((x, j) => (j === i ? { ...x, visible: !x.visible, ...(!x.visible ? { y: 500 } : {}) } : x))) }, ic(c.visible ? "eye" : "eye-off")));
           }),
-          h("div", { class: "set" }, h("button", { class: "btn sm", onclick: () => set("layout", []) }, "Reset layout"))),
+          h("div", { class: "set" },
+            h("button", { class: "btn sm", onclick: () => set("cards", []) }, "Reset layout"))),
         h("div", { class: "sec" }, h("h3", {}, "Timer"),
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),

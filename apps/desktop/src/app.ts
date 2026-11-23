@@ -6,8 +6,9 @@ import { fmtTop, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepAnchor, keepSideways, layoutSegs, pickAnchor, requestSwap } from "./ui/motion.js";
 import { closePop } from "./ui/pop.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
-import type { Prefs, Screen, TodayScreen } from "./types.js";
-import { anchorFocus, heroTile, paintClocks, sideTiles, startTimer, stopped } from "./tiles/hero.js";
+import type { GridStack as GridStackApi, GridStackNode } from "gridstack";
+import type { CardId, Prefs, Screen, TodayScreen } from "./types.js";
+import { anchorFocus, goalTile, heroTile, paintClocks, sessionTile, startTimer, stopped } from "./tiles/hero.js";
 import { habitsTile } from "./tiles/habits.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
@@ -71,7 +72,9 @@ export const view: {
   dialog: Node[] | null;
   /** Set when the folder column view should scroll to its end on the next paint. */
   millerEnd: boolean;
-} = { drawer: false, dialog: null, millerEnd: false };
+  /** Dashboard layout edit mode: cards can be moved, resized and hidden. */
+  editLayout: boolean;
+} = { drawer: false, dialog: null, millerEnd: false, editLayout: false };
 
 // ---------- commands ----------
 /** Run a command that answers with a Screen. On failure: an error toast, then the latest state. */
@@ -144,17 +147,91 @@ function healthBanner(s: TodayScreen): HTMLElement | null {
     h("button", { class: "btn sm", onclick: () => void invoke("open_vault") }, "Open folder"));
 }
 
-const heroHidden = (s: TodayScreen): boolean => s.prefs.layout.some((r) => r.row === "hero" && !r.visible);
+const heroHidden = (s: TodayScreen): boolean => s.prefs.cards.some((c) => c.id === "hero" && !c.visible);
 
-const ROW_TILES: Record<Prefs["layout"][number]["row"], (s: TodayScreen) => Child[]> = {
-  hero: (s) => [heroTile(s), sideTiles(s)],
-  work: (s) => [habitsTile(s), calendarTile(s), eventsTile(s), tasksTile(s)],
-  rhythm: (s) => [rhythmTile(s), sessionsTile(s)],
-  consistency: (s) => [consistencyTile(s)],
+// ---------- the card grid (#44) ----------
+/** Every dashboard card: its title, how to build it (null = nothing to show, e.g. events with no feeds) and its smallest size in grid cells. */
+export const CARDS: Record<CardId, { title: string; tile: (s: TodayScreen) => HTMLElement | null; min: [number, number] }> = {
+  hero: { title: "Lock-in", tile: heroTile, min: [4, 4] },
+  session: { title: "Current session", tile: () => sessionTile(), min: [2, 2] },
+  goal: { title: "Daily goal", tile: goalTile, min: [2, 2] },
+  habits: { title: "Habits", tile: habitsTile, min: [3, 2] },
+  calendar: { title: "Calendar", tile: calendarTile, min: [3, 4] },
+  events: { title: "Today's events", tile: eventsTile, min: [3, 2] },
+  tasks: { title: "Tasks", tile: tasksTile, min: [3, 4] },
+  rhythm: { title: "Session rhythm", tile: rhythmTile, min: [3, 3] },
+  sessions: { title: "Sessions", tile: sessionsTile, min: [3, 2] },
+  consistency: { title: "Consistency", tile: consistencyTile, min: [4, 3] },
 };
 
+// The Gridstack instance is rebuilt on every render, because render() replaces the whole DOM.
+let grid: GridStackApi | null = null;
+/** True from drag/resize start to stop: a render in between would drop the gesture. */
+let dragging = false;
+
+/** Save positions after a drag or resize. Only at full width: the one-column layout is not the user's. */
+function saveCards(): void {
+  const s = today();
+  if (!grid || !s || grid.getColumn() !== 12) return;
+  const nodes: GridStackNode[] = grid.engine.nodes;
+  const cards = s.prefs.cards.map((c) => {
+    const n = nodes.find((x) => x.id === c.id);
+    return n ? { ...c, x: n.x ?? c.x, y: n.y ?? c.y, w: n.w ?? c.w, h: n.h ?? c.h } : c;
+  });
+  void act("set_preference", { key: "cards", value: cards });
+}
+
+const setVisible = (s: TodayScreen, id: CardId, visible: boolean): void =>
+  void act("set_preference", { key: "cards", value: s.prefs.cards.map((c) => (c.id === id ? { ...c, visible, ...(visible ? { y: 500 } : {}) } : c)) });
+
+function boardView(s: TodayScreen): HTMLElement {
+  const items: HTMLElement[] = [];
+  for (const c of s.prefs.cards) {
+    const def = CARDS[c.id];
+    const tile = c.visible && def ? def.tile(s) : null;
+    if (!tile) continue;
+    items.push(h("div", { class: "grid-stack-item", "gs-id": c.id, "gs-x": String(c.x), "gs-y": String(c.y), "gs-w": String(c.w), "gs-h": String(c.h), "gs-min-w": String(def.min[0]), "gs-min-h": String(def.min[1]) },
+      h("div", { class: "grid-stack-item-content" },
+        view.editLayout && h("div", { class: "card-chrome" },
+          h("button", { class: "btn icon card-grip", "aria-label": `Move ${def.title}`, title: "Drag to move" }, "⋮⋮"),
+          h("button", { class: "btn icon", "aria-label": `Hide ${def.title}`, title: "Hide this card", onclick: () => setVisible(s, c.id, false) }, ic("eye-off"))),
+        tile)));
+  }
+  return h("div", { class: "grid-stack", id: "board" }, items);
+}
+
+function mountGrid(): void {
+  const el = document.getElementById("board");
+  if (!el) return;
+  // init picks up the gs-* attributes of the children already in the DOM.
+  grid = GridStack.init({
+    column: 12, cellHeight: 80, margin: 8, mode: "top", staticGrid: !view.editLayout, animate: view.editLayout,
+    handle: ".card-grip", resizable: { handles: "e,se,s,sw,w" }, columnOpts: { breakpoints: [{ w: 760, c: 1 }] },
+  }, el);
+  grid?.on("dragstart resizestart", () => { dragging = true; });
+  grid?.on("dragstop resizestop", () => {
+    dragging = false;
+    saveCards();
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !view.editLayout || view.drawer || view.dialog || document.querySelector(".dialog")) return;
+  view.editLayout = false;
+  render();
+});
+
+function layoutTray(s: TodayScreen): HTMLElement {
+  const hidden = s.prefs.cards.filter((c) => !c.visible);
+  return h("div", { class: "card-tray" },
+    h("span", { class: "faint" }, "Hidden cards:"),
+    hidden.length
+      ? hidden.map((c) => h("button", { class: "btn sm", onclick: () => setVisible(s, c.id, true) }, `+ ${CARDS[c.id]?.title ?? c.id}`))
+      : h("span", { class: "faint" }, "None hidden"));
+}
+
 function page(s: TodayScreen): HTMLElement {
-  return h("main", { class: "page" },
+  return h("main", { class: view.editLayout ? "page editing" : "page" },
     h("header", { class: "top" },
       h("div", { class: "brand" },
         h("span", { class: "wordmark" }, "KEEL"),
@@ -165,14 +242,17 @@ function page(s: TodayScreen): HTMLElement {
           if (!s.focus) startTimer();
           else void act(stopped(s.focus) ? "focus_resume" : "focus_pause");
         } }, !s.focus ? "Start lock-in" : stopped(s.focus) ? "Resume" : "Pause"),
+        view.editLayout
+          ? h("button", { class: "btn accent", onclick: () => { view.editLayout = false; render(); } }, "Done")
+          : h("button", { class: "btn icon", title: "Edit layout", "aria-label": "Edit layout", onclick: () => { view.editLayout = true; render(); } }, ic("grip")),
         h("button", { class: "btn", onclick: () => { view.drawer = true; render(); } }, ic("gear"), "Settings"))),
     healthBanner(s),
-    // Board mode: the tasks tile needs the full width, so it sits below habits and the calendar.
-    h("div", { class: "grid boardmode" },
-      s.prefs.layout.filter((r) => r.visible).map((r) => ROW_TILES[r.row](s))));
+    view.editLayout && layoutTray(s),
+    boardView(s));
 }
 
 export function render(): void {
+  if (dragging) return; // the dragstop save re-renders right after
   const s = screen;
   if (!s) return;
   closePop();
@@ -196,7 +276,10 @@ export function render(): void {
         view.drawer && settingsDrawer(s),
         view.dialog,
       ];
+  grid?.destroy(false);
+  grid = null;
   root.replaceChildren(...(kids.flat(Infinity as 1) as (Node | string | false | null | undefined)[]).filter((k): k is Node | string => !!k));
+  mountGrid(); // before anything below measures positions
   restorePillToast();
 
   // A settings change re-renders the drawer: keep its scroll and don't replay the slide-in.

@@ -1,7 +1,8 @@
-// "Now" notepad: the running lock-in, then the tasks left in its bucket. Keyboard only:
-// arrows move, Enter checks the task off, Ctrl+Z undoes it, Tab opens the bucket picker
-// (switches the lock-in's bucket without touching the clock), Escape closes.
+// "Now" notepad: the saved current bucket (or the running lock-in's label), its open tasks, then
+// today's habits left to do. Keyboard only: arrows move, Enter checks the item off, Ctrl+Z undoes
+// it, Tab opens the bucket picker (works without a lock-in), Escape closes.
 import "./theme.js";
+import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
 
 interface NextTask {
   text: string;
@@ -9,13 +10,20 @@ interface NextTask {
   line: number;
   raw_text: string;
 }
+interface NowHabit {
+  name: string;
+  slug: string;
+}
 interface CurrentView {
   current: string | null;
   locked_in: boolean;
   bucket: string | null;
   buckets: string[];
   next: NextTask[];
+  habits: NowHabit[];
+  date: string;
 }
+type Item = { task: NextTask } | { habit: NowHabit };
 
 const now = document.getElementById("now")!;
 const list = document.getElementById("list")!;
@@ -25,9 +33,10 @@ const pretty = (b: string): string => (b ? b.replaceAll("/", " › ") : "Tasks")
 
 let view: CurrentView | null = null;
 let sel = 0;
-/** Picking a bucket instead of looking at tasks. */
 let picking = false;
-let lastDone: NextTask | null = null;
+let lastDone: Item | null = null;
+
+const items = (): Item[] => (view ? [...view.next.map((task) => ({ task })), ...view.habits.map((habit) => ({ habit }))] : []);
 
 function row(main: string, sub: string, selected: boolean): HTMLLIElement {
   const li = document.createElement("li");
@@ -43,18 +52,15 @@ function row(main: string, sub: string, selected: boolean): HTMLLIElement {
 function paint(): void {
   if (!view) return;
   const v = view;
-  const items = picking ? v.buckets : v.next;
-  sel = Math.min(sel, Math.max(items.length - 1, 0));
-  const label = v.current ?? (v.bucket !== null ? pretty(v.bucket) : "Locked in");
-  now.textContent = picking ? "Switch bucket" : v.locked_in ? label : "No lock-in running";
-  now.classList.toggle("idle", !v.locked_in && !picking);
-  keys.textContent = picking
-    ? "↑↓ · Enter pick · Esc back"
-    : v.locked_in ? `${v.bucket !== null ? pretty(v.bucket) : "No bucket"} · Tab switch` : "↑↓ · Enter done · Esc";
-  if (picking) {
-    list.replaceChildren(...v.buckets.map((b, i) => row(b === v.bucket ? `● ${pretty(b)}` : pretty(b), "", i === sel)));
-  } else if (v.next.length) {
-    list.replaceChildren(...v.next.map((t, i) => row(`☐ ${t.text}`, t.bucket === v.bucket ? "" : pretty(t.bucket), i === sel)));
+  const all = items();
+  sel = Math.min(sel, Math.max(all.length - 1, 0));
+  now.textContent = v.locked_in ? (v.current ?? bucketLabel(v.bucket)) : bucketLabel(v.bucket);
+  now.classList.remove("idle");
+  keys.textContent = "↑↓ · Enter done · Tab bucket · Esc";
+  if (all.length) {
+    list.replaceChildren(...all.map((it, i) => "task" in it
+      ? row(`☐ ${it.task.text}`, it.task.bucket === v.bucket ? "" : pretty(it.task.bucket), i === sel)
+      : row(`○ ${it.habit.name}`, "habit", i === sel)));
   } else {
     list.replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing open here. Nice." }));
   }
@@ -73,54 +79,57 @@ async function load(): Promise<void> {
   paint();
 }
 
-async function check(t: NextTask, done: boolean): Promise<void> {
+async function check(it: Item, done: boolean): Promise<void> {
   try {
-    // The window reloads on the focus-changed event the command sends.
-    await invoke("current_done", { line: t.line, rawText: t.raw_text, bucket: t.bucket || null, done });
+    if ("task" in it) {
+      // The window reloads on the focus-changed event the command sends.
+      await invoke("current_done", { line: it.task.line, rawText: it.task.raw_text, bucket: it.task.bucket || null, done });
+    } else {
+      await invoke("set_habit", { date: view!.date, name: it.habit.name, done });
+      await load();
+    }
   } catch (err) {
     now.textContent = String(err);
   }
 }
 
+function pickBucket(): void {
+  if (!view) return;
+  picking = true;
+  openBucketTree({
+    anchor: document.querySelector(".note-head")!,
+    buckets: view.buckets,
+    current: view.bucket,
+    allowNone: true,
+    onPick: (bucket) => void invoke("focus_bucket", { bucket }).catch((err) => { now.textContent = String(err); }),
+    onClose: () => { picking = false; },
+  });
+}
+
 document.addEventListener("keydown", async (e) => {
+  if (picking) return; // the picker handles its own keys
   if (!view) return void (e.key === "Escape" && invoke("current_close"));
-  const items = picking ? view.buckets : view.next;
-  if (e.key === "Escape") {
-    if (picking) {
-      picking = false;
-      sel = 0;
-      return paint();
-    }
-    return void invoke("current_close");
-  }
+  const all = items();
+  if (e.key === "Escape") return void invoke("current_close");
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    if (items.length) sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    if (all.length) sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length;
     return paint();
   }
-  if (e.key === "Tab" && view.locked_in) {
+  if (e.key === "Tab") {
     e.preventDefault();
-    picking = !picking;
-    sel = picking ? Math.max(view.buckets.indexOf(view.bucket ?? ""), 0) : 0;
-    return paint();
+    return pickBucket();
   }
-  if (e.key === "z" && (e.ctrlKey || e.metaKey) && lastDone && !picking) {
-    const t = lastDone;
+  if (e.key === "z" && (e.ctrlKey || e.metaKey) && lastDone) {
+    const it = lastDone;
     lastDone = null;
-    return check(t, false);
+    return check(it, false);
   }
   if (e.key !== "Enter") return;
-  if (picking) {
-    const b = view.buckets[sel];
-    picking = false;
-    sel = 0;
-    if (b !== undefined) await invoke("focus_bucket", { bucket: b });
-    return;
-  }
-  const t = view.next[sel];
-  if (t) {
-    lastDone = t;
-    await check(t, true);
+  const it = all[sel];
+  if (it) {
+    lastDone = it;
+    await check(it, true);
   }
 });
 
