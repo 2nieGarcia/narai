@@ -46,8 +46,10 @@ export interface TodayView {
   duplicate_names: string[];
 }
 
+export type CardId = "hero" | "session" | "goal" | "habits" | "calendar" | "events" | "tasks" | "rhythm" | "sessions" | "consistency";
+
 export interface Prefs {
-  layout: { row: "hero" | "work" | "rhythm" | "consistency"; visible: boolean }[];
+  cards: { id: CardId; visible: boolean; x: number; y: number; w: number; h: number }[];
   distractions: string[];
   idle_minutes: number;
   pause_minutes: number;

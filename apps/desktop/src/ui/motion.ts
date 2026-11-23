@@ -136,7 +136,7 @@ export function setDigits(el: HTMLElement | null, text: string): void {
 const revealed = new Set<string>();
 let revealIO: IntersectionObserver | null = null;
 function setupReveal(): void {
-  const tiles = [...document.querySelectorAll<HTMLElement>(".grid .tile")];
+  const tiles = [...document.querySelectorAll<HTMLElement>("#board .tile")];
   revealIO?.disconnect();
   if (motion() !== "full") {
     tiles.forEach((t) => revealed.add(t.getAttribute("aria-label") ?? ""));
@@ -314,13 +314,13 @@ export interface Anchor {
   top: number;
 }
 export function pickAnchor(): Anchor | null {
-  const near = (n: unknown): HTMLElement | null => (n instanceof Element && n.isConnected ? n.closest<HTMLElement>(".grid .tile") : null);
-  const t = near(document.activeElement) ?? near(lastTarget) ?? [...document.querySelectorAll<HTMLElement>(".grid .tile")].find((x) => x.getBoundingClientRect().bottom > 90);
+  const near = (n: unknown): HTMLElement | null => (n instanceof Element && n.isConnected ? n.closest<HTMLElement>("#board .tile") : null);
+  const t = near(document.activeElement) ?? near(lastTarget) ?? [...document.querySelectorAll<HTMLElement>("#board .tile")].find((x) => x.getBoundingClientRect().bottom > 90);
   return t ? { key: t.getAttribute("aria-label") ?? "", top: t.getBoundingClientRect().top } : null;
 }
 export function keepAnchor(a: Anchor | null): void {
   if (!a) return;
-  const t = document.querySelector(`.grid .tile[aria-label="${CSS.escape(a.key)}"]`);
+  const t = document.querySelector(`#board .tile[aria-label="${CSS.escape(a.key)}"]`);
   const d = t ? t.getBoundingClientRect().top - a.top : 0;
   if (Math.abs(d) > 1) scrollBy(0, d);
 }

@@ -109,6 +109,10 @@ export function habitsTile(s: TodayScreen): HTMLElement {
       h("div", { class: "habit-actions" },
         writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, ic("plus", 14), "New"),
         h("button", { class: "btn ghost sm", onclick: () => void openAll() }, "All habits"))),
+    // Shown instead of the rows when the card is short (see "Card grid" in style.css).
+    h("div", { class: "habits-sum" },
+      h("span", { class: "mono" }, `${done}/${habits.length}`),
+      h("span", { class: "hs-dots", "aria-hidden": "true" }, habits.map((x) => h("i", { class: x.done ? "on" : "" })))),
     todayRows(s));
 }
 

@@ -200,26 +200,28 @@ function bucketPicker(f: Focus, buckets: string[]): HTMLElement {
       ["", ...buckets].map((b) => opt(b, b ? b.replaceAll("/", " › ") : "Tasks", f.bucket === b))));
 }
 
-export function sideTiles(s: TodayScreen): HTMLElement {
+export function sessionTile(): HTMLElement {
+  return h("section", { class: "tile", "aria-label": "Current session" },
+    h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Current session"), h("span", { class: "faint mono", style: "font-size:12px", id: "sess-of" }, "")),
+    h("div", { class: "mid-clock", id: "sess-clock" }, "00:00:00"),
+    h("div", { class: "track", id: "sess-track" }, h("i"), h("b")));
+}
+
+export function goalTile(s: TodayScreen): HTMLElement {
   const goal = s.prefs.daily_goal_hours;
-  return h("div", { class: "col-side" },
-    h("section", { class: "tile", "aria-label": "Current session" },
-      h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Current session"), h("span", { class: "faint mono", style: "font-size:12px", id: "sess-of" }, "")),
-      h("div", { class: "mid-clock", id: "sess-clock" }, "00:00:00"),
-      h("div", { class: "track", id: "sess-track" }, h("i"), h("b"))),
-    h("section", { class: "tile", "aria-label": "Daily goal" },
-      h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
-      h("div", { class: "goal-num", id: "goal-num" }, ""),
-      h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
-        h("input", {
-          class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
-          onchange: (e) => {
-            const v = Math.round(Number(e.target.value));
-            if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
-            else toast({ kind: "err", title: "Use 1 to 16 hours." });
-          },
-        }), "h target"),
-      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i")))));
+  return h("section", { class: "tile", "aria-label": "Daily goal" },
+    h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
+    h("div", { class: "goal-num", id: "goal-num" }, ""),
+    h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
+      h("input", {
+        class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
+        onchange: (e) => {
+          const v = Math.round(Number(e.target.value));
+          if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
+          else toast({ kind: "err", title: "Use 1 to 16 hours." });
+        },
+      }), "h target"),
+      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i"))));
 }
 
 const byId = (id: string): HTMLElement | null => document.getElementById(id);

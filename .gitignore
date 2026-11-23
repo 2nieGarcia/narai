@@ -8,4 +8,5 @@ target/
 
 # Desktop app build output
 apps/desktop/ui/js/
+apps/desktop/ui/vendor/
 apps/desktop/src-tauri/gen/
