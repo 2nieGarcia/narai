@@ -9,7 +9,7 @@ import {
   S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
-import { bucketFilter, bucketLabel, bucketTools, deleteConfirm, dueCtx, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
+import { bucketFilter, bucketLabel, bucketTools, dueCtx, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
 import { columnsView, foldersView, projectsView } from "./tasks-views.js";
 
 let dragReady = false;
@@ -38,7 +38,6 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       h("div", { class: "subsec-head", tabindex: "0", "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, onkeydown: (e) => bucketKey(e, b) },
         bucketLabel(b, count(b)),
         st.renaming !== b && bucketTools(b)),
-      deleteConfirm(b),
       own && [taskList(g, true), newRow(g)],
       kidsOf(b).filter(showBucket).map(section),
       newBucketRow(b));
@@ -65,7 +64,6 @@ export function tasksTile(s: TodayScreen): HTMLElement {
             : [h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
           named && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(p)),
           byBucket && !p && w && h("button", { class: "btn icon", style: "margin-left:auto", title: "New bucket", "aria-label": "New bucket", onclick: () => { st.newBucketIn = ""; render(); } }, ic("folderPlus", 15))),
-        named && deleteConfirm(p),
         (!nest || inFilter(p)) && [taskList(g, true), newRow(g)],
         nest && p && [kidsOf(p).filter(showBucket).map(section), newBucketRow(p)]);
     };

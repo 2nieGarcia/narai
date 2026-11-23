@@ -3,6 +3,7 @@
 // Screen arrives we note when it arrived, and `paintClocks` (every 250 ms) writes the digits.
 import { act, chime, fetchScreen, invoke, render, setClockSize, today } from "../app.js";
 import { bucketLabel, openBucketTree } from "../ui/bucket-tree.js";
+import { askAt } from "../ui/confirm.js";
 import { h, ic } from "../ui/dom.js";
 import { hm, hms, ms2 } from "../ui/fmt.js";
 import { layoutSegs, setDigits } from "../ui/motion.js";
@@ -13,8 +14,6 @@ import type { Focus, TodayScreen } from "../types.js";
 let anchorAt = 0;
 /** When the count-down hits zero, in this page's clock. */
 let endsAt = 0;
-/** The stop box: "stop" asks log or not; "discard" asks to confirm throwing the time away. */
-let stopAsk: null | "stop" | "discard" = null;
 /** The custom count-down length being typed (minutes), kept across renders. */
 let customLen = "";
 let breakingDown = false;
@@ -26,13 +25,35 @@ export function anchorFocus(s: TodayScreen): void {
   anchorAt = Date.now();
   endsAt = s.focus ? anchorAt + s.focus.remaining_ms : 0;
   if (!s.focus) {
-    stopAsk = null;
     breakingDown = false;
   }
 }
 
 export const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 export const elapsedMs = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
+
+/** Stop asks first: log the time (the usual answer), keep going, or throw it away after a second ask. */
+function askStop(anchor: HTMLElement, f: Focus): void {
+  const m = Math.floor(elapsedMs(f) / 60000);
+  askAt(anchor, {
+    title: "Stop the lock-in?",
+    detail: m > 0 ? `${hm(m)} so far.` : "Less than a minute so far, so nothing gets logged.",
+    confirm: m > 0 ? `Log ${hm(m)}` : "Stop",
+    cancel: "Keep going",
+    onConfirm: () => void act("focus_stop"),
+    extra: m > 0 ? {
+      label: "Don't log",
+      onClick: () => askAt(anchor, {
+        title: `Throw away ${hm(m)}?`,
+        detail: "Nothing gets logged. This can't be undone.",
+        confirm: "Throw away",
+        danger: true,
+        cancel: "Keep going",
+        onConfirm: () => void act("focus_discard"),
+      }),
+    } : undefined,
+  });
+}
 const leftMs = (f: Focus): number => (stopped(f) ? f.remaining_ms : Math.max(0, endsAt - Date.now()));
 
 /** Minutes a new count-down would run: the custom box if filled, else the saved default. */
@@ -58,7 +79,6 @@ export function startTimer(): void {
 
 /** `focus-finished` from Rust: say what was logged, chime unless it was thrown away. */
 export function onFocusFinished(p: { minutes: number; discarded: boolean; error: string | null }): void {
-  stopAsk = null;
   if (p.error) toast({ kind: "err", title: "The session was not logged.", body: p.error });
   else if (p.discarded) toast({ kind: "info", title: "Stopped. Nothing was logged." });
   else if (p.minutes > 0) {
@@ -130,24 +150,12 @@ export function heroTile(s: TodayScreen): HTMLElement {
 
   let controls: HTMLElement | null;
   if (f?.nudge?.kind === "paused") controls = null; // the pause prompt carries its own Resume and Finish
-  else if (f && stopAsk) {
-    const m = Math.floor(elapsedMs(f) / 60000);
-    controls = stopAsk === "discard"
-      ? h("div", { class: "stop-ask", role: "alert" },
-          h("span", {}, `Throw away ${m} ${m === 1 ? "minute" : "minutes"}? This can't be undone.`),
-          h("button", { class: "btn danger", onclick: () => { stopAsk = null; void act("focus_discard"); } }, "Throw away"),
-          h("button", { class: "btn ghost", onclick: () => { stopAsk = "stop"; render(); } }, "Keep"))
-      : h("div", { class: "stop-ask", role: "alert" },
-          h("span", {}, `Stop now? ${hm(m)} so far.`),
-          h("button", { class: "btn accent", onclick: () => { stopAsk = null; void act("focus_stop"); } }, m > 0 ? `Log ${hm(m)}` : "Stop"),
-          h("button", { class: "btn", onclick: () => { stopAsk = "discard"; render(); } }, "Don't log"),
-          h("button", { class: "btn ghost", onclick: () => { stopAsk = null; render(); } }, "Keep going"));
-  } else if (!f) {
+  else if (!f) {
     controls = h("div", { class: "controls" }, h("button", { class: "btn accent big", disabled: !writable, title: writable ? null : "This vault is read-only.", onclick: startTimer }, ic("play"), "Start"));
   } else {
     controls = h("div", { class: "controls" },
       stopped(f) ? h("button", { class: "btn accent big", onclick: () => void act("focus_resume") }, "Resume") : h("button", { class: "btn big", onclick: () => void act("focus_pause") }, "Pause"),
-      h("button", { class: "btn ghost", onclick: () => { stopAsk = "stop"; render(); } }, "Stop…"));
+      h("button", { class: "btn ghost", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"));
   }
 
   const lengths = !run && down && h("div", { class: "lengths" },
