@@ -16,6 +16,8 @@
   edit mode; hidden cards wait in a tray. Current session and daily goal are separate cards, and small
   cards switch to a compact form. Your old row layout carries over.
   ([#44](https://github.com/2nieGarcia/keel/issues/44))
+- The floating pill sizes itself to the clock, bucket and button, so nothing gets cut off.
+  ([#52](https://github.com/2nieGarcia/keel/issues/52))
 
 ## 0.4.2 beta — November 2026
 

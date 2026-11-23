@@ -20,8 +20,8 @@ let endsAt = 0;
 /** When the last answer arrived; count-up time is measured from here. */
 let anchorAt = 0;
 
-function invoke<T>(cmd: string): Promise<T> {
-  return window.__TAURI__.core.invoke<T>(cmd);
+function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return window.__TAURI__.core.invoke<T>(cmd, args);
 }
 
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
@@ -78,9 +78,17 @@ setInterval(() => {
   if (focus && !stopped(focus)) paint();
 }, 250);
 
+// The window is a fixed size no longer: it follows the pill, so nothing is cut off (#52).
+const pill = document.getElementById("pill")!;
+const fit = (): void => {
+  const r = pill.getBoundingClientRect();
+  invoke("pill_fit", { width: Math.ceil(r.width) + 4, height: Math.ceil(r.height) + 4 }).catch(() => undefined);
+};
+new ResizeObserver(fit).observe(pill);
+
 window.__TAURI__.event.listen("focus-changed", () => load());
 window.__TAURI__.event.listen("focus-finished", () => load());
 
-load();
+load().then(fit);
 
 export {};

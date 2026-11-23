@@ -1818,7 +1818,37 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
             area.position.y + area.size.height as i32 - size.height as i32 - (80.0 * scale) as i32;
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
-    window.show().map_err(|e| e.to_string())
+    Ok(()) // `pill_fit` shows it once the page has measured itself
+}
+
+/// Size the pill window to what the page measured (CSS px), keeping its centre, then show it.
+#[tauri::command]
+async fn pill_fit(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(PILL) else {
+        return Ok(());
+    };
+    let sf = window.scale_factor().map_err(|e| e.to_string())?;
+    let size = PhysicalSize::new((width * sf).ceil() as u32, (height * sf).ceil() as u32);
+    let cur = window.outer_position().map_err(|e| e.to_string())?;
+    let old = window.outer_size().map_err(|e| e.to_string())?;
+    let (mut x, y) = (cur.x + (old.width as i32 - size.width as i32) / 2, cur.y);
+    if let Some(area) = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .map(|m| *m.work_area())
+    {
+        x = x.clamp(
+            area.position.x,
+            (area.position.x + area.size.width as i32 - size.width as i32).max(area.position.x),
+        );
+    }
+    let _ = window.set_size(size);
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    if !window.is_visible().unwrap_or(true) {
+        let _ = window.show();
+    }
+    Ok(())
 }
 
 /// Close the pill, keeping where it was so it opens there next time.
@@ -2653,6 +2683,7 @@ fn main() {
             add_task,
             quickadd_open,
             pill_open,
+            pill_fit,
             pill_close,
             quickadd_state,
             quickadd_done,
