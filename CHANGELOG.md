@@ -18,6 +18,9 @@
   ([#44](https://github.com/2nieGarcia/keel/issues/44))
 - The floating pill sizes itself to the clock, bucket and button, so nothing gets cut off.
   ([#52](https://github.com/2nieGarcia/keel/issues/52))
+- The floating pill and the Now window can sit on a fixed spot (a corner or the top or bottom centre),
+  snap to one when you drop them near it, and come in four sizes. Settings → Timer.
+  ([#53](https://github.com/2nieGarcia/keel/issues/53))
 
 ## 0.4.2 beta — November 2026
 
