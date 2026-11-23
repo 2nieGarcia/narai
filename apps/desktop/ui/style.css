@@ -353,10 +353,12 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .dgroup:first-of-type .group-head { margin-top: 4px; }
 
 .peek { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; cursor: default; user-select: text; }
-.peek-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.peek-acts { display: flex; align-items: center; gap: 6px; }
 .peek > .input { height: 30px; }
-.peek-acts > .btn:not(.icon) { height: 28px; padding: 0 10px; font-size: 12.5px; }
-.peek-acts .btn.icon { width: 28px; height: 28px; }
+/* A long date ("Overdue · Sat 12 Sept") shortens itself; delete and close never drop a line. */
+.peek-acts > .lb-trigger { min-width: 0; flex: 0 1 auto; height: 28px; font-size: 12.5px; }
+.peek-acts > .lb-trigger .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek-acts .btn.icon { flex-shrink: 0; width: 28px; height: 28px; }
 .peek-acts .btn.del { margin-left: auto; }
 .peek-acts .btn.del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 /* The open task's name: reads as the row title, edits in place. */

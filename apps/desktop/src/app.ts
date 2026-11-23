@@ -275,6 +275,9 @@ function page(s: TodayScreen): HTMLElement {
     boardView(s));
 }
 
+/** Cards that scroll on their own (tasks): a re-render keeps where they were, so opening a task doesn't jump. */
+const INNER_SCROLLERS = '#board [gs-id="tasks"] .grid-stack-item-content > .tile, .bcol .dnd-list';
+
 export function render(): void {
   if (dragging) return; // the dragstop save re-renders right after
   const s = screen;
@@ -288,6 +291,7 @@ export function render(): void {
   const y = scrollY;
   const focusId = document.activeElement?.getAttribute("aria-label");
   const drawerScroll = document.querySelector(".drawer-body")?.scrollTop ?? 0;
+  const innerScroll = [...document.querySelectorAll<HTMLElement>(INNER_SCROLLERS)].map((n) => n.scrollTop);
   const wasOpen = !!document.querySelector(".drawer, .dialog");
 
   const kids: Child[] =
@@ -314,6 +318,7 @@ export function render(): void {
   if (body) body.scrollTop = drawerScroll;
   if (wasOpen) document.querySelectorAll<HTMLElement>(".drawer, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));
   scrollTo(0, y);
+  document.querySelectorAll<HTMLElement>(INNER_SCROLLERS).forEach((n, i) => { n.scrollTop = innerScroll[i] ?? 0; });
   restoreSideways({ millerEnd: view.millerEnd });
   view.millerEnd = false;
   // Fill the clocks first: an empty clock is shorter, and anchoring before it grows would drift.
