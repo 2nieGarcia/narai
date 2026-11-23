@@ -638,3 +638,12 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 .note-list li small:empty { display: none; }
 .note-list li.sel { background: var(--accent-soft); }
 .note-list li.empty { color: var(--muted); border: 0; }
+
+/* Bucket tree picker (#51) */
+.bt-pop { position: fixed; z-index: 200; min-width: 230px; max-height: 60vh; overflow-y: auto; padding: 4px; text-align: left; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--pop); outline: none; font-size: 13px; color: var(--text); }
+.bt-opt, .bt-back { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.bt-opt.active, .bt-opt:hover { background: var(--hover); }
+.bt-tick { width: 12px; color: var(--accent); }
+.bt-go { margin-left: auto; padding: 0 6px; border-radius: 4px; color: var(--muted); }
+.bt-go:hover { background: var(--line-2); color: var(--text); }
+.bt-back { margin-bottom: 2px; border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; color: var(--muted); }

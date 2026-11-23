@@ -97,6 +97,8 @@ struct Settings {
     timer_on_top: bool,
     /// Bucket the quick-add window used last ("" = root Tasks).
     last_bucket: String,
+    /// The bucket the user is working in (None = none, "" = root Tasks). Lock-ins start with it (#51).
+    current_bucket: Option<String>,
     /// Keep the main window above other windows, at all times (#47).
     keel_on_top: bool,
     /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
@@ -349,6 +351,7 @@ impl Default for Settings {
             floating_timer: true,
             timer_on_top: true,
             last_bucket: String::new(),
+            current_bucket: None,
             keel_on_top: false,
             autostart: false,
             shortcut_timer: "Ctrl+Alt+K".into(),
@@ -447,23 +450,36 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             vault: shown(&vault),
             reason: e.to_string(),
         },
-        Ok(s) => Screen::Today {
-            vault: shown(&vault),
-            today: Box::new(today_view(&s.vault, today)),
-            conflicts: s.conflicts,
-            unreadable: s.unreadable,
-            read_only: s.read_only,
-            autostart: app.autolaunch().is_enabled().unwrap_or(false),
-            focus: keel
-                .session
-                .lock()
-                .unwrap()
-                .as_ref()
-                .map(|s| s.status(Instant::now())),
-            prefs: Box::new(keel.settings.lock().unwrap().clone()),
-            drift_available: focus::drift_available(),
-        },
+        Ok(s) => {
+            let view = today_view(&s.vault, today);
+            // A bucket that was renamed or deleted since it was saved falls back to none.
+            let saved = keel.settings.lock().unwrap().current_bucket.clone();
+            if known_bucket(saved.clone(), &view.buckets) != saved {
+                let _ = keel.update(|s| s.current_bucket = None);
+            }
+            Screen::Today {
+                vault: shown(&vault),
+                today: Box::new(view),
+                conflicts: s.conflicts,
+                unreadable: s.unreadable,
+                read_only: s.read_only,
+                autostart: app.autolaunch().is_enabled().unwrap_or(false),
+                focus: keel
+                    .session
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|s| s.status(Instant::now())),
+                prefs: Box::new(keel.settings.lock().unwrap().clone()),
+                drift_available: focus::drift_available(),
+            }
+        }
     }
+}
+
+/// The saved bucket if it still exists ("" = root Tasks always does), else None.
+fn known_bucket(b: Option<String>, buckets: &[String]) -> Option<String> {
+    b.filter(|b| b.is_empty() || buckets.contains(b))
 }
 
 /// OneDrive ships with Windows, so a vault there syncs for free with no server of ours.
@@ -1280,6 +1296,7 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
     }
     let keel = app.state::<Keel>();
     writable_vault(&keel)?;
+    let bucket = keel.settings.lock().unwrap().current_bucket.clone();
     let id = {
         let mut session = keel.session.lock().unwrap();
         if session.is_some() {
@@ -1287,12 +1304,14 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
         }
         let label = focus::clean_label(label);
         let id = now_id();
-        *session = Some(Session::new(
+        let mut new = Session::new(
             id,
             label,
             minutes.map(|m| Duration::from_secs(m * 60)),
             Instant::now(),
-        ));
+        );
+        new.bucket = bucket;
+        *session = Some(new);
         id
     };
     let handle = app.clone();
@@ -1422,25 +1441,40 @@ struct NextTask {
 struct CurrentView {
     current: Option<String>,
     locked_in: bool,
-    /// The bucket the lock-in is for, if one is set.
+    /// The saved current bucket, if one is set ("" = root Tasks).
     bucket: Option<String>,
-    /// Every bucket path, for the picker ("" = root Tasks first).
+    /// Every bucket path except the root, for the picker.
     buckets: Vec<String>,
     next: Vec<NextTask>,
+    /// Today's habits that are due and not done yet.
+    habits: Vec<NowHabit>,
+    /// Today, ISO `YYYY-MM-DD`, for `set_habit`.
+    date: String,
 }
 
-/// The running lock-in and the next open tasks: the lock-in's bucket (and the buckets inside it)
-/// when one is set, else the starred buckets in their order, else every open task.
+#[derive(Serialize)]
+struct NowHabit {
+    name: String,
+    slug: String,
+}
+
+/// The running lock-in, the saved current bucket's open tasks (and the buckets inside it; no bucket
+/// = the starred buckets in their order, else every open task), then today's habits left to do.
 #[tauri::command]
 fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
-    let (locked_in, current, bucket) = match keel.session.lock().unwrap().as_ref() {
-        Some(s) => (true, s.label.clone(), s.bucket.clone()),
-        None => (false, None, None),
+    let (locked_in, current) = match keel.session.lock().unwrap().as_ref() {
+        Some(s) => (true, s.label.clone()),
+        None => (false, None),
     };
-    let priority = keel.settings.lock().unwrap().priority_buckets.clone();
+    let (saved, priority) = {
+        let s = keel.settings.lock().unwrap();
+        (s.current_bucket.clone(), s.priority_buckets.clone())
+    };
     let vault = keel.vault().ok_or("Choose a folder first.")?;
-    let snapshot =
-        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    let today = keel_fs::today();
+    let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let view = today_view(&snapshot.vault, today);
+    let bucket = known_bucket(saved, &view.buckets);
     let tasks = &snapshot.vault.tasks;
     let picked: Vec<_> = if let Some(b) = &bucket {
         // The root holds only tasks.md; a named bucket includes the buckets inside it.
@@ -1471,22 +1505,32 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
             raw_text: t.raw_text.clone(),
         })
         .collect();
-    let buckets = std::iter::once(String::new())
-        .chain(snapshot.vault.buckets.iter().cloned())
+    let habits = view
+        .habits
+        .iter()
+        .filter(|h| !h.done)
+        .map(|h| NowHabit {
+            name: h.name.clone(),
+            slug: h.slug.clone(),
+        })
         .collect();
     Ok(CurrentView {
         current,
         locked_in,
         bucket,
-        buckets,
+        buckets: view.buckets,
         next,
+        habits,
+        date: today.format("%Y-%m-%d").to_string(),
     })
 }
 
-/// Point the running lock-in at another bucket (None = no bucket). The clock is untouched.
+/// Save the current bucket (None = no bucket) and point a running lock-in at it. The clock is untouched.
 #[tauri::command]
-async fn focus_bucket(app: AppHandle, bucket: Option<String>) -> Screen {
-    with_session(&app, |s, _| s.bucket = bucket)
+async fn focus_bucket(app: AppHandle, bucket: Option<String>) -> Result<Screen, String> {
+    app.state::<Keel>()
+        .update(|s| s.current_bucket = bucket.clone())?;
+    Ok(with_session(&app, |s, _| s.bucket = bucket))
 }
 
 /// Check a task off (or back on, for undo) from the "now" window; every window refreshes.
@@ -2700,6 +2744,23 @@ mod tests {
                 assert!(one_of(&bad, set, what).is_err(), "{what}: {bad} accepted");
             }
         }
+    }
+
+    #[test]
+    fn known_bucket_keeps_only_existing_buckets() {
+        let list = vec!["School".to_string(), "School/Math".to_string()];
+        assert_eq!(known_bucket(Some("Gone".into()), &list), None);
+        assert_eq!(
+            known_bucket(Some("School/Math".into()), &list),
+            Some("School/Math".into())
+        );
+        assert_eq!(
+            known_bucket(Some(String::new()), &list),
+            Some(String::new())
+        );
+        assert_eq!(known_bucket(None, &list), None);
+        let s: Settings = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(s.current_bucket, None);
     }
 
     #[test]
