@@ -58,12 +58,13 @@ export function taskRow(t: Task, card: boolean): HTMLElement {
 function peek(t: Task): HTMLElement {
   const w = isWritable();
   const key = openKey(t);
-  const title = h("input", { class: "title-in", value: t.text, readOnly: !w, "aria-label": "Task name",
-    onchange: (e) => void renameTask(t, e.target.value.trim()),
+  // A textarea so a long name wraps instead of hiding; Enter still finishes the edit.
+  const title = h("textarea", { class: "title-in", rows: 1, readOnly: !w, "aria-label": "Task name",
+    onchange: (e) => void renameTask(t, e.target.value.trim().replace(/\s*\n\s*/g, " ")),
     onkeydown: (e) => {
-      if (e.key === "Enter") e.target.blur();
+      if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
       if (e.key === "Escape") { st.open = null; render(); }
-    } });
+    } }, t.text);
   const stepIn = h("input", { class: "input", placeholder: "Add a step, then Enter", "aria-label": "New step", style: "flex:1;height:30px",
     onkeydown: (e) => {
       const v = e.target.value.trim();
@@ -85,7 +86,6 @@ function peek(t: Task): HTMLElement {
         w && h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => void deleteStep(t, s.text) }, ic("x", 12))))),
     w && h("div", { style: "display:flex;gap:6px" }, stepIn),
     w && h("div", { class: "peek-foot" },
-      h("span", { class: "faint" }, "Drag the dots to move it. Steps drag too."),
       h("button", {
         class: "btn sm danger",
         onclick: (e: Event) => askAt(e.currentTarget as HTMLElement, {

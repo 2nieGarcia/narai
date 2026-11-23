@@ -4,7 +4,7 @@
 import "./theme.js";
 import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
 import { askPanel, type Ask } from "./ui/confirm.js";
-import { h, ic } from "./ui/dom.js";
+import { h, ic, type IconName } from "./ui/dom.js";
 
 interface Focus {
   label: string | null;
@@ -47,7 +47,10 @@ function shown(f: Focus): [string, string] {
 
 const hm = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`);
 
-/** Paint the clock and the progress line; runs every 250 ms. */
+/** Circumference of the ring (r = 46 in a 100 box). */
+const RING = 2 * Math.PI * 46;
+
+/** Paint the clock and the progress (bar or ring); runs every 250 ms. */
 function tick(): void {
   const f = focus;
   const clock = document.getElementById("clock");
@@ -57,8 +60,11 @@ function tick(): void {
   clock.lastElementChild!.textContent = sec;
   // The clock fills the width it has: a font size from the number of characters showing.
   clock.style.setProperty("--n", String(big.length + sec.length * 0.6));
-  const bar = document.getElementById("tprog");
-  if (bar && f.planned_minutes !== null) bar.style.transform = `scaleX(${Math.min(1, elapsed(f) / (f.planned_minutes * 60000))})`;
+  // Count-down: the share of the lock-in done. Count-up: the share of the current hour.
+  const e = elapsed(f);
+  const p = f.planned_minutes === null ? (e % 3600000) / 3600000 : Math.min(1, e / (f.planned_minutes * 60000));
+  root.style.setProperty("--p", p.toFixed(4));
+  document.getElementById("tarc")?.setAttribute("stroke-dashoffset", (RING * (1 - p)).toFixed(2));
 }
 
 async function load(): Promise<void> {
@@ -101,37 +107,40 @@ function question(f: Focus): HTMLElement {
 }
 
 function render(): void {
-  const close = h("button", { class: "btn icon tclose", "aria-label": "Put the timer back in the main window", title: "Back to the main window", onclick: () => void invoke("timer_close") }, ic("x", 14));
   const f = focus;
+  const btn = (label: string, icon: IconName, fn: () => void, cls = ""): HTMLButtonElement =>
+    h("button", { class: `tbtn ${cls}`, "aria-label": label, title: label, onclick: fn }, ic(icon, 15));
+  const close = btn("Back to the main window", "x", () => void invoke("timer_close"));
+  root.className = "";
   if (!f) {
-    root.replaceChildren(h("header", { class: "thead" }, h("span", { class: "tstate" }, "Keel"), close), h("p", { class: "tempty" }, "No lock-in running."));
+    root.replaceChildren(h("p", { class: "tempty" }, "No lock-in running."), h("div", { class: "tctl" }, close));
     return;
   }
-  const [word, tone] = status(f);
-  const head = h("header", { class: "thead" }, h("span", { class: `tstate ${tone}` }, word), close);
   if (asking) {
-    // The question needs the whole window when it is small; the header comes back with the clock.
     root.replaceChildren(question(f));
     return;
   }
-  const pick = h("button", {
-    class: "tbucket", "aria-haspopup": "listbox", title: "The bucket this lock-in is for",
-    onclick: () => openBucketTree({ anchor: pick, buckets: buckets ?? [], current: f.bucket, allowNone: true, onPick: (b) => void invoke("focus_bucket", { bucket: b }) }),
-  }, h("span", { class: "tbl" }, bucketLabel(f.bucket)), ic("chev", 12));
-  const pauseBtn = stopped(f)
-    ? h("button", { class: "btn accent", onclick: () => act("focus_resume") }, ic("play", 14), h("span", { class: "tl" }, "Resume"))
-    : h("button", { class: "btn", onclick: () => act("focus_pause") }, ic("pause", 14), h("span", { class: "tl" }, "Pause"));
+  const [word, tone] = status(f);
+  root.className = tone;
+  const subject = f.nudge !== null
+    ? "Keel is asking something in the main window."
+    : [f.label, f.bucket !== null ? bucketLabel(f.bucket) : null].filter(Boolean).join(" · ");
+  const pick: HTMLButtonElement = btn(`Bucket: ${bucketLabel(f.bucket)}`, "folder", () =>
+    openBucketTree({ anchor: pick, buckets: buckets ?? [], current: f.bucket, allowNone: true, onPick: (b) => void invoke("focus_bucket", { bucket: b }) }));
+  const ring = h("div", { class: "tring", "aria-hidden": "true" });
+  ring.innerHTML = `<svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="46"/><circle class="tarc" id="tarc" cx="50" cy="50" r="46" stroke-dasharray="${RING.toFixed(2)}" stroke-dashoffset="${RING.toFixed(2)}"/></svg>`;
   root.replaceChildren(
-    head,
-    h("p", { class: `tclock ${tone}`, id: "clock", role: "timer" }, h("span", {}), h("span", { class: "tsec" })),
-    h("div", { class: "tmeta" },
-      f.nudge !== null
-        ? h("span", { class: "tnudge" }, "Keel is asking something in the main window.")
-        : [f.label && h("span", { class: "tlabel" }, f.label), pick]),
-    h("div", { class: "tacts" }, pauseBtn,
-      h("button", { class: "btn", onclick: () => { asking = "stop"; render(); } }, ic("stop", 14), h("span", { class: "tl" }, "Stop"))),
-    ...(f.planned_minutes !== null ? [h("i", { class: "tprog", id: "tprog", "aria-hidden": "true" })] : []),
-  );
+    ring,
+    h("div", { class: "tcore" },
+      h("p", { class: "tstate" }, word),
+      h("p", { class: "tclock", id: "clock", role: "timer" }, h("span", {}), h("span", { class: "tsec" })),
+      subject && h("p", { class: `tsub ${f.nudge !== null ? "warn" : ""}` }, subject)),
+    h("i", { class: "tbar", "aria-hidden": "true" }, h("b")),
+    h("div", { class: "tctl" },
+      stopped(f) ? btn("Resume (Space)", "play", () => act("focus_resume"), "main") : btn("Pause (Space)", "pause", () => act("focus_pause"), "main"),
+      btn("Stop", "stop", () => { asking = "stop"; render(); }),
+      pick,
+      close));
   tick();
 }
 
