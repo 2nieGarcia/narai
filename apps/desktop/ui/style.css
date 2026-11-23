@@ -204,10 +204,10 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 
 /* ---------- Consistency (GitHub style) ---------- */
 .gh-wrap { overflow-x: auto; padding-bottom: 4px; }
-.gh { display: grid; grid-auto-flow: column; grid-template-rows: 16px repeat(7, 13px); gap: 3px; width: max-content; }
-.gh .mlabel { font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; width: 13px; overflow: visible; }
+.gh { --cell: 13px; display: grid; grid-auto-flow: column; grid-template-rows: 16px repeat(7, var(--cell)); gap: 3px; width: max-content; }
+.gh .mlabel { font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; width: var(--cell); overflow: visible; }
 .gh .dlabel { font: 10.5px var(--mono); color: var(--faint); padding-right: 6px; line-height: 13px; }
-.c { width: 13px; height: 13px; border-radius: 3px; background: var(--card-2); }
+.c { width: var(--cell, 13px); height: var(--cell, 13px); border-radius: 3px; background: var(--card-2); }
 .c.l1 { background: color-mix(in srgb, var(--accent) 25%, var(--card-2)); }
 .c.l2 { background: color-mix(in srgb, var(--accent) 50%, var(--card-2)); }
 .c.l3 { background: color-mix(in srgb, var(--accent) 75%, var(--card-2)); }
@@ -218,8 +218,8 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .cons-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; font-size: 12px; color: var(--muted); }
 .legend { display: flex; align-items: center; gap: 3px; }
 .legend .c { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
-.cons-body { display: flex; gap: 40px; align-items: flex-start; flex-wrap: wrap; }
-.cons-body .gh-wrap { flex: 0 1 auto; min-width: 0; }
+.cons-body { display: flex; gap: 12px 40px; align-items: flex-start; flex-wrap: wrap; }
+.cons-body .gh-wrap { flex: 1 1 100%; min-width: 0; }
 .cons-figs { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; }
 .cons-habits { flex: 1 1 220px; display: flex; flex-direction: column; gap: 8px; padding-top: 18px; font-size: 12.5px; }
 .cons-habits .hr { display: grid; grid-template-columns: 7rem 1fr 3rem; gap: 10px; align-items: center; }
@@ -230,7 +230,8 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 
 /* ---------- Rhythm + sessions ---------- */
 .rhythm svg { width: 100%; height: 230px; display: block; }
-.rhythm .axis { font: 10px var(--mono); fill: var(--faint); }
+.rhythm .axis { position: absolute; font: 10px/1 var(--mono); color: var(--faint); white-space: nowrap; transform: translateY(-50%); }
+.rhythm .axis.x1 { transform: translate(-100%, -50%); }
 .sess { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card-2); }
 .sess + .sess { margin-top: 8px; }
 .sess .t { font: 600 13px var(--mono); }
@@ -239,7 +240,6 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .sess .dur { margin-left: auto; }
 .sess .tools { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
 .sess:hover .tools, .sess:focus-within .tools { opacity: 1; }
-.sess-list { max-height: 300px; overflow: auto; padding-right: 4px; }
 
 /* ---------- Floating pill + toasts ---------- */
 .pill { position: fixed; z-index: 70; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 6px 0 16px; border-radius: 21px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--pop); transition: border-color 200ms, box-shadow 200ms, padding 200ms; max-width: calc(100vw - 24px); }
@@ -622,32 +622,58 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 .note-list li.empty { color: var(--muted); border: 0; }
 
 
+/* ---------- Scrollbar (#55). The standard scrollbar properties are left out on purpose: in Chromium they turn the ::-webkit rules off. ---------- */
+@property --sb-thumb { syntax: '<color>'; inherits: true; initial-value: transparent; }
+* { --sb-thumb: transparent; transition: --sb-thumb 300ms ease; }
+*:hover, .scrolling { --sb-thumb: var(--line-2); }
+::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: var(--sb-thumb); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
+
 /* ---------- Card grid (#44) ---------- */
 #board .grid-stack-item-content { overflow: hidden; container-type: size; border-radius: var(--r); }
-#board .grid-stack-item-content > .tile { height: 100%; box-sizing: border-box; overflow: auto; scrollbar-width: thin; }
+/* Cards never scroll (#55): fit.ts hides what does not fit. Tasks is the exception and keeps its scrolling. */
+#board .grid-stack-item-content > .tile { height: 100%; box-sizing: border-box; overflow: hidden; }
+#board [gs-id="tasks"] .grid-stack-item-content > .tile { overflow: auto; }
 #board .ui-resizable-handle { z-index: 4; }
-.habits-sum { display: none; align-items: center; gap: 12px; flex-wrap: wrap; }
-.habits-sum .mono { font-size: 22px; }
-.hs-dots { display: flex; flex-wrap: wrap; gap: 4px; }
-.hs-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-soft); }
-.hs-dots i.on { background: var(--accent); }
+.fit-hid { display: none !important; }
+.fit-more-row { list-style: none; padding: 6px 0 0; }
+.fit-more { width: 100%; }
+.goal-bar { display: none; margin: 0 0 4px; }
+.card-pop { width: min(900px, calc(100vw - 48px)); max-height: 85vh; }
+.card-pop > .tile { border: 0; padding: 0; background: none; }
+.card-pop-x { position: absolute; top: 14px; right: 14px; z-index: 1; }
 .rhythm { display: flex; flex-direction: column; }
-.rhythm .chart { flex: 1; min-height: 60px; }
+.rhythm .chart { flex: 1; min-height: 60px; position: relative; }
 .rhythm svg { height: 100%; min-height: 60px; }
 .editing .grid-stack-item-content { outline: 1px dashed var(--line-2); outline-offset: -1px; }
 .editing .grid-stack-item-content > .tile { pointer-events: none; user-select: none; }
 .card-chrome { position: absolute; top: 6px; right: 6px; z-index: 5; display: flex; gap: 4px; background: var(--card); border-radius: var(--r-sm); }
 .card-grip { cursor: grab; }
 .card-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 12.5px; }
-@container (max-height: 380px) { .hero .lengths { display: none; } .hero .nudge-box { margin-bottom: 6px; } }
+/* Short lock-in: a smaller clock, Start/Pause only. */
+@container (max-height: 420px) {
+  .hero .lengths, .hero-tools, .hero .tile-head .seg, #hero-label, .hero .sub { display: none; }
+  .hero .nudge-box { margin-bottom: 6px; }
+  .hero .big-clock { margin: 4px 0 10px; font-size: clamp(28px, min(19cqi, 20cqh), 120px); }
+}
 @container (max-width: 520px) { .hero-tools label:has(input[type="range"]) { display: none; } }
 @container (max-width: 260px) { #sess-of { display: none; } }
+/* Small side cards: numbers only (session), number and bar (goal). */
 @container (max-height: 200px) {
-  .dots { display: none; }
-  .habits-sum { display: flex; }
-  .habits-sum ~ * { display: none; }
+  [aria-label="Current session"] .track, .goal-line, .dots { display: none; }
+  .goal-bar { display: block; }
 }
-@container (max-height: 300px) { .cons-habits { display: none; } }
+/* Small cards get tighter padding and a shorter header (not tasks). */
+@container (max-height: 240px) or (max-width: 300px) {
+  #board .grid-stack-item:not([gs-id="tasks"]) .tile { padding: 12px 14px; }
+  #board .grid-stack-item:not([gs-id="tasks"]) .tile-head { min-height: 24px; margin-bottom: 8px; }
+}
+/* Calendar: one week when short, the month when tall. */
+@container (max-height: 420px) { .col-cal .cal-grid button:not(.wk), .cal-note { display: none; } }
+@container (max-height: 420px) { .sess-note { display: none; } }
+@container (max-height: 320px) { .cons-figs, .cons-habits, .cons-foot { display: none; } }
 /* Bucket tree picker (#51) */
 .bt-pop { position: fixed; z-index: 200; min-width: 230px; max-height: 60vh; overflow-y: auto; padding: 4px; text-align: left; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--pop); outline: none; font-size: 13px; color: var(--text); }
 .bt-opt, .bt-back { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 5px; cursor: pointer; white-space: nowrap; }

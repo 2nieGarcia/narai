@@ -21,6 +21,10 @@
 - The floating pill and the Now window can sit on a fixed spot (a corner or the top or bottom centre),
   snap to one when you drop them near it, and come in four sizes. Settings → Timer.
   ([#53](https://github.com/2nieGarcia/keel/issues/53))
+- Dashboard cards fit their size instead of scrolling: lists show the rows that fit and a "+N more"
+  button opens the whole card in a pop-out, the calendar shrinks to a week, and the consistency grid
+  shrinks its cells. The session rhythm text no longer stretches, and scrollbars are slimmer and only
+  show while you scroll or hover. Tasks still scrolls. ([#55](https://github.com/2nieGarcia/keel/issues/55))
 
 ## 0.4.2 beta — November 2026
 

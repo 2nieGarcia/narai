@@ -76,6 +76,6 @@ export function sessionsTile(s: TodayScreen): HTMLElement {
       h("span", { class: "tile-title" }, "Today's sessions"),
       h("div", { class: "seg" }, ([["latest", "Latest"], ["longest", "Longest"]] as const).map(([v, l]) =>
         h("button", { "aria-pressed": String(ui.sessSort === v), onclick: () => { ui.sessSort = v; saveUi(); swapRender(".sess-list"); } }, l)))),
-    h("div", { class: "sess-list" }, log.length ? log.map((e) => row(s, e)) : h("p", { class: "faint" }, "No sessions yet today.")),
-    h("p", { class: "faint", style: "font-size:11.5px;margin-top:10px" }, "Only today's sessions can be changed; past days stay as they were."));
+    h("div", { class: "sess-list", "data-fit": "1" }, log.length ? log.map((e) => row(s, e)) : h("p", { class: "faint" }, "No sessions yet today.")),
+    h("p", { class: "faint sess-note", style: "font-size:11.5px;margin-top:10px" }, "Only today's sessions can be changed; past days stay as they were."));
 }

@@ -38,13 +38,14 @@ function chart(s: TodayScreen): string {
   }
   const area = `${d} L ${X(parts[parts.length - 1]?.b ?? now)} ${Y(0)} Z`;
   const grid = Array.from({ length: yMax / 30 + 1 }, (_, i) => i * 30);
+  // The labels are HTML over the svg, so the svg can stretch to the card without stretching any text.
+  const at = (x: number, y: number, text: string, pos = ""): string => `<span class="axis ${pos}" style="left:${(x / W) * 100}%;top:${(y / H) * 100}%">${text}</span>`;
+  const labels = grid.map((g) => at(0, Y(g), `${g}m`)).join("") + at(L, H - B / 2, fmtClock.format(new Date(x0)), "x0") + at(W - 8, H - B / 2, fmtClock.format(new Date(x1)), "x1");
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Lock-in sessions through the day">
-    ${grid.map((g) => `<line x1="${L}" x2="${W - 8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1"/><text class="axis" x="0" y="${Y(g) + 3}">${g}m</text>`).join("")}
+    ${grid.map((g) => `<line x1="${L}" x2="${W - 8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("")}
     <path class="area" d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
     <path class="line" pathLength="1" stroke-dasharray="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
-    <line x1="${X(now)}" x2="${X(now)}" y1="${top}" y2="${H - B}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
-    <text class="axis" x="${L}" y="${H - 6}">${fmtClock.format(new Date(x0))}</text>
-    <text class="axis" x="${W - 8}" y="${H - 6}" text-anchor="end">${fmtClock.format(new Date(x1))}</text></svg>`;
+    <line x1="${X(now)}" x2="${X(now)}" y1="${top}" y2="${H - B}" stroke="var(--line-2)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>${labels}`;
 }
 
 export function rhythmTile(s: TodayScreen): HTMLElement {

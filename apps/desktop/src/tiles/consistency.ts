@@ -81,7 +81,7 @@ export function consistencyTile(s: TodayScreen): HTMLElement {
 
   const body = historyReady()
     ? [
-        h("div", { class: "gh-wrap" }, h("div", { class: "gh", role: "img", "aria-label": `${one ? one.name : "All habits"}: ${hit} of ${sched} scheduled` }, cells)),
+        h("div", { class: "gh-wrap" }, h("div", { class: "gh", "data-weeks": String(weeks), role: "img", "aria-label": `${one ? one.name : "All habits"}: ${hit} of ${sched} scheduled` }, cells)),
         h("div", { class: "cons-figs" },
           h("div", {}, h("b", { "data-count": "1" }, `${sched ? Math.round((hit / sched) * 100) : 0}%`), h("span", {}, "of scheduled days")),
           h("div", {}, h("b", { "data-count": "1" }, String(hit)), h("span", {}, one ? "days done" : "habit ticks"))),

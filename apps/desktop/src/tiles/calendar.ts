@@ -31,28 +31,34 @@ export function calendarTile(s: TodayScreen): HTMLElement {
   };
   const due = open.filter((t) => t.due === picked);
   const habits = dayHabits(s, picked);
+  const grid = calGrid(m, {
+    today: todayKey,
+    weekStart: s.prefs.week_start === "mon" ? 1 : 0,
+    selected: null,
+    mark: (k) => open.some((t) => t.due === k),
+    heat,
+    extraClass: (k) => (k === picked ? "picked" : ""),
+    onPick: (k) => {
+      pick = k;
+      // Swap only this tile, with no motion: a full render() restarts every tile's animations (#37).
+      document.querySelector(".col-cal")?.replaceWith(calendarTile(s));
+    },
+  });
+  // A short card shows only one week: the picked day's, else today's, else the first.
+  const days = [...grid.querySelectorAll("button")];
+  const hit = days.findIndex((b) => b.classList.contains("picked"));
+  const at = hit >= 0 ? hit : Math.max(0, days.findIndex((b) => b.classList.contains("today")));
+  days.slice(Math.floor(at / 7) * 7, Math.floor(at / 7) * 7 + 7).forEach((b) => b.classList.add("wk"));
   return h("section", { class: "tile col-cal month", "aria-label": "Calendar" },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, fmtMonth.format(m)),
       h("span", {},
         h("button", { class: "btn icon", "aria-label": "Previous month", onclick: () => go(-1) }, ic("left")),
         h("button", { class: "btn icon", "aria-label": "Next month", onclick: () => go(1) }, ic("right")))),
-    calGrid(m, {
-      today: todayKey,
-      weekStart: s.prefs.week_start === "mon" ? 1 : 0,
-      selected: null,
-      mark: (k) => open.some((t) => t.due === k),
-      heat,
-      extraClass: (k) => (k === picked ? "picked" : ""),
-      onPick: (k) => {
-        pick = k;
-        // Swap only this tile, with no motion: a full render() restarts every tile's animations (#37).
-        document.querySelector(".col-cal")?.replaceWith(calendarTile(s));
-      },
-    }),
+    grid,
     h("div", { class: "day-detail" },
       h("b", {}, picked === todayKey ? "Today" : fmtDue.format(parseIso(picked))),
       due.length ? due.map((t) => h("span", {}, "• ", t.text)) : h("span", { class: "faint" }, "Nothing due."),
       habits?.length ? h("span", { class: "muted" }, `Habits: ${habits.filter((x) => x.done).length} of ${habits.length} done`) : null),
-    h("p", { class: "faint", style: "font-size:11.5px;margin-top:10px" }, historyError ? `Habit history failed: ${historyError}` : "Shade: habits done that day. Dot: something due."));
+    h("p", { class: "faint cal-note", style: "font-size:11.5px;margin-top:10px" }, historyError ? `Habit history failed: ${historyError}` : "Shade: habits done that day. Dot: something due."));
 }
