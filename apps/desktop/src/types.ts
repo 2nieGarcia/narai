@@ -68,6 +68,10 @@ export interface Prefs {
   toast_seconds: number;
   floating_timer: boolean;
   timer_on_top: boolean;
+  pill_spot: string;
+  now_spot: string;
+  pill_scale: 80 | 100 | 125 | 150;
+  now_scale: 80 | 100 | 125 | 150;
   keel_on_top: boolean;
   week_start: "mon" | "sun";
   priority_buckets: string[];

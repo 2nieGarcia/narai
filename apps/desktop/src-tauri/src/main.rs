@@ -95,6 +95,14 @@ struct Settings {
     pill_window: Option<popout::Rect>,
     /// Keep the pop-out timer above other windows.
     timer_on_top: bool,
+    /// Fixed spot of the floating pill: "free" or one of `SPOTS` (#53).
+    pill_spot: String,
+    /// Fixed spot of the Now window: "free" or one of `SPOTS`.
+    now_spot: String,
+    /// Size of the floating pill in percent, one of `SCALES`.
+    pill_scale: u32,
+    /// Size of the Now window in percent, one of `SCALES`.
+    now_scale: u32,
     /// Bucket the quick-add window used last ("" = root Tasks).
     last_bucket: String,
     /// The bucket the user is working in (None = none, "" = root Tasks). Lock-ins start with it (#51).
@@ -178,6 +186,16 @@ const MODES: [&str; 3] = ["system", "light", "dark"];
 const BACKGROUNDS: [&str; 4] = ["charcoal", "black", "graphite", "navy"];
 const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
 const TOASTS: [&str; 3] = ["stack", "pill", "top"];
+const SPOTS: [&str; 7] = [
+    "free",
+    "top-left",
+    "top-center",
+    "top-right",
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+];
+const SCALES: [u32; 4] = [80, 100, 125, 150];
 const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
 const ROWS: [&str; 4] = ["hero", "work", "rhythm", "consistency"];
 
@@ -475,6 +493,10 @@ impl Default for Settings {
             toast_seconds: 5,
             floating_timer: true,
             timer_on_top: true,
+            pill_spot: "free".into(),
+            now_spot: "free".into(),
+            pill_scale: 100,
+            now_scale: 100,
             last_bucket: String::new(),
             current_bucket: None,
             keel_on_top: false,
@@ -1696,6 +1718,90 @@ fn work_areas(window: &WebviewWindow) -> Vec<popout::Rect> {
         .collect()
 }
 
+/// The work area of the monitor a floating window is on, plus its snap margin and snap distance
+/// (12 and 24 logical px, in physical pixels). Shared by the pill and the Now window.
+fn floating_area(window: &WebviewWindow) -> Option<(popout::Rect, i32, i32)> {
+    let m = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let (a, sf) = (m.work_area(), m.scale_factor());
+    let area = popout::Rect {
+        x: a.position.x,
+        y: a.position.y,
+        width: a.size.width,
+        height: a.size.height,
+    };
+    Some((area, (12.0 * sf) as i32, (24.0 * sf) as i32))
+}
+
+/// Put `window` on a named spot of its monitor. False for "free" or when there is no monitor.
+fn move_to_spot(window: &WebviewWindow, spot: &str) -> bool {
+    let (Some((area, margin, _)), Ok(size)) = (floating_area(window), window.outer_size()) else {
+        return false;
+    };
+    let Some((x, y)) = popout::spot_at(spot, (size.width, size.height), area, margin) else {
+        return false;
+    };
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    true
+}
+
+/// True while the left mouse button is held, so a drag is not snapped halfway.
+#[cfg(windows)]
+fn mouse_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    // SAFETY: plain query of the keyboard/mouse state, no pointers.
+    unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) as u16 & 0x8000 != 0 }
+}
+
+#[cfg(not(windows))]
+fn mouse_down() -> bool {
+    false
+}
+
+/// After a drag ends (no move for 300 ms and the button up), snap the pill or Now window to a
+/// near spot. Each move bumps a counter so only the last move's thread acts.
+fn snap_after_drop(window: &tauri::Window) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static GEN: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    let label = window.label().to_string();
+    let slot = &GEN[usize::from(label == CURRENT)];
+    let mine = slot.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        while mouse_down() {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        if slot.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        let Some(window) = app.get_webview_window(&label) else {
+            return;
+        };
+        let (Some((area, margin, dist)), Ok(p), Ok(s)) = (
+            floating_area(&window),
+            window.outer_position(),
+            window.outer_size(),
+        ) else {
+            return;
+        };
+        let win = popout::Rect {
+            x: p.x,
+            y: p.y,
+            width: s.width,
+            height: s.height,
+        };
+        if let Some(at) = popout::snap(win, area, margin, dist)
+            && at != (p.x, p.y)
+        {
+            let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
+        }
+    });
+}
+
 /// Small notepad-like "now and next" window, opened where it was last left. Async for the same
 /// reason as `timer_open`.
 #[tauri::command]
@@ -1704,23 +1810,32 @@ async fn current_open(app: AppHandle) -> Result<(), String> {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
+    let (saved, spot, scale) = {
+        let s = app.state::<Keel>().settings.lock().unwrap().clone();
+        (
+            s.now_window,
+            s.now_spot.clone(),
+            f64::from(s.now_scale) / 100.0,
+        )
+    };
     let window = WebviewWindowBuilder::new(&app, CURRENT, WebviewUrl::App("current.html".into()))
         .title("Keel now")
         .always_on_top(true)
         .decorations(false)
         .skip_taskbar(true)
-        .inner_size(300.0, 260.0)
-        .min_inner_size(220.0, 140.0)
+        .inner_size(300.0 * scale, 260.0 * scale)
+        .min_inner_size(220.0 * scale, 140.0 * scale)
         .center()
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    let saved = app.state::<Keel>().settings.lock().unwrap().now_window;
+    let _ = window.set_zoom(scale);
     if let Some(saved) = saved {
         let at = popout::place(saved, &work_areas(&window));
         let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
         let _ = window.set_size(PhysicalSize::new(at.width, at.height));
     }
+    move_to_spot(&window, &spot);
     let _ = window.show();
     window.set_focus().map_err(|e| e.to_string())
 }
@@ -1790,9 +1905,9 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(PILL) {
         return window.show().map_err(|e| e.to_string());
     }
-    let (on_top, saved) = {
+    let (on_top, saved, spot, scale) = {
         let s = app.state::<Keel>().settings.lock().unwrap().clone();
-        (s.timer_on_top, s.pill_window)
+        (s.timer_on_top, s.pill_window, s.pill_spot, s.pill_scale)
     };
     let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
         .title("Keel pill")
@@ -1807,7 +1922,9 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    if let Some(saved) = saved {
+    let _ = window.set_zoom(f64::from(scale) / 100.0);
+    if move_to_spot(&window, &spot) {
+    } else if let Some(saved) = saved {
         let at = popout::place(saved, &work_areas(&window));
         let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
     } else if let Some(m) = window.primary_monitor().ok().flatten() {
@@ -1818,7 +1935,40 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
             area.position.y + area.size.height as i32 - size.height as i32 - (80.0 * scale) as i32;
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
-    window.show().map_err(|e| e.to_string())
+    Ok(()) // `pill_fit` shows it once the page has measured itself
+}
+
+/// Size the pill window to what the page measured (CSS px), keeping its centre, then show it.
+#[tauri::command]
+async fn pill_fit(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(PILL) else {
+        return Ok(());
+    };
+    let (spot, scale) = {
+        let s = app.state::<Keel>().settings.lock().unwrap().clone();
+        (s.pill_spot, s.pill_scale)
+    };
+    let k = window.scale_factor().map_err(|e| e.to_string())? * f64::from(scale) / 100.0;
+    let size = PhysicalSize::new((width * k).ceil() as u32, (height * k).ceil() as u32);
+    let (p, old) = (
+        window.outer_position().map_err(|e| e.to_string())?,
+        window.outer_size().map_err(|e| e.to_string())?,
+    );
+    let cur = popout::Rect {
+        x: p.x,
+        y: p.y,
+        width: old.width,
+        height: old.height,
+    };
+    let _ = window.set_size(size);
+    if let Some((area, margin, dist)) = floating_area(&window) {
+        let (x, y) = popout::refit(cur, (size.width, size.height), area, &spot, margin, dist);
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    if !window.is_visible().unwrap_or(true) {
+        let _ = window.show();
+    }
+    Ok(())
 }
 
 /// Close the pill, keeping where it was so it opens there next time.
@@ -2234,6 +2384,42 @@ fn set_preference(
                 let _ = window.set_always_on_top(on);
             }
         }
+        "pill_spot" | "now_spot" => {
+            let v = one_of(&value, &SPOTS, "position")?;
+            let label = if key == "pill_spot" { PILL } else { CURRENT };
+            if let Some(window) = app.get_webview_window(label) {
+                move_to_spot(&window, &v);
+            }
+            keel.update(|s| {
+                if key == "pill_spot" {
+                    s.pill_spot = v
+                } else {
+                    s.now_spot = v
+                }
+            })?
+        }
+        "pill_scale" | "now_scale" => {
+            let n = value
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| SCALES.contains(n))
+                .ok_or("Use 80, 100, 125 or 150.")?;
+            if key == "pill_scale" {
+                keel.update(|s| s.pill_scale = n)?;
+                if app.get_webview_window(PILL).is_some() {
+                    close_pill(&app);
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = pill_open(handle).await;
+                    });
+                }
+            } else {
+                keel.update(|s| s.now_scale = n)?;
+                if let Some(window) = app.get_webview_window(CURRENT) {
+                    let _ = window.set_zoom(f64::from(n) / 100.0);
+                }
+            }
+        }
         "keel_on_top" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.keel_on_top = on)?;
@@ -2627,6 +2813,11 @@ fn main() {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            if matches!(event, WindowEvent::Moved(_))
+                && (window.label() == PILL || window.label() == CURRENT)
+            {
+                snap_after_drop(window);
+            }
             // Alt+F4 on the pop-out timer: remember its spot. Either way it closes, and the
             // main window takes the clock back.
             if window.label() == TIMER {
@@ -2653,6 +2844,7 @@ fn main() {
             add_task,
             quickadd_open,
             pill_open,
+            pill_fit,
             pill_close,
             quickadd_state,
             quickadd_done,
