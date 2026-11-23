@@ -58,7 +58,7 @@ export function calendarTile(s: TodayScreen): HTMLElement {
     grid,
     h("div", { class: "day-detail" },
       h("b", {}, picked === todayKey ? "Today" : fmtDue.format(parseIso(picked))),
-      due.length ? due.map((t) => h("span", {}, "• ", t.text)) : h("span", { class: "faint" }, "Nothing due."),
+      due.length ? h("div", { class: "day-due", "data-fit": "1" }, due.map((t) => h("span", {}, "• ", t.text))) : h("span", { class: "faint" }, "Nothing due."),
       habits?.length ? h("span", { class: "muted" }, `Habits: ${habits.filter((x) => x.done).length} of ${habits.length} done`) : null),
     h("p", { class: "faint cal-note", style: "font-size:11.5px;margin-top:10px" }, historyError ? `Habit history failed: ${historyError}` : "Shade: habits done that day. Dot: something due."));
 }

@@ -210,6 +210,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .month .cal-grid button.heat4 { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .month .cal-grid button.picked { box-shadow: inset 0 0 0 1.5px var(--text); }
 .day-detail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.day-due { display: flex; flex-direction: column; gap: 6px; }
 
 /* ---------- Consistency (GitHub style) ---------- */
 .gh-wrap { overflow-x: auto; padding-bottom: 4px; }
@@ -693,7 +694,7 @@ input, textarea, [contenteditable] { caret-color: var(--accent); }
   #board .grid-stack-item:not([gs-id="tasks"]) .tile-head { min-height: 24px; margin-bottom: 8px; }
 }
 /* Calendar: one week when short, the month when tall. */
-@container (max-height: 420px) { .cal-note { display: none; } .month .cal-grid button { height: 27px; } }
+@container (max-height: 420px) { .cal-note { display: none; } .month .cal-grid button { height: 25px; } }
 @container (max-height: 330px) { .col-cal .cal-grid button:not(.wk) { display: none; } }
 @container (max-height: 420px) { .sess-note { display: none; } }
 @container (max-height: 320px) { .cons-figs, .cons-habits, .cons-foot { display: none; } }
