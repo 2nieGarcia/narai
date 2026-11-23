@@ -5,6 +5,7 @@ import { h, ic, type Child } from "./ui/dom.js";
 import { fmtTop, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepAnchor, keepSideways, layoutSegs, pickAnchor, requestSwap } from "./ui/motion.js";
 import { closePop } from "./ui/pop.js";
+import { fitCards, watchCards } from "./ui/fit.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
 import type { GridStack as GridStackApi, GridStackNode } from "gridstack";
 import type { CardId, Prefs, Screen, TodayScreen } from "./types.js";
@@ -74,7 +75,9 @@ export const view: {
   millerEnd: boolean;
   /** Dashboard layout edit mode: cards can be moved, resized and hidden. */
   editLayout: boolean;
-} = { drawer: false, dialog: null, millerEnd: false, editLayout: false };
+  /** The card shown whole in a pop-out (the "+N more" button), or null. */
+  expand: CardId | null;
+} = { drawer: false, dialog: null, millerEnd: false, editLayout: false, expand: null };
 
 // ---------- commands ----------
 /** Run a command that answers with a Screen. On failure: an error toast, then the latest state. */
@@ -221,6 +224,32 @@ document.addEventListener("keydown", (e) => {
   render();
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !view.expand || view.dialog || view.drawer) return;
+  view.expand = null;
+  render();
+});
+
+/** The whole card in a dialog, rebuilt on every render so it stays live. No fit pass runs inside it. */
+function cardPop(s: TodayScreen): Node[] | null {
+  const def = view.expand ? CARDS[view.expand] : null;
+  const tile = def?.tile(s);
+  if (!def || !tile) {
+    view.expand = null;
+    return null;
+  }
+  const close = (): void => {
+    view.expand = null;
+    render();
+  };
+  return [
+    h("div", { class: "scrim", onclick: close }),
+    h("div", { class: "dialog card-pop", role: "dialog", "aria-modal": "true", "aria-label": def.title },
+      h("button", { class: "btn icon card-pop-x", "aria-label": "Close", onclick: close }, ic("x")),
+      tile),
+  ];
+}
+
 function layoutTray(s: TodayScreen): HTMLElement {
   const hidden = s.prefs.cards.filter((c) => !c.visible);
   return h("div", { class: "card-tray" },
@@ -274,12 +303,15 @@ export function render(): void {
         h("div", { id: "live", class: "sr", "aria-live": "polite" }),
         h("div", { class: "root-drop", "data-bucket-drop": "" }, ic("folder", 15), "Drop here to move it to the top level"),
         view.drawer && settingsDrawer(s),
+        cardPop(s), // before view.dialog, so a dialog opened from inside the pop-out stacks above it
         view.dialog,
       ];
   grid?.destroy(false);
   grid = null;
   root.replaceChildren(...(kids.flat(Infinity as 1) as (Node | string | false | null | undefined)[]).filter((k): k is Node | string => !!k));
   mountGrid(); // before anything below measures positions
+  fitCards();
+  watchCards();
   restorePillToast();
 
   // A settings change re-renders the drawer: keep its scroll and don't replay the slide-in.

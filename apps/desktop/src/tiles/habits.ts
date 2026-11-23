@@ -51,7 +51,7 @@ function todayRows(s: TodayScreen): HTMLElement {
   if (!rows.length) {
     return h("p", { class: "muted" }, "Nothing scheduled today. ", writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, "Add a habit"));
   }
-  return h("ul", { class: "list" }, rows.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}`, "data-flip": "h:" + hb.slug },
+  return h("ul", { class: "list", "data-fit": "1" }, rows.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}`, "data-flip": "h:" + hb.slug },
     h("span", { class: "time" }, hb.time ?? "any"),
     h("span", { class: "check round" },
       h("input", { type: "checkbox", checked: hb.done, disabled: !writable, "aria-label": hb.name, onchange: (e) => setHabit(s, hb, e.target.checked) }),
@@ -109,10 +109,6 @@ export function habitsTile(s: TodayScreen): HTMLElement {
       h("div", { class: "habit-actions" },
         writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, ic("plus", 14), "New"),
         h("button", { class: "btn ghost sm", onclick: () => void openAll() }, "All habits"))),
-    // Shown instead of the rows when the card is short (see "Card grid" in style.css).
-    h("div", { class: "habits-sum" },
-      h("span", { class: "mono" }, `${done}/${habits.length}`),
-      h("span", { class: "hs-dots", "aria-hidden": "true" }, habits.map((x) => h("i", { class: x.done ? "on" : "" })))),
     todayRows(s));
 }
 

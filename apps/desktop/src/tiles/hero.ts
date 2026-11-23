@@ -211,6 +211,7 @@ export function goalTile(s: TodayScreen): HTMLElement {
   return h("section", { class: "tile", "aria-label": "Daily goal" },
     h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
     h("div", { class: "goal-num", id: "goal-num" }, ""),
+    h("div", { class: "track goal-bar", id: "goal-track" }, h("i")), // shown instead of the dots when the card is short
     h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
       h("input", {
         class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
@@ -264,6 +265,8 @@ export function paintClocks(): void {
   setDigits(byId("goal-num"), remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`);
   const word = byId("goal-word");
   if (word) word.textContent = remain > 0 ? "remaining of" : "over your";
+  const bar = byId("goal-track")?.firstElementChild;
+  if (bar instanceof HTMLElement) bar.style.width = `${Math.min(100, (total / goal) * 100)}%`;
   const on = Math.floor(total / (15 * 60000));
   [...(byId("goal-dots")?.children ?? [])].forEach((d, i) => d.classList.toggle("on", i < on));
 }

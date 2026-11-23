@@ -43,7 +43,7 @@ export function eventsTile(s: TodayScreen): HTMLElement | null {
   return h("section", { class: "tile", "aria-label": "Today's events" },
     h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Today's events")),
     data.events.length
-      ? h("ul", {}, data.events.map((e) => h("li", {}, `${when(e)} ${e.title}`)))
+      ? h("ul", { "data-fit": "1" }, data.events.map((e) => h("li", {}, `${when(e)} ${e.title}`)))
       : h("p", { class: "faint" }, "No events today."),
     data.offline && h("p", { class: "faint", style: "font-size:11.5px;margin-top:10px" }, "Calendar offline"));
 }
