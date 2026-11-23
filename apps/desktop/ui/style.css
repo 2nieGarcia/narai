@@ -574,11 +574,9 @@ body.timer { height: 100vh; margin: 0; overflow: hidden; user-select: none; box-
 .tcore { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; max-width: 100%; text-align: center; transition: transform 160ms ease-out; }
 body.timer:hover .tcore, body.timer:focus-within .tcore { transform: translateY(-18px); }
 .tstate { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
-.run .tstate { color: var(--accent); }
 .pause .tstate { color: var(--warn); }
-.tclock { margin: 0; display: flex; align-items: baseline; font: 300 min(calc(84vw / (var(--n, 4) * 0.56)), 38vh)/1 "Segoe UI Variable Display", var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -0.035em; color: var(--text); transition: color 200ms; }
+.tclock { margin: 0; display: flex; gap: 0.26em; font: 700 min(23vw, 46vh)/1 "Bahnschrift", "DIN Alternate", "Arial Narrow", var(--sans); font-stretch: 75%; font-variant-numeric: tabular-nums; color: var(--accent); transition: color 200ms; }
 .pause .tclock { color: var(--muted); }
-.tsec { margin-left: 0.04em; font-size: 0.55em; color: var(--muted); }
 .tsub { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .tsub.warn { color: var(--warn); }
 .tbar { position: absolute; left: 16px; right: 16px; bottom: 14px; height: 3px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -593,7 +591,7 @@ body.timer:hover .tcore, body.timer:focus-within .tcore { transform: translateY(
 @media (max-aspect-ratio: 13/10) {
   .tring { display: block; }
   .tbar { display: none; }
-  .tclock { font-size: min(calc(64vmin / (var(--n, 4) * 0.56)), 28vmin); }
+  .tclock { font-size: 16vmin; }
   .tsub { max-width: 60vmin; }
 }
 .tctl { position: absolute; left: 50%; bottom: 10px; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card-2); box-shadow: var(--pop); opacity: 0; transform: translate(-50%, 6px); transition: opacity 160ms ease-out, transform 160ms ease-out; }

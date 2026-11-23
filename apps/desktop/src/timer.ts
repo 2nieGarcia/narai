@@ -37,12 +37,11 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 const elapsed = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
 
-/** Time left when counting down, time so far when counting up. With hours showing, the seconds sit back. */
-function shown(f: Focus): [string, string] {
+/** Time left when counting down, time so far when counting up, as hours, minutes, seconds pairs. */
+function shown(f: Focus): string[] {
   const ms = f.planned_minutes === null ? elapsed(f) : stopped(f) ? f.remaining_ms : endsAt - Date.now();
   const t = Math.max(0, f.planned_minutes === null ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
-  const s = `:${pad(t % 60)}`;
-  return t >= 3600 ? [`${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60)}`, s] : [`${Math.floor(t / 60)}${s}`, ""];
+  return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map(pad);
 }
 
 const hm = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`);
@@ -55,11 +54,7 @@ function tick(): void {
   const f = focus;
   const clock = document.getElementById("clock");
   if (!f || !clock) return;
-  const [big, sec] = shown(f);
-  clock.firstElementChild!.textContent = big;
-  clock.lastElementChild!.textContent = sec;
-  // The clock fills the width it has: a font size from the number of characters showing.
-  clock.style.setProperty("--n", String(big.length + sec.length * 0.6));
+  shown(f).forEach((v, i) => { const c = clock.children[i]; if (c) c.textContent = v; });
   // Count-down: the share of the lock-in done. Count-up: the share of the current hour.
   const e = elapsed(f);
   const p = f.planned_minutes === null ? (e % 3600000) / 3600000 : Math.min(1, e / (f.planned_minutes * 60000));
@@ -132,8 +127,9 @@ function render(): void {
   root.replaceChildren(
     ring,
     h("div", { class: "tcore" },
-      h("p", { class: "tstate" }, word),
-      h("p", { class: "tclock", id: "clock", role: "timer" }, h("span", {}), h("span", { class: "tsec" })),
+      // Only a pause gets a word: a running clock says enough by moving.
+      stopped(f) && h("p", { class: "tstate" }, word),
+      h("p", { class: "tclock", id: "clock", role: "timer" }, h("span", {}), h("span", {}), h("span", {})),
       subject && h("p", { class: `tsub ${f.nudge !== null ? "warn" : ""}` }, subject)),
     h("i", { class: "tbar", "aria-hidden": "true" }, h("b")),
     h("div", { class: "tctl" },
