@@ -1761,7 +1761,7 @@ fn mouse_down() -> bool {
     false
 }
 
-/// After a drag ends (no move for 300 ms and the button up), snap the pill or Now window to a
+/// After a drag ends (no move for 60 ms and the button up), snap the pill or Now window to a
 /// near spot. Each move bumps a counter so only the last move's thread acts.
 fn snap_after_drop(window: &tauri::Window) {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -1771,9 +1771,9 @@ fn snap_after_drop(window: &tauri::Window) {
     let mine = slot.fetch_add(1, Ordering::SeqCst) + 1;
     let app = window.app_handle().clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(60));
         while mouse_down() {
-            std::thread::sleep(Duration::from_millis(150));
+            std::thread::sleep(Duration::from_millis(30));
         }
         if slot.load(Ordering::SeqCst) != mine {
             return;
