@@ -71,6 +71,8 @@ export interface Prefs {
   keel_on_top: boolean;
   week_start: "mon" | "sun";
   priority_buckets: string[];
+  /** Bucket the user is working in: null = none, "" = root Tasks. */
+  current_bucket: string | null;
   /** iCal feed URLs (secret addresses). */
   calendars: string[];
   /** System-wide shortcuts, e.g. "Ctrl+Alt+K"; "" = off. */

@@ -1,6 +1,7 @@
-// Quick-add pill: keyboard only. Type a task; "/word" picks a bucket or a due day; Tab or the
-// arrow keys switch bucket; Enter adds; Escape (or the shortcut again) closes.
+// Quick-add pill: keyboard only. Type a task; "/word" picks a bucket or a due day; Tab opens the
+// bucket picker, the arrow keys step through buckets; Enter adds; Escape (or the shortcut again) closes.
 import "./theme.js";
+import { openBucketTree } from "./ui/bucket-tree.js";
 
 const text = document.getElementById("text") as HTMLInputElement;
 const chip = document.getElementById("bucket") as HTMLElement;
@@ -198,6 +199,19 @@ text.addEventListener("keydown", async (e) => {
     if (!open) return void close();
     dismissed = true;
     return refresh();
+  }
+  if (e.key === "Tab" && !e.shiftKey && !open) {
+    e.preventDefault();
+    return openBucketTree({
+      anchor: chip,
+      buckets: buckets.filter((b) => b !== ""),
+      current: parse().bucket,
+      allowNone: false,
+      onPick: (b) => {
+        picked = b ?? "";
+        paint();
+      },
+    });
   }
   if (e.key === "Tab" || e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
