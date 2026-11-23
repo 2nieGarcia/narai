@@ -591,7 +591,7 @@ body.timer:hover .tcore, body.timer:focus-within .tcore { transform: translateY(
 @media (max-aspect-ratio: 13/10) {
   .tring { display: block; }
   .tbar { display: none; }
-  .tclock { font-size: 16vmin; }
+  .tclock { font-size: 18vmin; }
   .tsub { max-width: 60vmin; }
 }
 .tctl { position: absolute; left: 50%; bottom: 10px; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card-2); box-shadow: var(--pop); opacity: 0; transform: translate(-50%, 6px); transition: opacity 160ms ease-out, transform 160ms ease-out; }
