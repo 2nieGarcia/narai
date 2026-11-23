@@ -46,7 +46,7 @@ export function taskRow(t: Task, card: boolean): HTMLElement {
     !t.done && w && h("button", { class: "grip", "aria-label": `Move ${t.text}. Alt and the arrow keys move it.`, title: "Drag to move · Alt + arrows", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
     chk(t.done, t.text, (v) => void setDone(t, v), "", !w),
     h("div", { class: "body" },
-      h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = open ? null : key; render(); } }, t.text),
+      open && w && !t.done ? nameEdit(t) : h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = open ? null : key; render(); } }, t.text),
       h("span", { class: "sub" },
         !t.done && (!byDue || card) && dueTag(t.due),
         (byDue || t.done) && t.bucket && h("span", { class: "tag" }, pretty(t.bucket)),
@@ -54,40 +54,42 @@ export function taskRow(t: Task, card: boolean): HTMLElement {
       open && peek(t)));
 }
 
-/** The opened task: name, date, steps (drag to reorder), delete. */
-function peek(t: Task): HTMLElement {
-  const w = isWritable();
-  const key = openKey(t);
-  // A textarea so a long name wraps instead of hiding; Enter still finishes the edit.
-  const title = h("textarea", { class: "title-in", rows: 1, readOnly: !w, "aria-label": "Task name",
+/** The open task's name, edited where it sits: a textarea so a long name wraps. Enter saves, Esc closes. */
+function nameEdit(t: Task): HTMLElement {
+  return h("textarea", { class: "tname-in", rows: 1, "aria-label": "Task name",
     onchange: (e) => void renameTask(t, e.target.value.trim().replace(/\s*\n\s*/g, " ")),
     onkeydown: (e) => {
       if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
       if (e.key === "Escape") { st.open = null; render(); }
     } }, t.text);
-  const stepIn = h("input", { class: "input", placeholder: "Add a step, then Enter", "aria-label": "New step", style: "flex:1;height:30px",
+}
+
+/** The opened task under its name: steps (drag to reorder), then one line of date, new step, delete, close. */
+function peek(t: Task): HTMLElement {
+  const w = isWritable();
+  const key = openKey(t);
+  const stepIn = h("input", { class: "input", placeholder: "Add a step", "aria-label": "New step, then Enter",
     onkeydown: (e) => {
       const v = e.target.value.trim();
       if (e.key === "Enter" && v) { st.focusStep = key; void addStep(t, v); }
+      if (e.key === "Escape") { st.open = null; render(); }
     } });
   if (st.focusStep === key) {
     st.focusStep = null;
     queueMicrotask(() => stepIn.focus());
   }
   return h("div", { class: "peek" },
-    title,
-    h("div", { class: "peek-row" }, h("span", { class: "peek-label" }, "Due"),
-      duePicker(t.due, dueCtx(!w), (k) => void setDue(t, k))),
     t.steps.length > 0 && h("ul", { class: "dnd-list steps-dnd", "data-kind": "step", "data-task": taskId(t), "aria-label": "Steps" }, t.steps.map((s, i) =>
       h("li", { class: `srow ${s.done ? "done" : ""}`, "data-drag": dragAttr("step"), "data-id": i },
         h("span", { class: "grip sm", "aria-hidden": "true" }, ic("grip", 12)),
         chk(s.done, s.text, (v) => void setStep(t, s.text, v), "sm", !w),
         h("span", { class: "stext" }, s.text),
         w && h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => void deleteStep(t, s.text) }, ic("x", 12))))),
-    w && h("div", { style: "display:flex;gap:6px" }, stepIn),
-    w && h("div", { class: "peek-foot" },
-      h("button", {
-        class: "btn sm danger",
+    h("div", { class: "peek-acts" },
+      duePicker(t.due, dueCtx(!w), (k) => void setDue(t, k)),
+      w && stepIn,
+      w && h("button", {
+        class: "btn icon del", "aria-label": "Delete task", title: "Delete task",
         onclick: (e: Event) => askAt(e.currentTarget as HTMLElement, {
           title: `Delete “${t.text}”?`,
           detail: t.steps.length ? `Its ${t.steps.length} ${t.steps.length === 1 ? "step goes" : "steps go"} too.` : undefined,
@@ -95,7 +97,8 @@ function peek(t: Task): HTMLElement {
           danger: true,
           onConfirm: () => void deleteTask(t),
         }),
-      }, ic("trash", 14), "Delete")));
+      }, ic("trash", 14)),
+      h("button", { class: "btn icon", "aria-label": "Close", title: "Close (Esc)", onclick: () => { st.open = null; render(); } }, ic("up", 14))));
 }
 
 /** "+ New task" at the end of a group; the new task gets that group's bucket or date. */
