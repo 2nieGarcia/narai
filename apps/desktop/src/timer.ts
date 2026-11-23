@@ -37,12 +37,12 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 const elapsed = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
 
-/** Time left when counting down, time so far when counting up, split so the seconds can sit back. */
+/** Time left when counting down, time so far when counting up. With hours showing, the seconds sit back. */
 function shown(f: Focus): [string, string] {
   const ms = f.planned_minutes === null ? elapsed(f) : stopped(f) ? f.remaining_ms : endsAt - Date.now();
   const t = Math.max(0, f.planned_minutes === null ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
   const s = `:${pad(t % 60)}`;
-  return t >= 3600 ? [`${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60)}`, s] : [String(Math.floor(t / 60)), s];
+  return t >= 3600 ? [`${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60)}`, s] : [`${Math.floor(t / 60)}${s}`, ""];
 }
 
 const hm = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`);
@@ -110,7 +110,8 @@ function render(): void {
   const [word, tone] = status(f);
   const head = h("header", { class: "thead" }, h("span", { class: `tstate ${tone}` }, word), close);
   if (asking) {
-    root.replaceChildren(head, question(f));
+    // The question needs the whole window when it is small; the header comes back with the clock.
+    root.replaceChildren(question(f));
     return;
   }
   const pick = h("button", {

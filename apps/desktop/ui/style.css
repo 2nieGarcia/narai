@@ -175,6 +175,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .btn.bad:hover { filter: brightness(1.08); }
 .btn.quiet-bad { margin-right: auto; padding: 0 8px; background: transparent; border-color: transparent; color: var(--bad); }
 .btn.quiet-bad:hover { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.ask .btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 .lb-list { list-style: none; margin: 0; padding: 4px; max-height: 300px; overflow: auto; min-width: 210px; }
 .lb-opt { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
@@ -589,6 +590,8 @@ body.timer { height: 100vh; margin: 0; overflow: hidden; user-select: none; box-
 .tprog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform 250ms linear; }
 .tempty { flex: 1; display: grid; place-items: center; margin: 0; color: var(--muted); }
 body.timer .ask { width: auto; margin: auto 0; padding: 0; }
+@media (max-height: 170px) { body.timer .ask-detail { display: none; } body.timer .ask-acts { margin-top: 8px; } }
+@media (max-width: 250px) { body.timer .ask-acts .btn { padding: 0 8px; font-size: 12.5px; } }
 @media (max-width: 250px) { .tacts .tl { display: none; } }
 @media (max-height: 170px) { .tmeta { display: none; } .tacts .btn { height: 32px; } }
 
