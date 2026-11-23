@@ -647,3 +647,4 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 .bt-go { margin-left: auto; padding: 0 6px; border-radius: 4px; color: var(--muted); }
 .bt-go:hover { background: var(--line-2); color: var(--text); }
 .bt-back { margin-bottom: 2px; border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; color: var(--muted); }
+.qa .bt-pop { box-shadow: none; max-height: 180px; }
