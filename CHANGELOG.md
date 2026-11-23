@@ -26,6 +26,12 @@
   button opens the whole card in a pop-out (the calendar's due list too), the calendar shrinks to a week, and the consistency grid
   shrinks its cells. The session rhythm text no longer stretches, and scrollbars are slimmer and only
   show while you scroll or hover. Tasks still scrolls. ([#55](https://github.com/2nieGarcia/keel/issues/55))
+- Every "are you sure?" (stop a lock-in, delete a task, bucket, session or archived habit) is one panel
+  next to the button you pressed. The buttons say what they do, and focus starts on Keep when the
+  action can't be undone. ([#57](https://github.com/2nieGarcia/keel/issues/57))
+- The pop-out timer was redone: the clock fills the window at any size, the bucket is a small chip you
+  can change, Pause and Stop are full-size buttons, Space pauses, and a count-down shows a thin
+  progress line. ([#58](https://github.com/2nieGarcia/keel/issues/58))
 
 ## 0.4.2 beta — November 2026
 
