@@ -673,7 +673,7 @@ input, textarea, [contenteditable] { caret-color: var(--accent); }
   #board .grid-stack-item:not([gs-id="tasks"]) .tile-head { min-height: 24px; margin-bottom: 8px; }
 }
 /* Calendar: one week when short, the month when tall. */
-@container (max-height: 420px) { .cal-note { display: none; } }
+@container (max-height: 420px) { .cal-note { display: none; } .month .cal-grid button { height: 27px; } }
 @container (max-height: 330px) { .col-cal .cal-grid button:not(.wk) { display: none; } }
 @container (max-height: 420px) { .sess-note { display: none; } }
 @container (max-height: 320px) { .cons-figs, .cons-habits, .cons-foot { display: none; } }
