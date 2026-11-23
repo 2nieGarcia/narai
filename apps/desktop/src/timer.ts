@@ -1,7 +1,10 @@
-// The pop-out lock-in timer: a big clock with pause, resume and stop. The session lives in Rust;
-// this page only shows it, and follows `focus-changed` so it matches the main window.
-// The finish chime plays in the main window only, so it sounds once.
+// The pop-out lock-in timer (#58): the clock first, sized to the window, then what the lock-in is
+// for and two real buttons. The session lives in Rust; this page only shows it, and follows
+// `focus-changed` so it matches the main window. The finish chime plays in the main window only.
 import "./theme.js";
+import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
+import { askPanel, type Ask } from "./ui/confirm.js";
+import { h, ic } from "./ui/dom.js";
 
 interface Focus {
   label: string | null;
@@ -21,56 +24,41 @@ let focus: Focus | null = null;
 let endsAt = 0;
 /** When the last answer arrived; count-up time is measured from here. */
 let anchorAt = 0;
-let confirmingStop = false;
+/** The stop question showing, if any: log or not, then "really throw it away?". */
+let asking: null | "stop" | "discard" = null;
+/** Bucket paths for the picker, fetched once ("" = root Tasks). */
+let buckets: string[] | null = null;
 
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   return window.__TAURI__.core.invoke<T>(cmd, args);
 }
 
-function button(text: string, onclick: () => void, primary = false): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.textContent = text;
-  b.onclick = onclick;
-  if (primary) b.className = "primary";
-  return b;
-}
-
-function line(cls: string, text: string): HTMLParagraphElement {
-  const p = document.createElement("p");
-  p.className = cls;
-  p.textContent = text;
-  return p;
-}
-
-function clock(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return total >= 3600
-    ? `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`
-    : `${Math.floor(total / 60)}:${pad(total % 60)}`;
-}
-
+const pad = (n: number): string => String(n).padStart(2, "0");
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
+const elapsed = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
 
-/** Time left when counting down, time so far when counting up. */
-function shown(f: Focus): string {
-  if (f.planned_minutes === null) return clock(f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt));
-  return clock(stopped(f) ? f.remaining_ms : endsAt - Date.now());
+/** Time left when counting down, time so far when counting up, split so the seconds can sit back. */
+function shown(f: Focus): [string, string] {
+  const ms = f.planned_minutes === null ? elapsed(f) : stopped(f) ? f.remaining_ms : endsAt - Date.now();
+  const t = Math.max(0, f.planned_minutes === null ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
+  const s = `:${pad(t % 60)}`;
+  return t >= 3600 ? [`${Math.floor(t / 3600)}:${pad(Math.floor(t / 60) % 60)}`, s] : [String(Math.floor(t / 60)), s];
 }
 
-/** Bucket paths for the picker, fetched once ("" = root Tasks). */
-let buckets: string[] | null = null;
+const hm = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`);
 
-/** Which bucket the lock-in is for; switching keeps the clock running. */
-function bucketPicker(f: Focus): HTMLSelectElement {
-  const sel = document.createElement("select");
-  sel.className = "bucket-pick";
-  sel.ariaLabel = "Bucket";
-  sel.add(new Option("No bucket", "\u0000", false, f.bucket === null));
-  for (const b of ["", ...(buckets ?? [])]) sel.add(new Option(b ? b.replaceAll("/", " › ") : "Tasks", b, false, f.bucket === b));
-  // focus_bucket sends focus-changed, which reloads this page.
-  sel.onchange = () => void invoke("focus_bucket", { bucket: sel.value === "\u0000" ? null : sel.value });
-  return sel;
+/** Paint the clock and the progress line; runs every 250 ms. */
+function tick(): void {
+  const f = focus;
+  const clock = document.getElementById("clock");
+  if (!f || !clock) return;
+  const [big, sec] = shown(f);
+  clock.firstElementChild!.textContent = big;
+  clock.lastElementChild!.textContent = sec;
+  // The clock fills the width it has: a font size from the number of characters showing.
+  clock.style.setProperty("--n", String(big.length + sec.length * 0.6));
+  const bar = document.getElementById("tprog");
+  if (bar && f.planned_minutes !== null) bar.style.transform = `scaleX(${Math.min(1, elapsed(f) / (f.planned_minutes * 60000))})`;
 }
 
 async function load(): Promise<void> {
@@ -78,60 +66,87 @@ async function load(): Promise<void> {
   focus = await invoke<Focus | null>("focus_status");
   anchorAt = Date.now();
   if (focus) endsAt = anchorAt + focus.remaining_ms;
+  else asking = null;
   render();
 }
 
 /** Run a focus command; `focus-changed` brings the new state to both windows. */
 function act(cmd: string): void {
-  confirmingStop = false;
+  asking = null;
   invoke(cmd).catch(() => undefined).finally(load);
 }
 
-function render(): void {
-  if (!focus) {
-    root.replaceChildren(line("meta", "No lock-in running."));
-    return;
-  }
-  const f = focus;
-  const time = line("clock", shown(f));
-  time.id = "clock";
-  time.setAttribute("role", "timer");
-  const controls = document.createElement("div");
-  controls.className = "row";
-  if (confirmingStop) {
-    controls.append(
-      line("meta", "Stop now? Log the minutes you did, or throw this session away."),
-      button("Keep going", () => { confirmingStop = false; render(); }, true),
-      button("Stop and log", () => act("focus_stop")),
-      button("Stop, don't log", () => act("focus_discard")),
-    );
-  } else {
-    controls.append(
-      stopped(f) ? button("Resume", () => act("focus_resume"), true) : button("Pause", () => act("focus_pause")),
-      button("Stop", () => { confirmingStop = true; render(); }),
-    );
-  }
-  const close = button("×", () => invoke("timer_close"));
-  close.className = "icon close";
-  close.ariaLabel = "Put the timer back in the main window";
-  close.title = "Back to the main window";
-  const parts: (HTMLElement | false)[] = [
-    close,
-    line("focus-label", f.label ?? (f.planned_minutes === null ? "Counting up" : "Locked in")),
-    bucketPicker(f),
-    time,
-    stopped(f) && line("meta", f.drift_paused ? "Paused while you drifted" : "Paused"),
-    f.nudge !== null && line("meta", "Keel is asking something in the main window."),
-    controls,
-  ];
-  root.replaceChildren(...parts.filter((p): p is HTMLElement => p !== false));
+function status(f: Focus): [string, string] {
+  if (f.drift_paused) return ["Paused while you drifted", "pause"];
+  if (f.paused) return ["Paused", "pause"];
+  return [f.planned_minutes === null ? "Counting up" : "Locked in", "run"];
 }
 
-setInterval(() => {
-  const time = document.getElementById("clock");
-  if (time && focus && !stopped(focus)) time.textContent = shown(focus);
-}, 250);
+/** The stop question, inline: this window is too small for a popover. */
+function question(f: Focus): HTMLElement {
+  const m = Math.floor(elapsed(f) / 60000);
+  const back = (): void => { asking = null; render(); };
+  const a: Ask = asking === "discard"
+    ? { title: `Throw away ${hm(m)}?`, detail: "Nothing gets logged. This can't be undone.", confirm: "Throw away", danger: true, cancel: "Keep going", onConfirm: () => act("focus_discard"), onCancel: back }
+    : {
+        title: "Stop the lock-in?",
+        detail: m > 0 ? `${hm(m)} so far.` : "Less than a minute so far, so nothing gets logged.",
+        confirm: m > 0 ? `Log ${hm(m)}` : "Stop",
+        cancel: "Keep going",
+        onConfirm: () => act("focus_stop"),
+        onCancel: back,
+        extra: m > 0 ? { label: "Don't log", onClick: () => { asking = "discard"; render(); } } : undefined,
+      };
+  return askPanel(a);
+}
 
+function render(): void {
+  const close = h("button", { class: "btn icon tclose", "aria-label": "Put the timer back in the main window", title: "Back to the main window", onclick: () => void invoke("timer_close") }, ic("x", 14));
+  const f = focus;
+  if (!f) {
+    root.replaceChildren(h("header", { class: "thead" }, h("span", { class: "tstate" }, "Keel"), close), h("p", { class: "tempty" }, "No lock-in running."));
+    return;
+  }
+  const [word, tone] = status(f);
+  const head = h("header", { class: "thead" }, h("span", { class: `tstate ${tone}` }, word), close);
+  if (asking) {
+    root.replaceChildren(head, question(f));
+    return;
+  }
+  const pick = h("button", {
+    class: "tbucket", "aria-haspopup": "listbox", title: "The bucket this lock-in is for",
+    onclick: () => openBucketTree({ anchor: pick, buckets: buckets ?? [], current: f.bucket, allowNone: true, onPick: (b) => void invoke("focus_bucket", { bucket: b }) }),
+  }, h("span", { class: "tbl" }, bucketLabel(f.bucket)), ic("chev", 12));
+  const pauseBtn = stopped(f)
+    ? h("button", { class: "btn accent", onclick: () => act("focus_resume") }, ic("play", 14), h("span", { class: "tl" }, "Resume"))
+    : h("button", { class: "btn", onclick: () => act("focus_pause") }, ic("pause", 14), h("span", { class: "tl" }, "Pause"));
+  root.replaceChildren(
+    head,
+    h("p", { class: `tclock ${tone}`, id: "clock", role: "timer" }, h("span", {}), h("span", { class: "tsec" })),
+    h("div", { class: "tmeta" },
+      f.nudge !== null
+        ? h("span", { class: "tnudge" }, "Keel is asking something in the main window.")
+        : [f.label && h("span", { class: "tlabel" }, f.label), pick]),
+    h("div", { class: "tacts" }, pauseBtn,
+      h("button", { class: "btn", onclick: () => { asking = "stop"; render(); } }, ic("stop", 14), h("span", { class: "tl" }, "Stop"))),
+    ...(f.planned_minutes !== null ? [h("i", { class: "tprog", id: "tprog", "aria-hidden": "true" })] : []),
+  );
+  tick();
+}
+
+// Space pauses and resumes; Esc backs out of the stop question.
+addEventListener("keydown", (e) => {
+  if (!focus) return;
+  if (e.key === "Escape" && asking) {
+    asking = null;
+    render();
+  } else if (e.key === " " && !asking && !(e.target instanceof HTMLButtonElement)) {
+    e.preventDefault();
+    act(stopped(focus) ? "focus_resume" : "focus_pause");
+  }
+});
+
+setInterval(tick, 250);
 window.__TAURI__.event.listen("focus-changed", () => load());
 window.__TAURI__.event.listen("focus-finished", () => load());
 

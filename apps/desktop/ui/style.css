@@ -565,17 +565,31 @@ summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
 .welcome .pick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .welcome .pick:last-child { border-bottom: 0; }
 
-/* ---------- Pop-out timer window ---------- */
-body.timer { height: 100vh; overflow: hidden; display: grid; place-items: center; text-align: center; user-select: none; border: 1px solid var(--line-2); background: var(--bg); }
-#timer { max-width: none; width: 100%; padding: 8px 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-body.timer .clock { font: 400 min(19vw, 48vh)/1 var(--mono); font-variant-numeric: tabular-nums; margin: 0; }
-body.timer .focus-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-body.timer .meta { color: var(--muted); margin: 0; font-size: 13px; }
-body.timer .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; margin: 8px 0 0; padding: 0; border: 0; }
-body.timer .close { position: fixed; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 18px; }
-body.timer .close:hover { background: var(--hover); color: var(--text); }
-body.timer button:not(.close) { height: 34px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font-weight: 600; }
-body.timer button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* ---------- Pop-out timer window (#58): the clock first, sized by the window ---------- */
+body.timer { height: 100vh; margin: 0; overflow: hidden; user-select: none; box-sizing: border-box; background: var(--card); border: 1px solid var(--line-2); }
+#timer { position: relative; height: 100%; box-sizing: border-box; max-width: none; padding: 10px 14px 14px; display: flex; flex-direction: column; }
+.thead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.tstate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.tstate.run { color: var(--accent); }
+.tstate.pause { color: var(--warn); }
+.tclose { width: 26px; height: 26px; margin-right: -6px; }
+/* --n = characters showing (seconds count 0.6), so the digits fill the width without spilling. */
+.tclock { flex: 1; min-height: 0; margin: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; align-content: center; font: 400 min(calc(86vw / (var(--n, 4) * 0.6)), 46vh)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--text); transition: color 200ms; }
+.tclock.pause { color: var(--muted); }
+.tsec { font-size: 0.6em; color: var(--muted); }
+.tmeta { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 24px; margin: 4px 0 12px; font-size: 12.5px; color: var(--muted); }
+.tlabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.tbucket { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 1; min-width: 0; max-width: 100%; height: 24px; padding: 0 6px 0 9px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--muted); font: 12px var(--mono); cursor: pointer; transition: border-color 120ms, color 120ms; }
+.tbucket:hover { border-color: var(--faint); color: var(--text); }
+.tbucket .tbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tnudge { color: var(--warn); }
+.tacts { display: flex; gap: 8px; }
+.tacts .btn { flex: 1; height: 38px; }
+.tprog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform 250ms linear; }
+.tempty { flex: 1; display: grid; place-items: center; margin: 0; color: var(--muted); }
+body.timer .ask { width: auto; margin: auto 0; padding: 0; }
+@media (max-width: 250px) { .tacts .tl { display: none; } }
+@media (max-height: 170px) { .tmeta { display: none; } .tacts .btn { height: 32px; } }
 
 /* ---------- Drift card window ---------- */
 body.drift-card { margin: 0; padding: 18px 20px; border: 2px solid var(--accent); border-radius: 12px; box-sizing: border-box; height: 100vh; background: var(--card); user-select: none; display: flex; flex-direction: column; }
