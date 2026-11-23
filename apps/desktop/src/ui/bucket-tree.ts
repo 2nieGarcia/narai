@@ -16,8 +16,11 @@ export interface BucketTreeOptions {
 
 const parentOf = (b: string): string => (b.includes("/") ? b.slice(0, b.lastIndexOf("/")) : "");
 let closeOpen: (() => void) | null = null;
+/** The anchor of the picker that just closed: mousedown on it closes, so its click must not reopen. */
+let lastClose = { anchor: null as HTMLElement | null, at: 0 };
 
 export function openBucketTree(o: BucketTreeOptions): void {
+  if (lastClose.anchor === o.anchor && performance.now() - lastClose.at < 250) return;
   closeOpen?.();
   const previous = document.activeElement as HTMLElement | null;
   const kids = (level: string): string[] => o.buckets.filter((b) => b !== "" && parentOf(b) === level);
@@ -35,7 +38,11 @@ export function openBucketTree(o: BucketTreeOptions): void {
   const pop = h("div", { class: "bt-pop", role: "listbox", tabindex: "-1", "aria-label": "Bucket" });
   const name = (v: string | null): string => (v === null ? "None" : v === "" ? "Tasks" : v.slice(v.lastIndexOf("/") + 1));
 
+  let closed = false;
   function close(): void {
+    // remove() fires focusout, which calls close() again before the node is gone.
+    if (closed) return;
+    closed = true;
     closeOpen = null;
     document.removeEventListener("mousedown", outside, true);
     pop.remove();
@@ -75,7 +82,9 @@ export function openBucketTree(o: BucketTreeOptions): void {
     pop.querySelector(".active")?.scrollIntoView({ block: "nearest" });
   }
   function outside(e: Event): void {
-    if (!pop.contains(e.target as Node)) close();
+    if (pop.contains(e.target as Node)) return;
+    lastClose = { anchor: o.anchor, at: performance.now() };
+    close();
   }
 
   pop.addEventListener("keydown", (e) => {
@@ -84,11 +93,17 @@ export function openBucketTree(o: BucketTreeOptions): void {
     else if (k === "ArrowRight") into(idx);
     else if (k === "ArrowLeft") out();
     else if (k === "Enter") return pick(at(idx)), e.preventDefault(), e.stopPropagation();
-    else if (k === "Escape") return close(), e.preventDefault(), e.stopPropagation();
+    // Tab closes too: left alone it moves focus out and the open picker stops hearing keys.
+    else if (k === "Escape" || k === "Tab") return close(), e.preventDefault(), e.stopPropagation();
     else return;
     e.preventDefault();
     e.stopPropagation();
     draw();
+  });
+
+  // Focus leaving the picker (a click elsewhere, another window) closes it, so it never sits open deaf.
+  pop.addEventListener("focusout", (e) => {
+    if (!pop.contains(e.relatedTarget as Node | null)) close();
   });
 
   draw();
