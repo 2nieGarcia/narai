@@ -354,11 +354,13 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 
 .peek { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; cursor: default; user-select: text; }
 .peek-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.peek-acts .input { flex: 1 1 110px; min-width: 0; height: 30px; }
+.peek > .input { height: 30px; }
+.peek-acts > .btn:not(.icon) { height: 28px; padding: 0 10px; font-size: 12.5px; }
 .peek-acts .btn.icon { width: 28px; height: 28px; }
+.peek-acts .btn.del { margin-left: auto; }
 .peek-acts .btn.del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 /* The open task's name: reads as the row title, edits in place. */
-.tname-in { display: block; width: calc(100% + 12px); box-sizing: border-box; margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-weight: 600; line-height: 1.35; resize: none; field-sizing: content; overflow-wrap: anywhere; cursor: text; }
+.tname-in { display: block; width: calc(100% + 6px); box-sizing: border-box; margin: -3px 0 -3px -6px; padding: 3px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-weight: 600; line-height: 1.35; resize: none; field-sizing: content; overflow-wrap: anywhere; cursor: text; }
 .tname-in:hover { background: var(--hover); }
 .tname-in:focus { outline: none; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .open > .body > .sub { display: none; }

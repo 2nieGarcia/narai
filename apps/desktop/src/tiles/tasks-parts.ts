@@ -64,7 +64,7 @@ function nameEdit(t: Task): HTMLElement {
     } }, t.text);
 }
 
-/** The opened task under its name: steps (drag to reorder), then one line of date, new step, delete, close. */
+/** The opened task under its name: steps (drag to reorder), a field for the next step, then date, delete, close. */
 function peek(t: Task): HTMLElement {
   const w = isWritable();
   const key = openKey(t);
@@ -85,9 +85,9 @@ function peek(t: Task): HTMLElement {
         chk(s.done, s.text, (v) => void setStep(t, s.text, v), "sm", !w),
         h("span", { class: "stext" }, s.text),
         w && h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => void deleteStep(t, s.text) }, ic("x", 12))))),
+    w && stepIn,
     h("div", { class: "peek-acts" },
       duePicker(t.due, dueCtx(!w), (k) => void setDue(t, k)),
-      w && stepIn,
       w && h("button", {
         class: "btn icon del", "aria-label": "Delete task", title: "Delete task",
         onclick: (e: Event) => askAt(e.currentTarget as HTMLElement, {
