@@ -211,7 +211,7 @@ export function goalTile(s: TodayScreen): HTMLElement {
   return h("section", { class: "tile", "aria-label": "Daily goal" },
     h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
     h("div", { class: "goal-num", id: "goal-num" }, ""),
-    h("div", { class: "track goal-bar", id: "goal-track" }, h("i")), // shown instead of the dots when the card is short
+    h("div", { class: "hours", id: "goal-hours", "aria-hidden": "true" }, Array.from({ length: goal }, () => h("i"))),
     h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
       h("input", {
         class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
@@ -220,8 +220,7 @@ export function goalTile(s: TodayScreen): HTMLElement {
           if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
           else toast({ kind: "err", title: "Use 1 to 16 hours." });
         },
-      }), "h target"),
-      h("div", { class: "dots", id: "goal-dots", "aria-hidden": "true" }, Array.from({ length: goal * 4 }, () => h("i"))));
+      }), "h target"));
 }
 
 const byId = (id: string): HTMLElement | null => document.getElementById(id);
@@ -251,6 +250,7 @@ export function paintClocks(): void {
     if (sub) sub.textContent = !f ? "Ready when you are." : f.drift_paused ? "Paused while you drifted. Time on a distraction doesn't count." : f.paused ? "Paused. Pauses don't count." : "Locked in.";
   }
   setDigits(byId("sess-clock"), hms(e));
+  byId("sess-clock")?.classList.toggle("idle", !f);
   const mini = byId("mini-clock");
   if (mini) mini.textContent = `${f ? (stopped(f) ? "❚❚" : "●") : "○"} ${down && run ? ms2(left) : hms(total)}`;
   const frac = f ? (down ? e / (planned * 60000) : (e % 3600000) / 3600000) : 0;
@@ -265,10 +265,8 @@ export function paintClocks(): void {
   setDigits(byId("goal-num"), remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`);
   const word = byId("goal-word");
   if (word) word.textContent = remain > 0 ? "remaining of" : "over your";
-  const bar = byId("goal-track")?.firstElementChild;
-  if (bar instanceof HTMLElement) bar.style.width = `${Math.min(100, (total / goal) * 100)}%`;
-  const on = Math.floor(total / (15 * 60000));
-  [...(byId("goal-dots")?.children ?? [])].forEach((d, i) => d.classList.toggle("on", i < on));
+  const done = total / 3600000;
+  [...(byId("goal-hours")?.children ?? [])].forEach((d, i) => (d as HTMLElement).style.setProperty("--f", String(Math.max(0, Math.min(1, done - i)))));
 }
 setInterval(paintClocks, 250);
 

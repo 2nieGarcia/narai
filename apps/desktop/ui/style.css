@@ -111,6 +111,8 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 /* ---------- Hero timer ---------- */
 .hero { container-type: inline-size; display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 26px; }
 .hero .tile-head { width: 100%; }
+.hero > .tile-head { margin-bottom: auto; }
+.hero::after { content: ""; margin-top: auto; }
 .status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
 .status.run { color: var(--accent); } .status.pause { color: var(--warn); } .status.idle { color: var(--muted); }
 .big-clock { font: 400 clamp(28px, min(calc(var(--clock-size, 0.4) * 37cqi), 19cqi, 24cqh), 168px)/1 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 10px 0 12px; }
@@ -121,14 +123,14 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 
 /* Side tiles */
 .mid-clock { font: 400 34px/1 var(--mono); font-variant-numeric: tabular-nums; margin: 6px 0 18px; }
+.mid-clock.idle { color: var(--faint); }
 .track { position: relative; height: 4px; border-radius: 2px; background: var(--accent-soft); }
 .track > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); }
 .track > b { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--accent); }
 .goal-num { font: 500 24px/1 var(--mono); margin: 6px 0 10px; }
+.hours { display: flex; gap: 3px; margin: 0 0 12px; }
+.hours i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) calc(var(--f, 0) * 100%), var(--accent-soft) 0); }
 .goal-line { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
-.dots { display: flex; flex-wrap: wrap; gap: 4px; }
-.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-soft); }
-.dots i.on { background: var(--accent); }
 
 /* ---------- Rows ---------- */
 .list { list-style: none; margin: 0; padding: 0; }
@@ -625,11 +627,13 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 /* ---------- Scrollbar (#55). The standard scrollbar properties are left out on purpose: in Chromium they turn the ::-webkit rules off. ---------- */
 @property --sb-thumb { syntax: '<color>'; inherits: true; initial-value: transparent; }
 * { --sb-thumb: transparent; transition: --sb-thumb 300ms ease; }
-*:hover, .scrolling { --sb-thumb: var(--line-2); }
-::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+*:not(html, body):hover, .scrolling { --sb-thumb: color-mix(in srgb, var(--text) 24%, transparent); }
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-thumb { background-color: var(--sb-thumb); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
+::-webkit-scrollbar-thumb { background-color: var(--sb-thumb); border-radius: 10px; border: 3px solid transparent; min-height: 32px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: color-mix(in srgb, var(--text) 40%, transparent); }
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--text); }
+input, textarea, [contenteditable] { caret-color: var(--accent); }
 
 /* ---------- Card grid (#44) ---------- */
 #board .grid-stack-item-content { overflow: hidden; container-type: size; border-radius: var(--r); }
@@ -640,7 +644,6 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 .fit-hid { display: none !important; }
 .fit-more-row { list-style: none; padding: 6px 0 0; }
 .fit-more { width: 100%; }
-.goal-bar { display: none; margin: 0 0 4px; }
 .card-pop { width: min(900px, calc(100vw - 48px)); max-height: 85vh; }
 .card-pop > .tile { border: 0; padding: 0; background: none; }
 .card-pop-x { position: absolute; top: 14px; right: 14px; z-index: 1; }
@@ -653,7 +656,7 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 .card-grip { cursor: grab; }
 .card-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 12.5px; }
 /* Short lock-in: a smaller clock, Start/Pause only. */
-@container (max-height: 420px) {
+@container (max-height: 340px) {
   .hero .lengths, .hero-tools, .hero .tile-head .seg, #hero-label, .hero .sub { display: none; }
   .hero .nudge-box { margin-bottom: 6px; }
   .hero .big-clock { margin: 4px 0 10px; font-size: clamp(28px, min(19cqi, 20cqh), 120px); }
@@ -662,8 +665,7 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
 @container (max-width: 260px) { #sess-of { display: none; } }
 /* Small side cards: numbers only (session), number and bar (goal). */
 @container (max-height: 200px) {
-  [aria-label="Current session"] .track, .goal-line, .dots { display: none; }
-  .goal-bar { display: block; }
+  [aria-label="Current session"] .track, .goal-line { display: none; }
 }
 /* Small cards get tighter padding and a shorter header (not tasks). */
 @container (max-height: 240px) or (max-width: 300px) {
@@ -671,7 +673,8 @@ body.note { height: 100vh; box-sizing: border-box; display: flex; flex-direction
   #board .grid-stack-item:not([gs-id="tasks"]) .tile-head { min-height: 24px; margin-bottom: 8px; }
 }
 /* Calendar: one week when short, the month when tall. */
-@container (max-height: 420px) { .col-cal .cal-grid button:not(.wk), .cal-note { display: none; } }
+@container (max-height: 420px) { .cal-note { display: none; } }
+@container (max-height: 330px) { .col-cal .cal-grid button:not(.wk) { display: none; } }
 @container (max-height: 420px) { .sess-note { display: none; } }
 @container (max-height: 320px) { .cons-figs, .cons-habits, .cons-foot { display: none; } }
 /* Bucket tree picker (#51) */
