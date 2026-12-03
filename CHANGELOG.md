@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New
+
+- Quick add: `/bucket Name` makes a new bucket inside the current one and picks it, so the next
+  line goes straight in. Tab still picks an existing bucket. ([#61](https://github.com/2nieGarcia/keel/issues/61))
+
 ### Fixed
 
 - The dashboard no longer flashes when it refreshes after a button, a global shortcut or coming back
