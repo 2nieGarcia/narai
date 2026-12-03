@@ -55,7 +55,7 @@ function flipPlay(snap: Map<string, Snap>): void {
   const dur = m === "full" ? 420 : 220;
   document.querySelectorAll<HTMLElement>(".seg-ind").forEach((n) => {
     const old = snap.get(n.dataset.flip ?? "");
-    if (old?.seg) n.animate([{ left: `${old.seg.l}px`, width: `${old.seg.w}px` }, { left: `${n.offsetLeft}px`, width: `${n.offsetWidth}px` }], { duration: dur, easing: SPRING });
+    if (old?.seg && (old.seg.l !== n.offsetLeft || old.seg.w !== n.offsetWidth)) n.animate([{ left: `${old.seg.l}px`, width: `${old.seg.w}px` }, { left: `${n.offsetLeft}px`, width: `${n.offsetWidth}px` }], { duration: dur, easing: SPRING });
   });
   if (swap) {
     document.querySelectorAll(swap).forEach((n) => n.animate([{ opacity: 0.25, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: dur, easing: EASE }));
@@ -78,7 +78,8 @@ function flipPlay(snap: Map<string, Snap>): void {
       if (Math.abs(dx) + Math.abs(dy) > 1) n.animate([{ transform: `translate(${dx}px, ${dy}px)`, boxShadow: "var(--pop)" }, { transform: "none", boxShadow: "none" }], { duration: dur, easing: EASE });
     } else if (!firstPaint && !n.dataset.noenter) fresh.push(n);
   });
-  const gone = [...snap].filter(([k, v]) => !seen.has(k) && v.node && v.rect?.width);
+  // A segmented highlight is rebuilt every paint and slides above; it never leaves, so it gets no exit ghost.
+  const gone = [...snap].filter(([k, v]) => !seen.has(k) && v.node && v.rect?.width && !v.node.classList.contains("seg-ind"));
   // Many arrivals or departures at once is a rearrangement, not an edit: stay still.
   if (fresh.length + gone.length > 6) return;
   fresh.forEach((n) => n.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: dur, easing: EASE, fill: "backwards" }));

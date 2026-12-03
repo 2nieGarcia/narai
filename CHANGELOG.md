@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The dashboard no longer flashes when it refreshes after a button, a global shortcut or coming back
+  from another Keel window: segmented-control highlights stopped leaving fading copies behind, and
+  the header stays solid when the page is scrolled. ([#60](https://github.com/2nieGarcia/keel/issues/60))
+
 ## 0.5.0 beta — November 2026
 
 ### New
