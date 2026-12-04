@@ -1,11 +1,11 @@
 name: Bug report
-description: Something in Keel does not work as it should
+description: Something in Narai does not work as it should
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
-      label: Keel version
+      label: Narai version
       description: Shown in Settings, next to "Check for updates".
       placeholder: "0.4.1"
     validations:

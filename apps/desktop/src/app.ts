@@ -11,6 +11,7 @@ import type { GridStack as GridStackApi, GridStackNode } from "gridstack";
 import type { CardId, Prefs, Screen, TodayScreen } from "./types.js";
 import { anchorFocus, goalTile, heroTile, paintClocks, sessionTile, startTimer, stopped } from "./tiles/hero.js";
 import { habitsTile } from "./tiles/habits.js";
+import { counterTile, openCounterDialog } from "./tiles/counter.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
 import { eventsTile } from "./tiles/eventsTile.js";
@@ -54,13 +55,13 @@ export interface UiState {
 const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], boardNest: "inside", gridWeeks: 26, consView: "all", sessSort: "latest", folds: [], at: "" };
 export const ui: UiState = { ...UI_DEFAULTS };
 try {
-  Object.assign(ui, JSON.parse(localStorage.getItem("keel-ui") ?? "{}"));
+  Object.assign(ui, JSON.parse(localStorage.getItem("narai-ui") ?? "{}"));
 } catch {
   // storage unavailable or corrupt: keep the defaults
 }
 export function saveUi(): void {
   try {
-    localStorage.setItem("keel-ui", JSON.stringify(ui));
+    localStorage.setItem("narai-ui", JSON.stringify(ui));
   } catch {
     // not persisted; the session still works
   }
@@ -131,9 +132,9 @@ export function swapRender(sel: string): void {
 // ---------- the page ----------
 function healthBanner(s: TodayScreen): HTMLElement | null {
   const lines: string[] = [];
-  if (s.read_only) lines.push("This vault was written by a newer Keel. This version only reads it.");
+  if (s.read_only) lines.push("This vault was written by a newer Narai. This version only reads it.");
   if (s.conflicts.length) lines.push(`Sync conflict copies to review: ${s.conflicts.join(", ")}`);
-  if (s.unreadable.length) lines.push(`Damaged files Keel will not touch: ${s.unreadable.join(", ")}`);
+  if (s.unreadable.length) lines.push(`Damaged files Narai will not touch: ${s.unreadable.join(", ")}`);
   if (s.today.duplicate_names.length) lines.push(`Habit names used twice: ${s.today.duplicate_names.join(", ")}`);
   if (s.today.orphans.length) {
     const short = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
@@ -162,6 +163,14 @@ export const CARDS: Record<CardId, { title: string; tile: (s: TodayScreen) => HT
   consistency: { title: "Consistency", tile: consistencyTile, min: [4, 3] },
 };
 
+/** The saved cards, minus counters that no longer exist, plus a default card for every counter without one. */
+function cardsOf(s: TodayScreen): Prefs["cards"] {
+  const slugs = new Set(s.today.counters.map((c) => c.slug));
+  const kept = s.prefs.cards.filter((c) => !c.id.startsWith("counter:") || slugs.has(c.id.slice(8)));
+  const fresh = s.today.counters.filter((c) => !kept.some((k) => k.id === "counter:" + c.slug));
+  return [...kept, ...fresh.map((c) => ({ id: `counter:${c.slug}` as const, visible: true, x: 0, y: 500, w: 3, h: 2 }))];
+}
+
 // The Gridstack instance is rebuilt on every render, because render() replaces the whole DOM.
 let grid: GridStackApi | null = null;
 /** True from drag/resize start to stop: a render in between would drop the gesture. */
@@ -172,22 +181,29 @@ function saveCards(): void {
   const s = today();
   if (!grid || !s || grid.getColumn() !== 12) return;
   const nodes: GridStackNode[] = grid.engine.nodes;
-  const cards = s.prefs.cards.map((c) => {
+  const cards = cardsOf(s).map((c) => {
     const n = nodes.find((x) => x.id === c.id);
     return n ? { ...c, x: n.x ?? c.x, y: n.y ?? c.y, w: n.w ?? c.w, h: n.h ?? c.h } : c;
   });
   void act("set_preference", { key: "cards", value: cards });
 }
 
-const setVisible = (s: TodayScreen, id: CardId, visible: boolean): void =>
-  void act("set_preference", { key: "cards", value: s.prefs.cards.map((c) => (c.id === id ? { ...c, visible, ...(visible ? { y: 500 } : {}) } : c)) });
+const setVisible = (s: TodayScreen, id: Prefs["cards"][number]["id"], visible: boolean): void =>
+  void act("set_preference", { key: "cards", value: cardsOf(s).map((c) => (c.id === id ? { ...c, visible, ...(visible ? { y: 500 } : {}) } : c)) });
+
+/** A dashboard card by id: one of CARDS, or a counter card. */
+function cardDef(s: TodayScreen, id: string): { title: string; tile: (s: TodayScreen) => HTMLElement | null; min: [number, number] } | null {
+  if (!id.startsWith("counter:")) return CARDS[id as CardId] ?? null;
+  const c = s.today.counters.find((x) => x.slug === id.slice(8));
+  return c ? { title: c.name, tile: () => counterTile(s, c), min: [2, 2] } : null;
+}
 
 function boardView(s: TodayScreen): HTMLElement {
   const items: HTMLElement[] = [];
-  for (const c of s.prefs.cards) {
-    const def = CARDS[c.id];
+  for (const c of cardsOf(s)) {
+    const def = cardDef(s, c.id);
     const tile = c.visible && def ? def.tile(s) : null;
-    if (!tile) continue;
+    if (!tile || !def) continue;
     items.push(h("div", { class: "grid-stack-item", "gs-id": c.id, "gs-x": String(c.x), "gs-y": String(c.y), "gs-w": String(c.w), "gs-h": String(c.h), "gs-min-w": String(def.min[0]), "gs-min-h": String(def.min[1]) },
       h("div", { class: "grid-stack-item-content" },
         view.editLayout && h("div", { class: "card-chrome" },
@@ -246,19 +262,20 @@ function cardPop(s: TodayScreen): Node[] | null {
 }
 
 function layoutTray(s: TodayScreen): HTMLElement {
-  const hidden = s.prefs.cards.filter((c) => !c.visible);
+  const hidden = cardsOf(s).filter((c) => !c.visible);
   return h("div", { class: "card-tray" },
     h("span", { class: "faint" }, "Hidden cards:"),
     hidden.length
-      ? hidden.map((c) => h("button", { class: "btn sm", onclick: () => setVisible(s, c.id, true) }, `+ ${CARDS[c.id]?.title ?? c.id}`))
-      : h("span", { class: "faint" }, "None hidden"));
+      ? hidden.map((c) => h("button", { class: "btn sm", onclick: () => setVisible(s, c.id, true) }, `+ ${cardDef(s, c.id)?.title ?? c.id}`))
+      : h("span", { class: "faint" }, "None hidden"),
+    h("button", { class: "btn sm", onclick: () => openCounterDialog(null) }, "+ New counter"));
 }
 
 function page(s: TodayScreen): HTMLElement {
   return h("main", { class: view.editLayout ? "page editing" : "page" },
     h("header", { class: "top" },
       h("div", { class: "brand" },
-        h("span", { class: "wordmark" }, "KEEL"),
+        h("span", { class: "wordmark" }, "NARAI"),
         h("span", { class: "date" }, fmtTop.format(parseIso(s.today.date))),
         h("span", { class: "mini mono", id: "mini-clock", "aria-hidden": "true" })),
       h("div", { style: "display:flex;gap:8px" },

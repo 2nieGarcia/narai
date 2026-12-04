@@ -1,4 +1,4 @@
-//! keel-fs: the only part of Keel that touches the disk.
+//! keel-fs: the only part of Narai that touches the disk.
 //!
 //! It loads a vault folder into keel-core's model and edits files under the rules in
 //! docs/ARCHITECTURE.md ("Sync is a filesystem problem"): read-verify-write, atomic replace with
@@ -20,6 +20,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use keel_core::conflicts::detect_conflict;
+use keel_core::counters::parse_counter;
 use keel_core::daily::parse_daily;
 use keel_core::dates::{NaiveDate, parse_iso_date};
 use keel_core::edits::EditResult;
@@ -63,15 +64,15 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NotAVault(p) => {
-                write!(f, "{} is not a Keel vault (no habits folder)", p.display())
+                write!(f, "{} is not a Narai vault (no habits folder)", p.display())
             }
             Error::Unreadable(p) => write!(
                 f,
-                "{} looks damaged, so Keel will not change it",
+                "{} looks damaged, so Narai will not change it",
                 p.display()
             ),
             Error::KeptChanging(p) => {
-                write!(f, "{} kept changing while Keel tried to save", p.display())
+                write!(f, "{} kept changing while Narai tried to save", p.display())
             }
             Error::Locked(p) => write!(
                 f,
@@ -142,6 +143,30 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
                     s.unreadable.push(rel);
                 } else if let Some(habit) = parse_habit(&text, name.strip_suffix(".md").unwrap()) {
                     s.vault.habits.push(habit);
+                }
+            }
+        }
+    }
+
+    // A missing counters/ folder is fine: it simply means no counters yet (spec section 3.1).
+    for (name, path) in md_files(&root.join("counters"))? {
+        let rel = format!("counters/{name}");
+        if detect_conflict(&name, false).is_some() {
+            s.conflicts.push(rel);
+            continue;
+        }
+        match read_text(&path) {
+            Read::Missing => {}
+            Read::Unreadable => s.unreadable.push(rel),
+            Read::Text(text) => {
+                let doc = split_lines(&text);
+                let opens_frontmatter = doc.lines.first().is_some_and(|l| l.text.trim() == "---");
+                if opens_frontmatter && parse_frontmatter(&doc).is_none() {
+                    s.unreadable.push(rel);
+                } else if let Some(counter) =
+                    parse_counter(&text, name.strip_suffix(".md").unwrap())
+                {
+                    s.vault.counters.push(counter);
                 }
             }
         }

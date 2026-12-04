@@ -1,4 +1,4 @@
-//! Keel's desktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
+//! Narai's desktop app: a thin Tauri shell. Everything it shows is a keel-core view over a fresh
 //! keel-fs load, and everything it changes goes through keel-fs's safe edit.
 
 // Release builds are a GUI app with no console window behind them.
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use focus::{Alert, FocusStatus, Limits, Session};
 
 use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
+use keel_core::counters;
 use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday};
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
@@ -42,6 +43,15 @@ const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the late
 const TASK_MOVED: &str =
     "That task changed in the file, so nothing was saved. Here is the latest version.";
 
+/// The global shortcuts of one counter: `add` and `remove` (empty = off).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct CounterKeys {
+    counter: String,
+    add: String,
+    remove: String,
+}
+
 /// Device-specific state: lives in the OS app-config folder, never in the vault (spec section 2).
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -51,9 +61,9 @@ struct Settings {
     distractions: Vec<String>,
     /// Minutes with no input anywhere on the PC before the "still working?" nudge. 0 = off.
     idle_minutes: u64,
-    /// Minutes a lock-in may stay paused before Keel asks to resume or finish. 0 = never ask.
+    /// Minutes a lock-in may stay paused before Narai asks to resume or finish. 0 = never ask.
     pause_minutes: u64,
-    /// Seconds a distracting window may stay in front before Keel comes back. 0 = at once.
+    /// Seconds a distracting window may stay in front before Narai comes back. 0 = at once.
     drift_seconds: u64,
     /// Stop the lock-in clock while a distraction stays in front past `drift_seconds`.
     pause_on_drift: bool,
@@ -107,7 +117,7 @@ struct Settings {
     current_bucket: Option<String>,
     /// Keep the main window above other windows, at all times (#47).
     keel_on_top: bool,
-    /// "Open Keel when I sign in", kept here too so startup can rewrite a lost entry (#34).
+    /// "Open Narai when I sign in", kept here too so startup can rewrite a lost entry (#34).
     autostart: bool,
     /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
     shortcut_timer: String,
@@ -117,6 +127,8 @@ struct Settings {
     shortcut_quickadd: String,
     /// System-wide shortcut that opens the "now and next" window. Empty = off.
     shortcut_now: String,
+    /// Global shortcuts per counter slug. Per PC, so never stored in the vault.
+    counter_shortcuts: Vec<CounterKeys>,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -293,7 +305,9 @@ fn row_cards(row: &str, y0: u32, visible: bool) -> (Vec<Card>, u32) {
 /// Keep known cards (first one wins, fields clamped), append missing ones below. With no
 /// stored cards, stack the default groups in the order of the old row `layout`.
 fn normalize_cards(cards: &serde_json::Value, layout: &serde_json::Value) -> Vec<Card> {
-    let known = |id: &str| ROW_CARDS.iter().any(|r| r.2.iter().any(|c| c.0 == id));
+    let known = |id: &str| {
+        id.starts_with("counter:") || ROW_CARDS.iter().any(|r| r.2.iter().any(|c| c.0 == id))
+    };
     let num = |item: &serde_json::Value, key: &str| item.get(key).and_then(|v| v.as_u64());
     let mut out: Vec<Card> = Vec::new();
     let stored = cards.as_array().filter(|a| !a.is_empty());
@@ -502,6 +516,7 @@ impl Default for Settings {
             shortcut_pause: "Ctrl+Alt+P".into(),
             shortcut_quickadd: "Ctrl+Alt+N".into(),
             shortcut_now: "Ctrl+Alt+J".into(),
+            counter_shortcuts: Vec::new(),
             week_start: "mon".into(),
             cards: normalize_cards(&serde_json::Value::Null, &serde_json::Value::Null),
             layout: None,
@@ -572,7 +587,7 @@ enum Screen {
         autostart: bool,
         focus: Option<FocusStatus>,
         prefs: Box<Settings>,
-        /// False on Wayland, which never shows Keel the window in front.
+        /// False on Wayland, which never shows Narai the window in front.
         drift_available: bool,
     },
 }
@@ -634,7 +649,7 @@ fn suggested_vault(app: &AppHandle) -> String {
         .filter(|p| p.is_dir())
         .or_else(|| app.path().document_dir().ok())
         .unwrap_or_default();
-    shown(&base.join("Keel"))
+    shown(&base.join("Narai"))
 }
 
 /// Load the vault for a write, refusing one this build must only read.
@@ -644,7 +659,7 @@ fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
         keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
     if snapshot.read_only {
         return Err(
-            "This vault was written by a newer Keel, so this version only reads it.".into(),
+            "This vault was written by a newer Narai, so this version only reads it.".into(),
         );
     }
     Ok((vault, snapshot))
@@ -675,7 +690,7 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
     picked.into_path().ok().map(|p| shown(&p))
 }
 
-/// Make `path` the vault. The user chose it for Keel, so creating `habits/` there is expected.
+/// Make `path` the vault. The user chose it for Narai, so creating `habits/` there is expected.
 #[tauri::command]
 fn use_vault(
     app: AppHandle,
@@ -709,6 +724,161 @@ fn set_habit(
         edits::set_habit_done(text, &name, done)
     })
     .map_err(|e| e.to_string())?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Add `delta` milli to today's count of the counter `slug`. Returns a title like
+/// "Water: 1.5 glasses" and the new count in milli. Shared by the command and the shortcuts.
+fn bump_today(app: &AppHandle, slug: &str, delta: i64) -> Result<(String, u64), String> {
+    let keel = app.state::<Keel>();
+    let (vault, snapshot) = writable_vault(&keel)?;
+    let counter = snapshot
+        .vault
+        .counters
+        .iter()
+        .find(|c| c.slug == slug)
+        .ok_or("Unknown counter.")?;
+    let today = keel_fs::today();
+    let path = vault.join("daily").join(format!("{today}.md"));
+    keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
+        edits::bump_counter(text, counter, delta)
+    })
+    .map_err(|e| e.to_string())?;
+    let before = snapshot
+        .vault
+        .days
+        .iter()
+        .find(|d| d.date == today)
+        .map_or(0, |log| counters::count_on(log, counter));
+    let now = (before as i128 + delta as i128).max(0) as u64;
+    let mut title = format!("{}: {}", counter.name, counters::format_amount(now));
+    if let Some(unit) = counter.unit.as_deref() {
+        title = format!("{title} {unit}");
+    }
+    Ok((title, now))
+}
+
+#[tauri::command]
+fn counter_bump(
+    app: AppHandle,
+    keel: State<Keel>,
+    date: String,
+    slug: String,
+    delta: i64,
+) -> Result<Screen, String> {
+    if parse_iso_date(&date) != Some(keel_fs::today()) {
+        return Err(DAY_CHANGED.into());
+    }
+    bump_today(&app, &slug, delta)?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Parse an amount field: plain numbers only, never zero.
+fn amount_field(v: &str) -> Result<u64, String> {
+    counters::parse_amount(v)
+        .filter(|n| *n > 0)
+        .ok_or_else(|| "Write amounts as plain numbers, like 1, 2.5 or 250.".to_string())
+}
+
+/// Create a counter (`slug` is `None`) or apply the form to an existing one.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn save_counter(
+    app: AppHandle,
+    keel: State<Keel>,
+    slug: Option<String>,
+    name: String,
+    unit: Option<String>,
+    step: Option<String>,
+    quick: Vec<String>,
+    target: Option<String>,
+) -> Result<Screen, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("A counter needs a name.".into());
+    }
+    let (vault, snapshot) = writable_vault(&keel)?;
+    fn blank(v: &Option<String>) -> Option<&str> {
+        v.as_deref().map(str::trim).filter(|v| !v.is_empty())
+    }
+    let fields = edits::CounterFields {
+        name,
+        unit,
+        step: blank(&step).map(amount_field).transpose()?,
+        quick: quick
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty())
+            .map(amount_field)
+            .collect::<Result<_, _>>()?,
+        target: blank(&target).map(amount_field).transpose()?,
+        created: keel_fs::today(),
+    };
+    if snapshot
+        .vault
+        .counters
+        .iter()
+        .filter(|c| Some(&c.slug) != slug.as_ref())
+        .any(|c| counters::matches(c, &fields.name))
+    {
+        return Err(format!(
+            "Another counter is already called \u{201c}{}\u{201d}.",
+            fields.name
+        ));
+    }
+    let dir = vault.join("counters");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    match slug {
+        Some(slug) => {
+            keel_fs::edit(&habit_path(&dir, &slug)?, None, |t| {
+                edits::update_counter_file(t, &fields)
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        None => {
+            let text = edits::new_counter_file(&fields);
+            let mut taken: Vec<String> = snapshot
+                .vault
+                .counters
+                .iter()
+                .map(|c| c.slug.clone())
+                .collect();
+            // A file already at the chosen name is never overwritten.
+            loop {
+                let slug = edits::habit_slug(&fields.name, &taken);
+                let wrote =
+                    keel_fs::edit(&dir.join(format!("{slug}.md")), Some(""), |t| EditResult {
+                        changed: t.is_empty(),
+                        text: if t.is_empty() {
+                            text.clone()
+                        } else {
+                            t.to_string()
+                        },
+                    })
+                    .map_err(|e| e.to_string())?;
+                if wrote {
+                    break;
+                }
+                taken.push(slug);
+            }
+        }
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+/// Delete the counter file, its card and its shortcuts. Daily lines stay.
+#[tauri::command]
+fn delete_counter(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let path = habit_path(&vault.join("counters"), &slug)?;
+    keel_fs::delete_file(&path).map_err(|e| e.to_string())?;
+    let card = format!("counter:{slug}");
+    keel.update(|s| {
+        s.counter_shortcuts.retain(|k| k.counter != slug);
+        s.cards.retain(|c| c.id != card);
+    })?;
+    let _ = app.global_shortcut().unregister_all();
+    register_shortcuts(&app);
     Ok(build_screen(&app, &keel))
 }
 
@@ -808,7 +978,7 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
             format!("Move or delete the buckets inside {path} first.")
         }
         keel_fs::Error::NotEmpty(_) => {
-            format!("{path} has notes Keel can't move. Edit its file first.")
+            format!("{path} has notes Narai can't move. Edit its file first.")
         }
         keel_fs::Error::KeptChanging(_) => format!(
             "{path} changed while deleting it; its tasks were copied up, so check for doubles."
@@ -1067,6 +1237,51 @@ fn calendar_remove(app: AppHandle, keel: State<Keel>, url: String) -> Result<Scr
     Ok(build_screen(&app, &keel))
 }
 
+/// The key of one shortcut action: "timer", "pause", "quickadd", "now", or `counter+:<slug>` /
+/// `counter-:<slug>` (the entry is created when missing).
+fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String> {
+    match action {
+        "timer" => Some(&mut s.shortcut_timer),
+        "pause" => Some(&mut s.shortcut_pause),
+        "quickadd" => Some(&mut s.shortcut_quickadd),
+        "now" => Some(&mut s.shortcut_now),
+        _ => {
+            let (add, slug) = match (
+                action.strip_prefix("counter+:"),
+                action.strip_prefix("counter-:"),
+            ) {
+                (Some(slug), _) => (true, slug),
+                (_, Some(slug)) => (false, slug),
+                _ => return None,
+            };
+            let at = match s.counter_shortcuts.iter().position(|k| k.counter == slug) {
+                Some(at) => at,
+                None => {
+                    s.counter_shortcuts.push(CounterKeys {
+                        counter: slug.into(),
+                        ..Default::default()
+                    });
+                    s.counter_shortcuts.len() - 1
+                }
+            };
+            let keys = &mut s.counter_shortcuts[at];
+            Some(if add { &mut keys.add } else { &mut keys.remove })
+        }
+    }
+}
+
+/// Every shortcut action there is, counters included.
+fn all_actions(s: &Settings) -> Vec<String> {
+    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now"]
+        .map(String::from)
+        .into();
+    for k in &s.counter_shortcuts {
+        all.push(format!("counter+:{}", k.counter));
+        all.push(format!("counter-:{}", k.counter));
+    }
+    all
+}
+
 /// Change one system-wide shortcut ("" turns it off) and re-register all of them. When the new
 /// keys can't be registered (another app holds them), the old keys come back.
 #[tauri::command]
@@ -1076,38 +1291,33 @@ fn set_shortcut(
     action: String,
     accel: String,
 ) -> Result<Screen, String> {
-    fn slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String> {
-        match action {
-            "timer" => Some(&mut s.shortcut_timer),
-            "pause" => Some(&mut s.shortcut_pause),
-            "quickadd" => Some(&mut s.shortcut_quickadd),
-            "now" => Some(&mut s.shortcut_now),
-            _ => None,
-        }
-    }
     let accel = accel.trim().to_string();
     if !accel.is_empty()
         && accel
             .parse::<tauri_plugin_global_shortcut::Shortcut>()
             .is_err()
     {
-        return Err(format!("{accel} is not a shortcut Keel can use."));
+        return Err(format!("{accel} is not a shortcut Narai can use."));
     }
     let old = {
         let mut s = keel.settings.lock().unwrap().clone();
-        let taken = ["timer", "pause", "quickadd", "now"].iter().any(|a| {
+        let taken = all_actions(&s).iter().any(|a| {
             *a != action
                 && !accel.is_empty()
-                && slot(&mut s, a).is_some_and(|cur| cur.eq_ignore_ascii_case(&accel))
+                && shortcut_slot(&mut s, a).is_some_and(|cur| cur.eq_ignore_ascii_case(&accel))
         });
         if taken {
-            return Err(format!("{accel} is already used by another Keel shortcut."));
+            return Err(format!(
+                "{accel} is already used by another Narai shortcut."
+            ));
         }
-        slot(&mut s, &action).ok_or("Unknown shortcut.")?.clone()
+        shortcut_slot(&mut s, &action)
+            .ok_or("Unknown shortcut.")?
+            .clone()
     };
     let swap = |to: &str| -> Result<Vec<String>, String> {
         keel.update(|s| {
-            if let Some(v) = slot(s, &action) {
+            if let Some(v) = shortcut_slot(s, &action) {
                 *v = to.to_string();
             }
         })?;
@@ -1848,7 +2058,7 @@ async fn current_open(app: AppHandle) -> Result<(), String> {
         )
     };
     let window = WebviewWindowBuilder::new(&app, CURRENT, WebviewUrl::App("current.html".into()))
-        .title("Keel now")
+        .title("Narai now")
         .always_on_top(true)
         .decorations(false)
         .skip_taskbar(true)
@@ -1905,7 +2115,7 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
     };
     let on_top = app.state::<Keel>().settings.lock().unwrap().timer_on_top;
     let window = WebviewWindowBuilder::new(&app, TIMER, WebviewUrl::App("timer.html".into()))
-        .title("Keel timer")
+        .title("Narai timer")
         .always_on_top(on_top)
         .decorations(false)
         .inner_size(340.0, 220.0)
@@ -1938,7 +2148,7 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
         (s.timer_on_top, s.pill_window, s.pill_spot, s.pill_scale)
     };
     let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
-        .title("Keel pill")
+        .title("Narai pill")
         .inner_size(170.0, 34.0)
         .decorations(false)
         .transparent(true)
@@ -2496,7 +2706,7 @@ fn set_preference(
                 .any(|p| url.starts_with(p));
             if !local {
                 return Err(
-                    "Keel only talks to a model on this PC: http://127.0.0.1:<port>.".into(),
+                    "Narai only talks to a model on this PC: http://127.0.0.1:<port>.".into(),
                 );
             }
             keel.update(|s| s.ollama_url = url)?
@@ -2507,7 +2717,7 @@ fn set_preference(
 }
 
 /// The loud alert for a drift past the grace: the toast (shown by the watcher) over whatever is in
-/// front, plus a taskbar flash that lasts until Keel is opened. Keel never jumps on top or takes
+/// front, plus a taskbar flash that lasts until Narai is opened. Narai never jumps on top or takes
 /// the focus: that covered the user's screen and, by taking focus, ended its own drift pause.
 fn warn(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -2529,7 +2739,7 @@ fn show_card(app: &AppHandle, text: &str, window_title: &str) {
     );
     let Ok(card) =
         tauri::WebviewWindowBuilder::new(app, "drift", tauri::WebviewUrl::App("drift.html".into()))
-            .title("Keel")
+            .title("Narai")
             .inner_size(CARD.0, CARD.1)
             .decorations(false)
             .resizable(false)
@@ -2668,14 +2878,14 @@ fn show_main(app: &AppHandle) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Keel", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Narai", true, None::<&str>)?;
     let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quickadd", "Quick add task", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Keel", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Narai", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &lock_in, &quick, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().cloned().expect("bundle icon"))
-        .tooltip("Keel")
+        .tooltip("Narai")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -2718,17 +2928,114 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// A counter shortcut press: one step up or down. Returns the payload for the count pop-up.
+fn counter_press(app: &AppHandle, slug: &str, add: bool) -> serde_json::Value {
+    let found = writable_vault(&app.state::<Keel>())
+        .ok()
+        .and_then(|(_, snap)| snap.vault.counters.iter().find(|c| c.slug == slug).cloned());
+    let Some(c) = found else {
+        return serde_json::json!({ "name": "", "error": "Unknown counter." });
+    };
+    let delta = if add { c.step as i64 } else { -(c.step as i64) };
+    match bump_today(app, slug, delta) {
+        Ok((_, now)) => serde_json::json!({
+            "name": c.name,
+            "count": counters::format_amount(now),
+            "unit": c.unit,
+            "target": c.target.map(counters::format_amount),
+        }),
+        Err(e) => serde_json::json!({ "name": c.name, "error": e }),
+    }
+}
+
+/// How long the count pop-up stays; the page fades it out by then.
+const COUNT_MS: u64 = 6500;
+
+/// Show a counter's new count in a small click-through window at the corner of the screen.
+/// One window, updated in place: each call restarts the page's fade and the hide timer.
+/// The count pop-up window, built hidden ahead of the first press: a page still loading would
+/// miss the `count` events of a quick burst. Never call it from a sync command (window builds
+/// deadlock there); `register_shortcuts` warms it from an async task.
+fn countpop(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(w) = app.get_webview_window("countpop") {
+        return Some(w);
+    }
+    let w = WebviewWindowBuilder::new(app, "countpop", WebviewUrl::App("countpop.html".into()))
+        .title("Narai count")
+        .inner_size(240.0, 60.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build()
+        .ok()?;
+    let _ = w.set_ignore_cursor_events(true);
+    Some(w)
+}
+
+fn show_count(app: &AppHandle, payload: serde_json::Value) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT_GEN: AtomicU64 = AtomicU64::new(0);
+    const SIZE: (f64, f64) = (240.0, 60.0);
+    const EDGE: f64 = 16.0;
+    let mine = COUNT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(w) = countpop(app) else {
+        return;
+    };
+    // The corner of the monitor under the mouse, on every press.
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let x = area.position.x + area.size.width as i32 - ((SIZE.0 + EDGE) * scale) as i32;
+        let y = area.position.y + area.size.height as i32 - ((SIZE.1 + EDGE) * scale) as i32;
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = app.emit_to("countpop", "count", payload);
+    let _ = w.show();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(COUNT_MS));
+        if COUNT_GEN.load(Ordering::SeqCst) == mine
+            && let Some(w) = app.get_webview_window("countpop")
+        {
+            let _ = w.hide();
+        }
+    });
+}
+
 /// Register the system-wide shortcuts from settings. Returns one message per shortcut that failed.
 // shortcut: Wayland may not deliver global shortcuts (needs the GlobalShortcuts portal); X11 and Windows work.
 fn register_shortcuts(app: &AppHandle) -> Vec<String> {
     let s = app.state::<Keel>().settings.lock().unwrap().clone();
     let mut failed = Vec::new();
-    for (accel, action) in [
-        (s.shortcut_timer, "timer"),
-        (s.shortcut_pause, "pause"),
-        (s.shortcut_quickadd, "quickadd"),
-        (s.shortcut_now, "now"),
-    ] {
+    let mut keys: Vec<(String, String)> = vec![
+        (s.shortcut_timer.clone(), "timer".into()),
+        (s.shortcut_pause.clone(), "pause".into()),
+        (s.shortcut_quickadd.clone(), "quickadd".into()),
+        (s.shortcut_now.clone(), "now".into()),
+    ];
+    for k in &s.counter_shortcuts {
+        keys.push((k.add.clone(), format!("counter+:{}", k.counter)));
+        keys.push((k.remove.clone(), format!("counter-:{}", k.counter)));
+    }
+    if s.counter_shortcuts
+        .iter()
+        .any(|k| !k.add.is_empty() || !k.remove.is_empty())
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            countpop(&app);
+        });
+    }
+    for (accel, action) in keys {
         if accel.is_empty() {
             continue;
         }
@@ -2740,7 +3047,18 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
                 }
                 let app = app.clone();
                 // Every shortcut is a toggle: the pop-ups have no close button.
-                if action == "timer" {
+                if let Some((add, slug)) = action
+                    .strip_prefix("counter+:")
+                    .map(|s| (true, s))
+                    .or_else(|| action.strip_prefix("counter-:").map(|s| (false, s)))
+                {
+                    let slug = slug.to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let payload = counter_press(&app, &slug, add);
+                        let _ = app.emit("focus-changed", ());
+                        show_count(&app, payload);
+                    });
+                } else if action == "timer" {
                     if app.get_webview_window(PILL).is_some() {
                         close_pill(&app);
                         let _ = app.state::<Keel>().update(|s| s.floating_timer = false);
@@ -2809,10 +3127,45 @@ fn report_shortcut_failures(app: &AppHandle, failed: Vec<String>) {
     });
 }
 
+/// Copies settings.json from the folder the app used before it was renamed (0.6.0). The old file
+/// stays, so going back to an older build still works. True when a copy was made.
+fn carry_over_settings(new_dir: &Path) -> std::io::Result<bool> {
+    let Some(parent) = new_dir.parent() else {
+        return Ok(false);
+    };
+    let old = parent.join("app.keel.desktop").join("settings.json");
+    let new = new_dir.join("settings.json");
+    if new.exists() || !old.exists() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(new_dir)?;
+    std::fs::copy(old, new)?;
+    Ok(true)
+}
+
+/// Keel was this app's name before 0.6.0; remove the startup entry it registered under that name.
+fn drop_old_startup_entry() {
+    let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.to_str().map(String::from))
+    else {
+        return;
+    };
+    let old = auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("Keel")
+        .set_app_path(&exe)
+        .build();
+    if let Ok(old) = old
+        && old.is_enabled().unwrap_or(false)
+    {
+        let _ = old.disable();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         // First, so a second launch (sign-in autostart plus a click on the shortcut) focuses
-        // the running Keel instead of starting another.
+        // the running Narai instead of starting another.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
         }))
@@ -2825,8 +3178,10 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let settings = app.path().app_config_dir()?.join("settings.json");
-            app.manage(Keel::load(settings));
+            let config_dir = app.path().app_config_dir()?;
+            let _ = carry_over_settings(&config_dir);
+            app.manage(Keel::load(config_dir.join("settings.json")));
+            drop_old_startup_entry();
             // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
             let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
             if wanted || app.autolaunch().is_enabled().unwrap_or(false) {
@@ -2879,6 +3234,9 @@ fn main() {
             pick_folder,
             use_vault,
             set_habit,
+            counter_bump,
+            save_counter,
+            delete_counter,
             add_task,
             quickadd_open,
             pill_open,
@@ -2937,13 +3295,68 @@ fn main() {
             download_update
         ])
         .run(tauri::generate_context!())
-        .expect("Keel failed to start");
+        .expect("Narai failed to start");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("narai-carry-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn settings_carry_over_from_the_old_folder_without_overwriting() {
+        let root = temp_root("a");
+        let (old, new) = (
+            root.join("app.keel.desktop"),
+            root.join("app.narai.desktop"),
+        );
+        assert!(!carry_over_settings(&new).unwrap());
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("settings.json"), "old").unwrap();
+        assert!(carry_over_settings(&new).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new.join("settings.json")).unwrap(),
+            "old"
+        );
+        assert!(old.join("settings.json").exists());
+        std::fs::write(new.join("settings.json"), "new").unwrap();
+        assert!(!carry_over_settings(&new).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new.join("settings.json")).unwrap(),
+            "new"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn counter_cards_survive_normalize() {
+        let stored =
+            json!([{"id": "counter:water", "visible": true, "x": 2, "y": 3, "w": 4, "h": 2}]);
+        let out = normalize_cards(&stored, &serde_json::Value::Null);
+        let c = out.iter().find(|c| c.id == "counter:water").unwrap();
+        assert_eq!((c.x, c.y, c.w, c.h), (2, 3, 4, 2));
+    }
+
+    #[test]
+    fn counter_shortcuts_are_slots_and_never_duplicate() {
+        let mut s = Settings::default();
+        *shortcut_slot(&mut s, "counter+:water").unwrap() = "Ctrl+Alt+W".into();
+        *shortcut_slot(&mut s, "counter-:water").unwrap() = "Ctrl+Alt+E".into();
+        assert_eq!(s.counter_shortcuts.len(), 1);
+        assert_eq!(s.counter_shortcuts[0].add, "Ctrl+Alt+W");
+        assert_eq!(s.counter_shortcuts[0].remove, "Ctrl+Alt+E");
+        assert!(shortcut_slot(&mut s, "nope").is_none());
+        let all = all_actions(&s);
+        assert_eq!(all.len(), 6);
+        assert!(all.contains(&"counter-:water".to_string()));
+    }
 
     #[test]
     fn parse_days_rejects_empty_and_unknown() {

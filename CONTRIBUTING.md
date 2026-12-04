@@ -1,6 +1,6 @@
-# Contributing to Keel
+# Contributing to Narai
 
-Thanks for helping. Keel keeps people's habits, tasks and focus time as plain Markdown files in
+Thanks for helping. Narai keeps people's habits, tasks and focus time as plain Markdown files in
 a folder they own, so the main job of every change is not to damage those files.
 
 ## Prerequisites

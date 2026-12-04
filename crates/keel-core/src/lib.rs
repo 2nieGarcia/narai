@@ -1,4 +1,4 @@
-//! keel-core: pure, I/O-free parsing, editing and analysis of a Keel vault.
+//! keel-core: pure, I/O-free parsing, editing and analysis of a Narai vault.
 //!
 //! This crate never touches a filesystem. It takes file text in and returns file text out, which
 //! is what lets the format layer be tested exhaustively without a disk, and lets the desktop shell
@@ -10,6 +10,7 @@
 pub mod buckets;
 pub mod checkbox;
 pub mod conflicts;
+pub mod counters;
 pub mod daily;
 pub mod dates;
 pub mod edits;

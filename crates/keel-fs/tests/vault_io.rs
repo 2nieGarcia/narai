@@ -54,6 +54,29 @@ fn files_in(dir: &Path) -> usize {
 }
 
 #[test]
+fn load_reads_counters_and_todays_count() {
+    let dir = TempDir::new();
+    dir.write("habits/h.md", "---\ntype: habit\nname: H\n---\n");
+    dir.write(
+        "counters/water.md",
+        "---\ntype: counter\nname: Water\nunit: glasses\n---\n",
+    );
+    dir.write("daily/2026-12-04.md", "## Counters\n- Water: 3 glasses\n");
+
+    let snapshot = load(&dir.0, NaiveDate::MIN).unwrap();
+    assert_eq!(snapshot.vault.counters.len(), 1);
+    assert_eq!(snapshot.vault.counters[0].name, "Water");
+    assert_eq!(snapshot.vault.counters[0].unit.as_deref(), Some("glasses"));
+
+    let view = today_view(&snapshot.vault, date("2026-12-04"));
+    assert_eq!(view.counters.len(), 1);
+    assert_eq!(view.counters[0].name, "Water");
+    assert_eq!(view.counters[0].count, 3000);
+    assert_eq!(view.counters[0].week.len(), 7);
+    assert_eq!(*view.counters[0].week.last().unwrap(), 3000);
+}
+
+#[test]
 fn load_reads_the_fixture_vault() {
     let snapshot = load(&fixture(), NaiveDate::MIN).unwrap();
     let names: Vec<&str> = snapshot
@@ -87,10 +110,10 @@ fn load_refuses_a_folder_that_is_not_a_vault() {
 #[test]
 fn create_vault_makes_only_the_habits_folder() {
     let dir = TempDir::new();
-    create_vault(&dir.path("Keel")).unwrap();
-    assert!(dir.path("Keel/habits").is_dir());
-    assert_eq!(files_in(&dir.path("Keel")), 1);
-    let snapshot = load(&dir.path("Keel"), NaiveDate::MIN).unwrap();
+    create_vault(&dir.path("Narai")).unwrap();
+    assert!(dir.path("Narai/habits").is_dir());
+    assert_eq!(files_in(&dir.path("Narai")), 1);
+    let snapshot = load(&dir.path("Narai"), NaiveDate::MIN).unwrap();
     assert!(snapshot.vault.habits.is_empty() && snapshot.vault.days.is_empty());
 }
 
@@ -358,7 +381,7 @@ fn ten_years_of_daily_files_load_and_render_within_the_startup_budget() {
 
     // At sign-in these files have sat on disk for days. Just-written files instead sit in the
     // antivirus scan queue (measured: the first open waited ~3 s for 3,650 fresh files, the next
-    // ~9 ms), so read everything once first to measure Keel rather than Defender's backlog.
+    // ~9 ms), so read everything once first to measure Narai rather than Defender's backlog.
     for entry in fs::read_dir(dir.path("daily")).unwrap() {
         fs::read(entry.unwrap().path()).unwrap();
     }

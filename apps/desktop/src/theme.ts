@@ -1,4 +1,4 @@
-// The look of every Keel window: read once on load, then followed live, so a change in
+// The look of every Narai window: read once on load, then followed live, so a change in
 // Settings repaints the main screen, the pop-out timer and the drift card at once.
 
 interface Appearance {

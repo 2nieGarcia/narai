@@ -44,12 +44,26 @@ export interface TodayView {
   focus_minutes: number;
   focus_log: FocusEntry[];
   duplicate_names: string[];
+  counters: CounterToday[];
+}
+
+/** All amounts are thousandths (milli): 1.5 is 1500. week is 7 days, oldest first, today last. */
+export interface CounterToday {
+  slug: string;
+  name: string;
+  unit: string | null;
+  step: number;
+  quick: number[];
+  target: number | null;
+  count: number;
+  week: number[];
 }
 
 export type CardId = "hero" | "session" | "goal" | "habits" | "calendar" | "events" | "tasks" | "rhythm" | "sessions" | "consistency";
 
 export interface Prefs {
-  cards: { id: CardId; visible: boolean; x: number; y: number; w: number; h: number }[];
+  cards: { id: CardId | `counter:${string}`; visible: boolean; x: number; y: number; w: number; h: number }[];
+  counter_shortcuts: { counter: string; add: string; remove: string }[];
   distractions: string[];
   idle_minutes: number;
   pause_minutes: number;
@@ -96,7 +110,7 @@ export interface Focus {
   elapsed_ms: number;
   remaining_ms: number;
   paused: boolean;
-  /** Stopped by Keel while a distraction is in front, not by the user. */
+  /** Stopped by Narai while a distraction is in front, not by the user. */
   drift_paused: boolean;
   nudge: Nudge | null;
   drifts: number;

@@ -9,6 +9,7 @@
 //! replacing it atomically are the filesystem layer's job, not this module's.
 
 use crate::checkbox::{parse_checkbox, set_checkbox_done};
+use crate::counters::{Counter, counts_in, format_amount, matches, parse_counter};
 use crate::daily::{Section, SectionName, entries_in, find_section, focus_in, split_note};
 use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
@@ -463,6 +464,151 @@ pub fn habit_slug(name: &str, taken: &[String]) -> String {
         })
         .find(|s| free(s))
         .unwrap()
+}
+
+/// What the counter form collects (spec section 3.1).
+pub struct CounterFields {
+    pub name: String,
+    pub unit: Option<String>,
+    pub step: Option<u64>,
+    pub quick: Vec<u64>,
+    pub target: Option<u64>,
+    pub created: NaiveDate,
+}
+
+/// A new counter file in the one form this writer emits (spec section 3.1). Numbers are written
+/// through `format_amount`, so they carry at most three decimals and no trailing zeros.
+pub fn new_counter_file(f: &CounterFields) -> String {
+    let mut lines = vec!["---".to_string(), "type: counter".into()];
+    lines.push(format!("name: {}", yaml_scalar(&f.name)));
+    if let Some(unit) = f.unit.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        lines.push(format!("unit: {}", yaml_scalar(unit)));
+    }
+    if let Some(step) = f.step {
+        lines.push(format!("step: {}", format_amount(step)));
+    }
+    if !f.quick.is_empty() {
+        let items: Vec<String> = f.quick.iter().map(|q| format_amount(*q)).collect();
+        lines.push(format!("quick: [{}]", items.join(", ")));
+    }
+    if let Some(target) = f.target {
+        lines.push(format!("target: {}", format_amount(target)));
+    }
+    lines.push(format!("created: {}", f.created));
+    lines.push("---".into());
+    lines.join("\n") + "\n"
+}
+
+/// Apply the counter form to an existing counter file, one `set_frontmatter_field` per changed key.
+/// `created` and the body are never touched, and a rename keeps history matching by moving the old
+/// name into `aliases` (spec section 7), exactly as `update_habit_file` does.
+pub fn update_counter_file(text: &str, f: &CounterFields) -> EditResult {
+    let Some(current) = parse_counter(text, "") else {
+        return unchanged(text);
+    };
+    let filled = |v: &Option<String>| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(String::from)
+    };
+    let name = f.name.trim();
+    let mut changes: Vec<(&str, Option<String>)> = Vec::new();
+
+    if name != current.name {
+        let mut aliases = current.aliases.clone();
+        if !aliases
+            .iter()
+            .any(|a| normalise_key(a) == normalise_key(&current.name))
+        {
+            aliases.push(current.name.clone());
+        }
+        aliases.retain(|a| normalise_key(a) != normalise_key(name));
+        changes.push(("name", Some(yaml_scalar(name))));
+        changes.push((
+            "aliases",
+            (!aliases.is_empty()).then(|| yaml_list(&aliases)),
+        ));
+    }
+
+    if current.unit != filled(&f.unit) {
+        changes.push(("unit", filled(&f.unit).as_deref().map(yaml_scalar)));
+    }
+    if f.step != Some(current.step) {
+        changes.push(("step", f.step.map(format_amount)));
+    }
+    if f.quick != current.quick {
+        changes.push((
+            "quick",
+            (!f.quick.is_empty()).then(|| {
+                let items: Vec<String> = f.quick.iter().map(|q| format_amount(*q)).collect();
+                format!("[{}]", items.join(", "))
+            }),
+        ));
+    }
+    if f.target != current.target {
+        changes.push(("target", f.target.map(format_amount)));
+    }
+
+    let mut result = unchanged(text);
+    for (key, value) in changes {
+        let next = set_frontmatter_field(&result.text, key, value.as_deref());
+        result = EditResult {
+            changed: result.changed || next.changed,
+            text: next.text,
+        };
+    }
+    result
+}
+
+/// The writer form of a counter line: the current name, the amount with at most three decimals and
+/// no trailing zeros, then ` <unit>` when the counter has one.
+fn counter_line(counter: &Counter, milli: u64) -> String {
+    let mut line = format!("- {}: {}", counter.name, format_amount(milli));
+    if let Some(unit) = &counter.unit {
+        line.push(' ');
+        line.push_str(unit);
+    }
+    line
+}
+
+/// Add `delta` to a counter's count in the `## Counters` section. The first line matching the
+/// counter (name or alias) is rewritten; a new line is inserted only when there is none and the
+/// delta is positive. A count never goes below zero.
+pub fn bump_counter(text: &str, counter: &Counter, delta: i64) -> EditResult {
+    let mut doc = split_lines(text);
+    let section = find_section(&doc, SectionName::Counters);
+
+    if let Some(existing) = counts_in(&doc, section.as_ref())
+        .into_iter()
+        .find(|c| matches(counter, &c.name))
+    {
+        let new = (existing.milli as i128 + delta as i128).max(0) as u64;
+        let line = counter_line(counter, new);
+        if line == doc.lines[existing.line_index].text {
+            return unchanged(text);
+        }
+        doc.lines[existing.line_index].text = line;
+        return changed(&doc);
+    }
+
+    if delta <= 0 {
+        return unchanged(text);
+    }
+    let line = counter_line(counter, delta as u64);
+    match section {
+        None => append_section(&mut doc, "Counters", line),
+        Some(section) => {
+            let at = (section.start_index..section.end_index)
+                .rev()
+                .find(|&i| is_list_item(&doc.lines[i].text))
+                .map_or(section.start_index, |i| {
+                    end_of_entry(&doc, i, section.end_index)
+                });
+            insert_lines(&mut doc, at, &[line]);
+        }
+    }
+    changed(&doc)
 }
 
 /// The writer form of a session line: `- 25m`, `- 25m — 21:46`, `- 25m — label` or

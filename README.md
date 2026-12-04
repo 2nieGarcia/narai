@@ -1,62 +1,66 @@
-# Keel
+# Narai
+
+*What you repeat, you become.*
+
+Formerly called Keel (up to 0.5.0).
 
 Habits, tasks and focus time, kept as plain Markdown files in a folder you own.
 
 No account. No subscription. No server. No telemetry: nothing about you, your vault or
-your use ever leaves your PC. (The one request Keel makes to the internet is the **Check for updates**
+your use ever leaves your PC. (The one request Narai makes to the internet is the **Check for updates**
 button in Settings, only when you click it: one HTTPS `GET` asking GitHub for the latest version
 number.) If you delete the app, you still have a readable, hand-editable record of what you did
 every day.
 
 > **Status: 0.4.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
-> folder synced or backed up. Not yet code-signed. "Keel" is a working title.
+> folder synced or backed up. Not yet code-signed.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
-**[Download Keel for Windows](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Windows-Setup.exe)**
+**[Download Narai for Windows](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe)**
 (about 3 MB). Linux:
-[.deb](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Ubuntu-Debian.deb) (Ubuntu, Debian,
-Mint), [.rpm](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Fedora-openSUSE.rpm) (Fedora,
-openSUSE), [.AppImage](https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Linux-Any.AppImage)
-(any distro). Older versions and notes: [Releases](https://github.com/2nieGarcia/keel/releases).
+[.deb](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Ubuntu-Debian.deb) (Ubuntu, Debian,
+Mint), [.rpm](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Fedora-openSUSE.rpm) (Fedora,
+openSUSE), [.AppImage](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Any.AppImage)
+(any distro). Older versions and notes: [Releases](https://github.com/2nieGarcia/narai/releases).
 
 **Which file do I need?**
 
 | Your system | File |
 | --- | --- |
-| Windows 10 or 11 | `Keel-Windows-Setup.exe` |
-| Ubuntu, Debian, Mint | `Keel-Linux-Ubuntu-Debian.deb` |
-| Fedora, openSUSE | `Keel-Linux-Fedora-openSUSE.rpm` |
-| Any other Linux | `Keel-Linux-Any.AppImage` |
+| Windows 10 or 11 | `Narai-Windows-Setup.exe` |
+| Ubuntu, Debian, Mint | `Narai-Linux-Ubuntu-Debian.deb` |
+| Fedora, openSUSE | `Narai-Linux-Fedora-openSUSE.rpm` |
+| Any other Linux | `Narai-Linux-Any.AppImage` |
 
 ---
 
 ## Install
 
-1. Run the downloaded `Keel-Windows-Setup.exe`. It installs for your user only and needs no admin rights.
+1. Run the downloaded `Narai-Windows-Setup.exe`. It installs for your user only and needs no admin rights.
    Windows SmartScreen will warn that the publisher is unknown, because the installer is not
    code-signed yet: choose **More info → Run anyway**.
 2. A short welcome walks you through the first run, one step at a time, with **Back** on every
-   step. Pick a folder: Keel suggests `OneDrive\Keel` when OneDrive is set up, so your files sync
+   step. Pick a folder: Narai suggests `OneDrive\Narai` when OneDrive is set up, so your files sync
    to your other devices with nothing else to configure. Any folder works, including one inside
-   an Obsidian vault. Already use Keel on another PC? Pick the same synced folder and Keel opens
+   an Obsidian vault. Already use Narai on another PC? Pick the same synced folder and Narai opens
    it as it is.
-3. Leave **Open Keel when I sign in** ticked, and Keel is the first thing you see each morning.
+3. Leave **Open Narai when I sign in** ticked, and Narai is the first thing you see each morning.
    Closing the window keeps it in the tray, so reopening is instant. In a new folder, tick a few
    starter habits (Drink water, Read, Walk, Journal, Stretch, Meditate) or **Skip**, and you land
    on today's dashboard.
 
 ### Linux
 
-- **Ubuntu, Debian, Mint:** `sudo apt install ./Keel-Linux-Ubuntu-Debian.deb`
-- **Fedora, openSUSE:** `sudo dnf install ./Keel-Linux-Fedora-openSUSE.rpm` (or `sudo zypper install`)
-- **Any distro:** `chmod +x Keel-Linux-Any.AppImage`, then run it.
+- **Ubuntu, Debian, Mint:** `sudo apt install ./Narai-Linux-Ubuntu-Debian.deb`
+- **Fedora, openSUSE:** `sudo dnf install ./Narai-Linux-Fedora-openSUSE.rpm` (or `sudo zypper install`)
+- **Any distro:** `chmod +x Narai-Linux-Any.AppImage`, then run it.
 
 Then pick a folder as above. What works depends on the desktop:
 
 - **Idle check:** works on GNOME and KDE Plasma (it asks the desktop over D-Bus). On other
   desktops it may never fire.
 - **Pull me back (drift):** works on X11 only. **Wayland does not let apps read other apps'
-  window titles**, so on a Wayland session Keel cannot see that you switched to a distraction and
+  window titles**, so on a Wayland session Narai cannot see that you switched to a distraction and
   says so in Settings. Choose an "on Xorg" session at the login screen if you want it.
 - **Drift card and pop-out timer:** some Wayland compositors ignore "always on top" and window
   positions, so the card may open behind other windows and the pop-out may not reopen where you
@@ -92,16 +96,16 @@ them, and the whole screen stays usable while you work in another window.
   count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Give it a label
   if you like. It is a plain timer: it does not pick a task for you. Pauses don't count toward
   your time, and a long pause gets a gentle "resume or finish?". If the PC sees no keyboard or
-  mouse input for a while, Keel asks whether to break the task down smaller (it adds a task; it
+  mouse input for a while, Narai asks whether to break the task down smaller (it adds a task; it
   does not suggest steps). When it ends, or you stop it, the minutes are written to that day's
   file with the local time the session started. **Don't log** throws a session away, after asking
   "Throw away N minutes?". Make the clock as big as the window, **Pop out** the clock into its own
   window you can drag to a second monitor (it reopens where you left it), or keep it **on top** of
   other apps.
-- **Pull me back.** During a timer, Keel checks the title of the window in front against a short
+- **Pull me back.** During a timer, Narai checks the title of the window in front against a short
   list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
   icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
-  on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Keel's
+  on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Narai's
   own window stays where it is. From then on the clock is paused, counting from the moment you
   switched, until you click **Back to work** or **Resume**, so time on a distraction is never
   logged as focus. Nothing is blocked, closed, saved or sent anywhere, and nothing is checked
@@ -120,7 +124,7 @@ them, and the whole screen stays usable while you work in another window.
 - **Notifications.** Short messages for what just happened, bottom right by default; Settings can
   move them to a pill on the floating timer or to the top, and set how long they stay (errors
   stay until closed).
-- **Settings.** Everything is yours to change, and changes apply to every Keel window at once.
+- **Settings.** Everything is yours to change, and changes apply to every Narai window at once.
   Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the dark
   background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono) and
   motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
@@ -130,21 +134,26 @@ them, and the whole screen stays usable while you work in another window.
   distraction words. Tasks and calendar: the date a new task starts with (No date or Today), the
   first day of the week and how sub-buckets show on the board. Also the folder, and opening at
   sign-in.
-- **Step suggestions are on hold.** Keel used to suggest first steps for a new task using a small
+- **Step suggestions are on hold.** Narai used to suggest first steps for a new task using a small
   model running on your PC. That is switched off for now while it is reworked; add steps by hand.
 - **Updates.** Settings shows the installed version. **Check for updates** sends one
-  `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with the header
-  `User-Agent: Keel/<version>` and nothing else about you, your vault or your use. It runs only
+  `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with the header
+  `User-Agent: Narai/<version>` and nothing else about you, your vault or your use. It runs only
   when you click it, never at startup or in the background. If a newer version exists,
-  **Download** opens its installer in your browser; running it installs over Keel and keeps your
+  **Download** opens its installer in your browser; running it installs over Narai and keeps your
   folder and settings. While the repository is private the check always says "Couldn't check for
   updates".
-- **Calendar feeds.** Besides the update check, calendar feeds are the one thing Keel fetches from the
+- **Calendar feeds.** Besides the update check, calendar feeds are the one thing Narai fetches from the
   network: only from iCal URLs you add in Settings, over HTTPS, read-only, and never stored in your vault.
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
 disappears the moment you're back.
+
+## Upgrading from Keel
+
+Installing Narai removes Keel and keeps your settings and your vault folder. Nothing in the vault
+changes.
 
 ## Known limits in this beta
 
@@ -153,12 +162,12 @@ disappears the moment you're back.
 - No calendar events yet, and no recurring tasks.
 - Past days are read-only in the app. To fix a forgotten tick, edit that day's file.
 - Step suggestions are on hold: add steps by hand.
-- Keel opens a few seconds after you sign in, because Windows delays sign-in apps.
+- Narai opens a few seconds after you sign in, because Windows delays sign-in apps.
 
 ## Your files
 
 ```
-Keel/
+Narai/
 ├── habits/read.md          what you're trying to become
 ├── daily/2026-09-08.md     what actually happened
 ├── tasks.md                a flat list
@@ -182,7 +191,7 @@ Slept badly, kept it to the minimum version.
 ```
 
 So on your phone, open the same synced folder in Obsidian (or any Markdown editor) and tick
-habits there. There is no Keel phone app, and none is needed.
+habits there. There is no Narai phone app, and none is needed.
 
 ## Data safety
 
@@ -191,12 +200,12 @@ A bug that loses data is unacceptable; a bug that breaks the screen is merely an
 - Edits change **one line**, never the whole file. Your own notes, headings, unknown settings,
   line endings and formatting all survive. This is checked by property tests over thousands of
   generated files.
-- Every save re-reads the file first. If another device changed it meanwhile, Keel applies your
+- Every save re-reads the file first. If another device changed it meanwhile, Narai applies your
   change to the new version instead of overwriting it. It writes to a temporary file and swaps it
   in, so a crash or a sync client can never see half a file.
 - A file that looks damaged (cut short by an interrupted sync) is shown to you and **never
   written to**. Sync conflict copies are listed and never deleted.
-- On startup Keel reads only the last 30 days, so ten years of notes open as fast as one month
+- On startup Narai reads only the last 30 days, so ten years of notes open as fast as one month
   (about 9 ms measured).
 
 The format is specified in **[spec/FORMAT.md](spec/FORMAT.md)**. If the spec and the code

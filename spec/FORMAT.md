@@ -1,4 +1,4 @@
-# Keel Vault Format
+# Narai Vault Format
 
 **Format version:** 1
 **Status:** Draft — may change until the first tagged release, frozen thereafter.
@@ -6,7 +6,7 @@
 (public domain). Implement it, fork it, or build a competing app on it with no permission needed.
 The *reference implementation* is Apache-2.0; this document is not.
 
-> "Keel" is a working title. The format does not depend on the product name.
+> Written for Narai (called Keel up to 0.5.0). The format does not depend on the product name.
 
 ---
 
@@ -44,6 +44,7 @@ Vault/
 │   └── 2026-09-08.md           Record of one day. Canonical completion record.
 ├── tasks.md                    Flat task list, open and done.
 ├── tasks/                      Optional buckets: one Markdown file per bucket, nested in folders.
+├── counters/                   Optional counter definitions. One file per counter.
 ├── archive/                    Files moved here by explicit user action only.
 └── habits.config.md            Vault-level settings. Optional.
 ```
@@ -103,6 +104,39 @@ preserve it exactly** and must preserve any frontmatter key it does not recognis
 The filename slug is not semantically meaningful; `name` is. Renaming a file does not rename a
 habit.
 
+### 3.1 Counter files — `counters/<slug>.md`
+
+A counter counts a quantity through the day: glasses of water, items made, calories. Like a habit
+file, a counter file is cold: written when the user creates or edits the counter, never by counting.
+The counts themselves live in the daily file (section 4, Counters).
+
+```markdown
+---
+type: counter
+name: Calories
+unit: kcal
+step: 100
+quick: [250, 500]
+target: 2000
+created: 2026-12-04
+---
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `type` | yes | Must be `counter`. A file in `counters/` without this is ignored. |
+| `name` | yes | Display name, and the key used to match the daily `Counters` lines. |
+| `aliases` | no | Former names, so counts written before a rename still match. |
+| `unit` | no | Free text written after the number, e.g. `glasses`, `pcs`, `kcal`. |
+| `step` | no | The amount one press adds or removes. A positive number in the section 4 number form. Default `1`. |
+| `quick` | no | A list of extra amounts offered as one-press buttons, e.g. `[250, 500]`. |
+| `target` | no | A daily goal, shown as progress. Absent means no goal and no limit. Reaching it changes nothing in the files. |
+| `created` | no | `YYYY-MM-DD`. |
+| `archived` | no | `true` hides the counter without deleting anything. |
+
+A value that is not a positive number (`step`, `target`, an item of `quick`) is ignored as if absent.
+Body text and unknown keys are preserved exactly, as for habit files.
+
 ---
 
 ## 4. Daily files — `daily/YYYY-MM-DD.md`
@@ -152,6 +186,32 @@ An optional `Focus` section logs lock-in sessions, one list item per session:
   is preserved and not counted.
 - The start is a display-only hint, never used for matching and never an instant (section 6). A session is written once, when it
   ends, to the file for the day it ended, so a past day is never written.
+
+### Counters
+
+An optional `Counters` section holds the day's count for each counter (section 3.1), one list item
+per counter:
+
+```markdown
+## Counters
+- Water: 6 glasses
+- Calories: 1450 kcal
+- Made: 42
+```
+
+- A line is `- <name>: <number>`, optionally followed by a space and the unit. The name matches a
+  counter's `name` or one of its `aliases`, case-insensitively, after trimming, exactly as habit
+  completions match (section 7).
+- `<number>` is one or more ASCII digits, optionally followed by `.` and one or more digits. No sign,
+  no exponent, no thousands separator. Text after the number is display only: readers ignore it.
+- Writers emit the counter's current `name`, the number with at most three decimals and no
+  trailing zeros (`1.5`, not `1.50`; `2`, not `2.0`), then ` <unit>` when the counter has one.
+- A count is never below zero. A count of zero is written as `0`; the line stays.
+- When two lines match the same counter, the first one counts; the others are preserved and ignored.
+  Any other line in the section, including a count for a counter that no longer exists, is
+  preserved and ignored.
+- Counts belong to the day they were made in. Like every daily section, only today's file is
+  written; a new day starts with no line, which reads as zero.
 
 ### Files are created lazily
 
@@ -347,6 +407,6 @@ migration.
 
 ## 12. Deliberately absent from version 1
 
-Recurring tasks, tags, priorities, reminders, quantities as structured numbers,
-routines, and journal entries. Each is a plausible addition; none is needed to
+Recurring tasks, tags, priorities, reminders, routines, and journal entries. (Quantities were on
+this list until counters, sections 3.1 and 4, added them as an optional, additive section.) Each is a plausible addition; none is needed to
 answer "what should I do today, and am I becoming who I said I wanted to be?"

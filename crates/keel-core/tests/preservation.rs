@@ -8,9 +8,10 @@
 use std::collections::HashMap;
 
 use keel_core::checkbox::parse_checkbox;
+use keel_core::counters::Counter;
 use keel_core::edits::{
-    EditResult, append_task, move_entry, remove_line, remove_task, set_habit_done, set_line_done,
-    set_task_text, task_entry,
+    EditResult, append_task, bump_counter, move_entry, remove_line, remove_task, set_habit_done,
+    set_line_done, set_task_text, task_entry,
 };
 use keel_core::tasks::DueFormat;
 use keel_core::text::{join_lines, split_lines};
@@ -385,4 +386,83 @@ fn moving_the_first_task_past_a_stray_bom_keeps_the_bytes() {
 - [ ] Read
 "
     );
+}
+
+fn water_counter() -> Counter {
+    Counter {
+        slug: "water".into(),
+        name: "Water".into(),
+        aliases: vec![],
+        unit: None,
+        step: 1000,
+        quick: vec![],
+        target: None,
+        created: None,
+        archived: false,
+    }
+}
+
+fn is_heading(line: &str) -> bool {
+    line.trim_start().starts_with('#')
+}
+
+fn is_counter_heading(line: &str) -> bool {
+    is_heading(line)
+        && line
+            .trim()
+            .trim_start_matches('#')
+            .trim()
+            .eq_ignore_ascii_case("counters")
+}
+
+fn is_list_like(line: &str) -> bool {
+    line.trim_start().starts_with(['-', '*', '+'])
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn bump_counter_changes_exactly_the_matching_line_and_nothing_else(
+        prefix in prop::collection::vec(line_text(), 0..=6),
+        mid in prop::collection::vec(line_text(), 0..=4),
+        suffix in prop::collection::vec(line_text(), 0..=4),
+    ) {
+        // A heading or a list item inside the section would end it or read as another count line,
+        // so keep the section body to inert surrounding text; the prefix and suffix stay arbitrary.
+        let prefix: Vec<String> = prefix.into_iter().filter(|l| !is_counter_heading(l)).collect();
+        let mid: Vec<String> = mid.into_iter().filter(|l| !is_heading(l) && !is_list_like(l)).collect();
+
+        let mut text = String::new();
+        for l in &prefix {
+            text.push_str(l);
+            text.push('\n');
+        }
+        text.push_str("## Counters\n");
+        for l in &mid {
+            text.push_str(l);
+            text.push('\n');
+        }
+        text.push_str("- Water: 6\n");
+        for l in &suffix {
+            text.push_str(l);
+            text.push('\n');
+        }
+
+        let target = prefix.len() + 1 + mid.len();
+        let before = split_lines(&text);
+        let result = bump_counter(&text, &water_counter(), 2000);
+        let after = split_lines(&result.text);
+
+        prop_assert!(result.changed);
+        prop_assert_eq!(after.bom, before.bom);
+        prop_assert_eq!(after.lines.len(), before.lines.len());
+        for i in 0..before.lines.len() {
+            if i != target {
+                prop_assert_eq!(&after.lines[i], &before.lines[i], "line {} disturbed", i);
+            }
+        }
+        prop_assert_eq!(after.lines[target].ending, before.lines[target].ending);
+        prop_assert_eq!(&after.lines[target].text, "- Water: 8");
+    }
 }

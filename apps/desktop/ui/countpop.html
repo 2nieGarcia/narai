@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Narai count</title>
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      html,
+      body {
+        background: transparent;
+        margin: 0;
+        overflow: hidden;
+        height: 100%;
+      }
+      #cp {
+        position: fixed;
+        right: 4px;
+        bottom: 4px;
+        max-width: calc(100% - 8px);
+        box-sizing: border-box;
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 999px;
+        background: var(--card);
+        border: 1px solid var(--line-2);
+        font: 500 13px var(--sans);
+        white-space: nowrap;
+        overflow: hidden;
+        opacity: 0;
+      }
+      #cp.show {
+        animation: cp-fade 6.5s linear forwards;
+      }
+      @keyframes cp-fade {
+        0%,
+        23% { opacity: 1; }
+        38% { opacity: 0.35; }
+        77% { opacity: 0.35; }
+        92%,
+        100% { opacity: 0; }
+      }
+      #cp-name {
+        color: var(--muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #cp-n {
+        font: 700 20px var(--mono);
+        color: var(--accent);
+      }
+      #cp-n.pulse {
+        animation: cp-pulse 120ms ease-out;
+      }
+      @keyframes cp-pulse {
+        from { transform: scale(1.25); }
+        to { transform: scale(1); }
+      }
+      #cp-of {
+        color: var(--muted);
+      }
+      #cp.err #cp-name {
+        color: var(--bad);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #cp-n.pulse {
+          animation: none;
+        }
+      }
+    </style>
+    <script type="module" src="js/countpop.js"></script>
+  </head>
+  <body>
+    <main id="cp">
+      <span id="cp-name"></span>
+      <b id="cp-n"></b>
+      <span id="cp-of"></span>
+    </main>
+  </body>
+</html>

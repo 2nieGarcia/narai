@@ -2,8 +2,8 @@ name: Release
 
 # A pushed tag v* builds every installer and attaches it to that tag's GitHub release, under
 # names that never change and now say which system they are for, so README links like
-# releases/latest/download/Keel-Windows-Setup.exe always point at the newest build. Run it by hand with dry_run on to only build them and keep
-# them as workflow artifacts.
+# releases/latest/download/Narai-Windows-Setup.exe always point at the newest build.
+# Run it by hand with dry_run on to only build them and keep them as workflow artifacts.
 on:
   push:
     tags: ['v*']
@@ -78,17 +78,20 @@ jobs:
           b=target/release/bundle
           mkdir dist
           if [ "$RUNNER_OS" = Windows ]; then
-            cp $b/nsis/*-setup.exe dist/Keel-Windows-Setup.exe
+            cp $b/nsis/*-setup.exe dist/Narai-Windows-Setup.exe
+            # 0.5.0's "Check for updates" downloads Keel-Windows-Setup.exe, so keep this copy for the
+            # 0.6.0 release only and drop it in 0.7.0.
+            cp dist/Narai-Windows-Setup.exe dist/Keel-Windows-Setup.exe
           else
-            cp $b/deb/*.deb dist/Keel-Linux-Ubuntu-Debian.deb
-            cp $b/rpm/*.rpm dist/Keel-Linux-Fedora-openSUSE.rpm
-            cp $b/appimage/*.AppImage dist/Keel-Linux-Any.AppImage
+            cp $b/deb/*.deb dist/Narai-Linux-Ubuntu-Debian.deb
+            cp $b/rpm/*.rpm dist/Narai-Linux-Fedora-openSUSE.rpm
+            cp $b/appimage/*.AppImage dist/Narai-Linux-Any.AppImage
           fi
           ls -l dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: keel-${{ runner.os }}
+          name: narai-${{ runner.os }}
           path: dist/
           if-no-files-found: error
           retention-days: 7
@@ -119,7 +122,7 @@ jobs:
       - name: Create the release if missing
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "Keel ${TAG#v}" \
+            gh release create "$TAG" --verify-tag --title "Narai ${TAG#v}" \
               --notes "What changed: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$TAG/CHANGELOG.md)."
           fi
 

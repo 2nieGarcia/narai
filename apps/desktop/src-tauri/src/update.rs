@@ -6,10 +6,10 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-const LATEST: &str = "https://api.github.com/repos/2nieGarcia/keel/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/2nieGarcia/narai/releases/latest";
 /// Every release uploads its installer under this same name, so the link never changes.
 pub const DOWNLOAD: &str =
-    "https://github.com/2nieGarcia/keel/releases/latest/download/Keel-Windows-Setup.exe";
+    "https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe";
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -59,7 +59,7 @@ pub fn outcome(installed: &str, body: Option<&str>) -> Update {
 pub fn check(installed: &str) -> Update {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
-        .user_agent(format!("Keel/{installed}"))
+        .user_agent(format!("Narai/{installed}"))
         .build();
     let body = ureq::Agent::new_with_config(config)
         .get(LATEST)
@@ -76,7 +76,7 @@ mod tests {
     use serde_json::json;
 
     fn release(tag: &str) -> String {
-        json!({ "tag_name": tag, "name": "Keel", "draft": false, "prerelease": false }).to_string()
+        json!({ "tag_name": tag, "name": "Narai", "draft": false, "prerelease": false }).to_string()
     }
 
     #[test]

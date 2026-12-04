@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::checkbox::parse_checkbox;
+use crate::counters::{CountLine, counts_in};
 use crate::dates::{NaiveDate, parse_time_of_day};
 use crate::text::{Doc, split_lines};
 
@@ -17,6 +18,7 @@ pub enum SectionName {
     Tasks,
     Notes,
     Focus,
+    Counters,
 }
 
 impl SectionName {
@@ -26,6 +28,7 @@ impl SectionName {
             Self::Tasks => "tasks",
             Self::Notes => "notes",
             Self::Focus => "focus",
+            Self::Counters => "counters",
         }
     }
 }
@@ -57,6 +60,8 @@ pub struct DailyLog {
     pub notes: String,
     /// Lock-in sessions logged under `## Focus`, in file order.
     pub focus: Vec<FocusEntry>,
+    /// Count lines logged under `## Counters`, in file order.
+    pub counts: Vec<CountLine>,
 }
 
 /// One logged lock-in session: a duration, plus an optional local start time of day (spec section 4).
@@ -132,6 +137,7 @@ pub fn parse_daily(text: &str, date: NaiveDate) -> DailyLog {
         tasks: entries_in(&doc, find_section(&doc, SectionName::Tasks).as_ref()),
         notes,
         focus: focus_in(&doc, find_section(&doc, SectionName::Focus).as_ref()),
+        counts: counts_in(&doc, find_section(&doc, SectionName::Counters).as_ref()),
     }
 }
 

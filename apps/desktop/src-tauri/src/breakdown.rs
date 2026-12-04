@@ -97,7 +97,7 @@ pub fn suggest(url: &str, model: &str, task: &str) -> Result<Vec<String>, String
         }
         Err(_) => {
             return Err(format!(
-                "Keel can't reach a local model at {url}. Install Ollama from ollama.com, then run: ollama pull {model}"
+                "Narai can't reach a local model at {url}. Install Ollama from ollama.com, then run: ollama pull {model}"
             ));
         }
     };

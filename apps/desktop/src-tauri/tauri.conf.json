@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Keel",
-  "version": "0.5.0",
-  "identifier": "app.keel.desktop",
+  "productName": "Narai",
+  "mainBinaryName": "narai",
+  "version": "0.6.0",
+  "identifier": "app.narai.desktop",
   "build": {
     "frontendDist": "../ui",
     "beforeDevCommand": "npm run build",
@@ -13,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Keel",
+        "title": "Narai",
         "width": 1280,
         "height": 680,
         "minWidth": 360,
@@ -31,15 +32,15 @@
     "targets": ["nsis"],
     "publisher": "Antonio B. Garcia Jr.",
     "shortDescription": "Habits and tasks in plain Markdown files.",
-    "longDescription": "Keel keeps your habits, tasks and focus time as plain Markdown files in a folder you own. No account, no server, no telemetry.",
+    "longDescription": "Narai keeps your habits, tasks and focus time as plain Markdown files in a folder you own. No account, no server, no telemetry.",
     "category": "Productivity",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": { "installMode": "currentUser", "installerHooks": "windows/hooks.nsh" }
     },
     "linux": {
-      "deb": { "depends": ["libayatana-appindicator3-1"] },
-      "rpm": { "depends": ["libayatana-appindicator3.so.1()(64bit)"] }
+      "deb": { "depends": ["libayatana-appindicator3-1"], "conflicts": ["keel"], "replaces": ["keel"] },
+      "rpm": { "depends": ["libayatana-appindicator3.so.1()(64bit)"], "conflicts": ["keel"], "obsoletes": ["keel"] }
     }
   }
 }

@@ -3,6 +3,7 @@
 import { act, CARDS, invoke, render, saveUi, ui, view } from "./app.js";
 import { h, ic } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
+import { fmtAmt } from "./tiles/counter.js";
 import type { TodayScreen } from "./types.js";
 
 export const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
@@ -47,7 +48,7 @@ function updatesView(): HTMLElement {
   const available = typeof update === "object" && update !== null && update.status === "available";
   return h("div", { id: "updates", class: "set stackd" },
     h("div", { class: "l" },
-      h("span", {}, installed ? `Keel ${installed}` : "Keel"),
+      h("span", {}, installed ? `Narai ${installed}` : "Narai"),
       h("small", {}, answer || "Only when you click: asks GitHub for the latest version number. Nothing about you or your vault is sent.")),
     h("div", { style: "display:flex;gap:6px" },
       h("button", { class: "btn sm", disabled: update === "checking", onclick: checkUpdates }, "Check for updates"),
@@ -71,18 +72,20 @@ function calendarsView(feeds: string[]): HTMLElement {
       h("button", { class: "btn sm", onclick: () => void act("calendar_remove", { url }) }, "Remove"))));
 }
 
-/** Keys from a keydown as a global-shortcut string ("Ctrl+Alt+K"), or null while only modifiers are down. */
-function accelFrom(e: KeyboardEvent): string | null {
+/** Keys from a keydown as a global-shortcut string ("Ctrl+Alt+K", "Ctrl+Alt+Equal"), "mods" while only
+ *  modifiers are down, or "plain" for a key that needs Ctrl, Alt or Win. The Rust side validates the key name. */
+function accelFrom(e: KeyboardEvent): string {
   const c = e.code;
-  const key = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : /^(F\d{1,2}|Space|Home|End|PageUp|PageDown|Insert|Arrow(Up|Down|Left|Right))$/.test(c) ? c : null;
-  // Shift alone would steal a capital letter from every app, so Ctrl, Alt or Win must be in it.
-  if (!key || !(e.ctrlKey || e.altKey || e.metaKey)) return null;
+  if (!c || /^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/.test(c)) return "mods";
+  const key = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : c;
+  // A plain or Shift-only key would steal typing from every app, so Ctrl, Alt or Win must be in it. F-keys may stand alone.
+  if (!(e.ctrlKey || e.altKey || e.metaKey) && !/^F\d{1,2}$/.test(key)) return "plain";
   const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
   return [...mods, key].join("+");
 }
 
 /** Click a box, press the new keys. Backspace turns the shortcut off, Escape keeps it. */
-function shortcutInput(action: string, cur: string, label: string): HTMLElement {
+export function shortcutInput(action: string, cur: string, label: string, onSet?: () => void): HTMLElement {
   const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, style: "width:9.5rem;text-align:center;cursor:pointer" });
   input.onfocus = (): void => { input.value = "Press keys…"; };
   input.onblur = (): void => { input.value = cur || "Off"; };
@@ -92,8 +95,15 @@ function shortcutInput(action: string, cur: string, label: string): HTMLElement 
     e.stopPropagation();
     if (e.key === "Escape") return input.blur();
     const accel = e.key === "Backspace" || e.key === "Delete" ? "" : accelFrom(e);
-    if (accel === null) return;
-    if (accel !== cur) void act("set_shortcut", { action, accel });
+    if (accel === "mods") return;
+    if (accel === "plain") {
+      input.value = "Add Ctrl, Alt or Win";
+      return;
+    }
+    if (accel !== cur) {
+      void act("set_shortcut", { action, accel });
+      onSet?.();
+    }
     input.blur();
   };
   return input;
@@ -144,7 +154,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
       h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
       h("div", { class: "drawer-body" },
         h("div", { class: "sec" }, h("h3", {}, "Appearance"),
-          row("Mode", "Applies at once to every Keel window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
+          row("Mode", "Applies at once to every Narai window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
@@ -156,7 +166,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
               h("span", { class: "pv", style: `background:${isLight ? lb : db};--pv-card:${isLight ? lc : dc};border:1px solid var(--line)` }), l))))),
         h("div", { class: "sec" }, h("h3", {}, "Layout"),
           p.cards.map((c, i) => {
-            const name = CARDS[c.id]?.title ?? c.id;
+            const name = (CARDS as Record<string, { title: string }>)[c.id]?.title ?? c.id;
             return row(name, null, h("button", { class: "btn icon", "aria-pressed": String(c.visible), "aria-label": `Show ${name}`, onclick: () => set("cards", p.cards.map((x, j) => (j === i ? { ...x, visible: !x.visible, ...(!x.visible ? { y: 500 } : {}) } : x))) }, ic(c.visible ? "eye" : "eye-off")));
           }),
           h("div", { class: "set" },
@@ -170,7 +180,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
           row("Now window position", "The current task window, Ctrl+Alt+J", spot("now_spot", p.now_spot, "Now window position")),
           row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
-          row("Keep Keel on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Keel on top", (v) => set("keel_on_top", v))),
+          row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
         h("div", { class: "sec" }, h("h3", {}, "Notifications"),
           row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
@@ -202,7 +212,15 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Show or hide the pill", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Pill")),
           row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
           row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
-          row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now"))),
+          row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now")),
+          ...s.today.counters.flatMap((c) => {
+            const keys = p.counter_shortcuts.find((k) => k.counter === c.slug);
+            const st = fmtAmt(c.step);
+            return [
+              row(`${c.name}: add ${st}`, null, shortcutInput("counter+:" + c.slug, keys?.add ?? "", c.name + " add")),
+              row(`${c.name}: remove ${st}`, null, shortcutInput("counter-:" + c.slug, keys?.remove ?? "", c.name + " remove")),
+            ];
+          })),
         h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },
@@ -211,7 +229,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
                 const picked = await invoke<string | null>("pick_folder");
                 if (picked) await act("use_vault", { path: picked, autostart: s.autostart });
               } }, "Use another folder…"))),
-          row("Open Keel when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
+          row("Open Narai when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
           updatesView()))),
   ];
 }

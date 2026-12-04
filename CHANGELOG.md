@@ -1,14 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 beta — December 2026
 
 ### New
 
+- Counter cards: count anything through the day (glasses of water, pages, items made, calories) with
+  a card per counter. Each has a name, an optional unit, a step (decimals allowed), optional quick
+  amounts and an optional daily target; with no target there is no limit. Add or remove with the
+  buttons, type any amount, or bind a global add and remove shortcut per counter from the card's
+  keyboard button or Settings → Shortcuts. A press anywhere shows the new count in a small pop-up in
+  the corner that fades out and lights up again on the next press. Counts are written to a
+  `## Counters` section of the daily note, so past days stay readable without the app; definitions
+  live in `counters/` in the vault. Create counters from the layout editor. ([#65](https://github.com/2nieGarcia/keel/issues/65))
 - Quick add: `/bucket Name` makes a new bucket inside the current one and picks it, so the next
   line goes straight in. Tab still picks an existing bucket. ([#61](https://github.com/2nieGarcia/keel/issues/61))
 
 ### Changed
 
+- Keel is now Narai: "What you repeat, you become." Installing it removes Keel and carries your
+  settings over (theme, shortcuts, the vault path, start at sign-in). The vault and its files are
+  untouched. New users get a suggested folder named Narai. Release files are now named Narai-*,
+  and links point to github.com/2nieGarcia/narai
+  ([#62](https://github.com/2nieGarcia/narai/issues/62)).
 - A new welcome for first runs: eight short steps with a progress rail (folder, look, daily goal and
   lock-in length, drift apps, pill and sign-in, a first habit and task). Every choice applies live and
   is saved as you go; Enter moves on, Alt+Left goes back, and "Use defaults and open" skips the rest.
