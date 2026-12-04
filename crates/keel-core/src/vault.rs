@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::counters::{Counter, count_on};
 use crate::daily::{DailyLog, FocusEntry};
 use crate::dates::{Datelike, NaiveDate, add_days, days_ending_at};
 use crate::frontmatter::{as_string, parse_frontmatter};
@@ -23,6 +24,7 @@ pub struct Vault {
     pub habits: Vec<Habit>,
     /// Daily logs in any order.
     pub days: Vec<DailyLog>,
+    pub counters: Vec<Counter>,
     /// Every task in tasks.md, in file order.
     pub tasks: Vec<Task>,
     /// Every bucket path, sorted, implicit parents included.
@@ -83,6 +85,20 @@ pub struct HabitToday {
     pub nudge: bool,
 }
 
+/// A non-archived counter as today's screen renders it: its definition plus today's count and the
+/// trailing seven days, oldest first.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CounterToday {
+    pub slug: String,
+    pub name: String,
+    pub unit: Option<String>,
+    pub step: u64,
+    pub quick: Vec<u64>,
+    pub target: Option<u64>,
+    pub count: u64,
+    pub week: Vec<u64>,
+}
+
 /// A habit line that matched no habit definition. Surfaced, never deleted (spec section 7).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct OrphanLine {
@@ -98,6 +114,7 @@ pub struct TodayView {
     /// Today's sessions in file order, so the screen can edit or delete one.
     pub focus_log: Vec<FocusEntry>,
     pub habits: Vec<HabitToday>,
+    pub counters: Vec<CounterToday>,
     pub tasks: Vec<Task>,
     /// Every bucket path, sorted, implicit parents included.
     pub buckets: Vec<String>,
@@ -210,6 +227,35 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
         })
         .collect();
 
+    let dates = days_ending_at(today, 7);
+    let counters: Vec<CounterToday> = vault
+        .counters
+        .iter()
+        .filter(|c| !c.archived)
+        .map(|c| {
+            let week: Vec<u64> = dates
+                .iter()
+                .map(|date| {
+                    vault
+                        .days
+                        .iter()
+                        .find(|d| d.date == *date)
+                        .map_or(0, |log| count_on(log, c))
+                })
+                .collect();
+            CounterToday {
+                slug: c.slug.clone(),
+                name: c.name.clone(),
+                unit: c.unit.clone(),
+                step: c.step,
+                quick: c.quick.clone(),
+                target: c.target,
+                count: week[6],
+                week,
+            }
+        })
+        .collect();
+
     TodayView {
         date: today,
         focus_minutes: vault
@@ -226,6 +272,7 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
             .flat_map(|d| d.focus.clone())
             .collect(),
         habits,
+        counters,
         tasks,
         buckets: vault.buckets.clone(),
         orphans,

@@ -10,6 +10,7 @@
 pub mod buckets;
 pub mod checkbox;
 pub mod conflicts;
+pub mod counters;
 pub mod daily;
 pub mod dates;
 pub mod edits;

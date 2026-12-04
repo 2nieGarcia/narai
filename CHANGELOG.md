@@ -4,6 +4,14 @@
 
 ### New
 
+- Counter cards: count anything through the day (glasses of water, pages, items made, calories) with
+  a card per counter. Each has a name, an optional unit, a step (decimals allowed), optional quick
+  amounts and an optional daily target; with no target there is no limit. Add or remove with the
+  buttons, type any amount, or bind a global add and remove shortcut per counter from the card's
+  keyboard button or Settings → Shortcuts. A press anywhere shows the new count in a small pop-up in
+  the corner that fades out and lights up again on the next press. Counts are written to a
+  `## Counters` section of the daily note, so past days stay readable without the app; definitions
+  live in `counters/` in the vault. Create counters from the layout editor. ([#65](https://github.com/2nieGarcia/keel/issues/65))
 - Quick add: `/bucket Name` makes a new bucket inside the current one and picks it, so the next
   line goes straight in. Tab still picks an existing bucket. ([#61](https://github.com/2nieGarcia/keel/issues/61))
 

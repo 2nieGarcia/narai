@@ -54,6 +54,29 @@ fn files_in(dir: &Path) -> usize {
 }
 
 #[test]
+fn load_reads_counters_and_todays_count() {
+    let dir = TempDir::new();
+    dir.write("habits/h.md", "---\ntype: habit\nname: H\n---\n");
+    dir.write(
+        "counters/water.md",
+        "---\ntype: counter\nname: Water\nunit: glasses\n---\n",
+    );
+    dir.write("daily/2026-12-04.md", "## Counters\n- Water: 3 glasses\n");
+
+    let snapshot = load(&dir.0, NaiveDate::MIN).unwrap();
+    assert_eq!(snapshot.vault.counters.len(), 1);
+    assert_eq!(snapshot.vault.counters[0].name, "Water");
+    assert_eq!(snapshot.vault.counters[0].unit.as_deref(), Some("glasses"));
+
+    let view = today_view(&snapshot.vault, date("2026-12-04"));
+    assert_eq!(view.counters.len(), 1);
+    assert_eq!(view.counters[0].name, "Water");
+    assert_eq!(view.counters[0].count, 3000);
+    assert_eq!(view.counters[0].week.len(), 7);
+    assert_eq!(*view.counters[0].week.last().unwrap(), 3000);
+}
+
+#[test]
 fn load_reads_the_fixture_vault() {
     let snapshot = load(&fixture(), NaiveDate::MIN).unwrap();
     let names: Vec<&str> = snapshot
