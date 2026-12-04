@@ -568,10 +568,84 @@ summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
 .welcome { max-width: 560px; margin: 0 auto; padding: 48px 16px; display: flex; flex-direction: column; gap: 14px; }
 .welcome .tile { display: flex; flex-direction: column; gap: 12px; }
 .welcome h1 { font: 700 24px/1.2 var(--display); }
-.welcome ul.points { margin: 0; padding-left: 18px; color: var(--muted); }
 .welcome .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-.welcome .pick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.welcome .pick:last-child { border-bottom: 0; }
+
+main.welcome.wel { width: 100%; max-width: none; height: 100vh; margin: 0; padding: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 0; overflow: hidden; }
+.wel-rail { min-height: 0; padding: 24px 18px; border-right: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 2px; }
+.wel-brand { margin: 0 6px 22px; }
+.wel-brand b { display: block; font: 700 22px var(--display); letter-spacing: -.01em; }
+.wel-brand span { display: block; color: var(--muted); font-size: 12.5px; }
+.wel-rail button { appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); cursor: pointer; text-align: left; font-size: 13px; }
+.wel-rail button:hover { background: var(--hover); }
+.wel-rail button[disabled] { cursor: default; background: none; }
+.wel-rail .n { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 600 11px var(--mono); border: 1px solid var(--line-2); }
+.wel-rail .done { color: var(--muted); }
+.wel-rail .done .n { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+.wel-rail .now { color: var(--text); background: var(--card-2); }
+.wel-rail .now .n { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.wel-foot { margin-top: auto; padding: 12px 8px 0; font-size: 11.5px; color: var(--faint); }
+
+.wel-main { min-height: 0; overflow: auto; padding: 40px 48px; display: flex; flex-direction: column; }
+.wel-main > * { width: 100%; max-width: 620px; }
+.welcome.wel h1 { font: 650 28px/1.2 var(--display); margin: 0 0 6px; letter-spacing: -.01em; }
+.wel-main > .tile-title { display: none; }
+.wel-lead { max-width: 60ch; color: var(--muted); margin: 0 0 24px; }
+.wel-grow { flex: 1 1 auto; min-height: 12px; }
+.welcome .wel-actions { align-items: center; margin-top: 28px; }
+.wel-action-spacer { flex: 1; }
+.wel-hint { color: var(--faint); font-size: 12px; }
+.wel kbd { font: 600 11px var(--mono); padding: 2px 6px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; background: var(--card-2); color: var(--text); }
+
+.wel-promises { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.wel-promise { padding: 16px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); }
+.wel-promise b { display: block; margin-bottom: 4px; }
+.wel-promise span { color: var(--muted); font-size: 13px; }
+.wel-file { margin-top: 18px; padding: 14px 16px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); font: 12.5px/1.7 var(--mono); color: var(--muted); white-space: pre; overflow: auto; }
+.wel-file em { font-style: normal; color: var(--accent); }
+.wel-path { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--card); border: 1px solid var(--accent-line); font: 13px var(--mono); }
+.wel-path code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wel-note { margin-top: 14px; padding: 12px 14px; border-radius: var(--r); border: 1px dashed var(--line-2); color: var(--muted); font-size: 13px; }
+
+.wel-rows { display: flex; flex-direction: column; gap: 18px; }
+.wel-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 16px; }
+.wel-row > span { color: var(--muted); font-size: 13px; }
+.wel-row > * { min-width: 0; }
+.wel .seg { flex-wrap: wrap; }
+.wel-set { padding: 12px 14px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); cursor: pointer; }
+.wel-set > .l small { display: block; color: var(--muted); font-size: 12.5px; }
+.wel .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 999px; background: transparent; border: 1px solid var(--line-2); color: var(--muted); cursor: pointer; font-size: 12.5px; }
+.wel .chip[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); }
+.wel-preview { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; margin-top: 22px; }
+.wel-preview > div { min-height: 70px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); padding: 10px 12px; font-size: 12px; color: var(--muted); }
+.wel-clock { font: 700 30px/1.1 var(--display); color: var(--accent); }
+.wel-meter { height: 6px; border-radius: 3px; background: var(--line-2); margin-top: 10px; overflow: hidden; }
+.wel-meter i { display: block; height: 100%; width: 40%; background: var(--accent); }
+
+.wel-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.wel-key { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+.wel-keycaps { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.wel-help { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.wel-habits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.wel-habit { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); cursor: pointer; }
+.wel-habit:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+.wel-habit input { accent-color: var(--accent); margin: 3px 0 0; }
+.wel-habit small { display: block; color: var(--muted); font-size: 12px; }
+.welcome .wel-task { height: 38px; margin-top: 14px; background: var(--card); }
+.wel-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; padding: 16px 18px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+.wel-summary span { color: var(--muted); }
+.wel-summary b { min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+
+@media (max-width: 719px) {
+  main.welcome.wel { grid-template-columns: minmax(0, 1fr); }
+  .wel-rail { display: none; }
+  .wel-main { padding: 24px; }
+  .wel-main > .tile-title { display: block; margin-bottom: 8px; }
+}
+@media (max-width: 520px) {
+  .wel-main { padding: 20px 16px; }
+  .wel-promises, .wel-keys, .wel-habits, .wel-preview { grid-template-columns: minmax(0, 1fr); }
+  .wel-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
 
 /* ---------- Pop-out timer window (#58): a clean face made to be filmed. Wide window: a progress bar.
    Square-ish window: a ring. The controls only show while the mouse is over it (or focus is inside). ---------- */

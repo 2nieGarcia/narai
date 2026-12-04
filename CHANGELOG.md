@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- A new welcome for first runs: eight short steps with a progress rail (folder, look, daily goal and
+  lock-in length, drift apps, pill and sign-in, a first habit and task). Every choice applies live and
+  is saved as you go; Enter moves on, Alt+Left goes back, and "Use defaults and open" skips the rest.
+  Picking a folder that already holds Keel files opens it straight away.
+  ([#62](https://github.com/2nieGarcia/keel/issues/62))
+
 ## 0.5.0 beta — November 2026
 
 ### New

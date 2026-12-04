@@ -22,7 +22,8 @@ initHistory();
 window.addEventListener("focus", refresh);
 const listen = <T>(name: string, fn: (e: { payload: T }) => void) => window.__TAURI__.event.listen<T>(name, fn);
 void listen<{ minutes: number; discarded: boolean; error: string | null }>("focus-finished", (e) => onFocusFinished(e.payload));
-void listen<unknown>("focus-changed", () => void fetchScreen());
+// A shortcut pressed during the welcome (step 6 teaches them) must not swap it for Today.
+void listen<unknown>("focus-changed", () => void (welcomeActive() || fetchScreen()));
 void listen<unknown>("timer-closed", () => onTimerClosed());
 void listen<string>("focus-error", (e) => {
   toast({ kind: "err", title: e.payload });
