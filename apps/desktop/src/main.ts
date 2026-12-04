@@ -1,4 +1,4 @@
-// Keel's screen. All logic lives in Rust; this entry point wires events to the render loop in
+// Narai's screen. All logic lives in Rust; this entry point wires events to the render loop in
 // app.ts. Every command answers with a fresh screen.
 import "./theme.js";
 import { fetchScreen, invoke, show, view } from "./app.js";

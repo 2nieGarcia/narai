@@ -1,6 +1,6 @@
 [package]
 name = "keel-fs"
-description = "The only part of Keel that touches the disk: load a vault folder and edit its files safely."
+description = "The only part of Narai that touches the disk: load a vault folder and edit its files safely."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

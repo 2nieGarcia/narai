@@ -98,7 +98,7 @@ function heading(title: string, lead: string): Child[] {
 
 function introView(): Child[] {
   return [
-    ...heading("Welcome to Keel", "Habits, tasks and lock-in focus time on one screen. Two minutes to set up; everything here can change later."),
+    ...heading("Welcome to Narai", "Habits, tasks and lock-in focus time on one screen. Two minutes to set up; everything here can change later."),
     h("div", { class: "wel-promises" },
       h("div", { class: "wel-promise" }, h("b", {}, "Your files"), h("span", {}, "Plain Markdown in a folder you pick. Open them in any editor.")),
       h("div", { class: "wel-promise" }, h("b", {}, "No account"), h("span", {}, "Nothing to sign up for. No subscription.")),
@@ -112,13 +112,13 @@ function introView(): Child[] {
 function folderView(w: WelcomeState): Child[] {
   const path = h("code", {}, w.folder);
   return [
-    ...heading("Where should Keel keep your files?", "Pick a folder that syncs, like OneDrive, and your other PCs see the same habits and tasks. This is the only step you can't skip."),
+    ...heading("Where should Narai keep your files?", "Pick a folder that syncs, like OneDrive, and your other PCs see the same habits and tasks. This is the only step you can't skip."),
     h("div", { class: "wel-path" }, path, h("button", { class: "btn", disabled: w.busy, onclick: async () => {
       if (w.busy) return;
       const picked = await invoke<string | null>("pick_folder");
       if (picked && !w.busy) path.textContent = w.folder = picked;
     } }, "Choose…")),
-    h("p", { class: "wel-note" }, "Already use Keel on another PC? Pick the same synced folder: your habits and tasks open as they are, and the rest of this setup is skipped."),
+    h("p", { class: "wel-note" }, "Already use Narai on another PC? Pick the same synced folder: your habits and tasks open as they are, and the rest of this setup is skipped."),
   ];
 }
 
@@ -172,7 +172,7 @@ function focusView(w: WelcomeState): Child[] {
       },
     }, capitalised(app))));
   return [
-    ...heading("Stay on track", "During a lock-in, Keel notices when the window in front is a distraction and shows a small card. It never takes focus from what you're doing. Window titles are read on this PC only."),
+    ...heading("Stay on track", "During a lock-in, Narai notices when the window in front is a distraction and shows a small card. It never takes focus from what you're doing. Window titles are read on this PC only."),
     h("div", { class: "wel-rows" },
       switchRow(p.distractions.length > 0, "Watch for drift", "Only during a lock-in. Window titles are read on this PC and never stored.", (on) =>
         void pref("distractions", on ? "youtube, reddit, instagram" : "")),
@@ -205,7 +205,7 @@ function reachView(w: WelcomeState): Child[] {
     h("p", { class: "wel-help" }, "Change them any time in Settings → Shortcuts."),
     h("div", { class: "wel-rows" },
       switchRow(p.floating_timer, "Floating timer pill", "A small timer that stays over other windows during a lock-in.", (on) => void pref("floating_timer", on)),
-      switchRow(s.autostart, "Open Keel when I sign in", "Today's habits and tasks are the first thing you see. Closing keeps it in the tray.", (on) => void setAutostart(on))),
+      switchRow(s.autostart, "Open Narai when I sign in", "Today's habits and tasks are the first thing you see. Closing keeps it in the tray.", (on) => void setAutostart(on))),
   ];
 }
 
@@ -238,7 +238,7 @@ function readyView(w: WelcomeState): Child[] {
     ? `${p.pause_on_drift ? "Card + pause" : "Card"} · ${p.distractions.length} apps`
     : "Off";
   return [
-    ...heading("You're set", "All of this lives in Settings. Your files are in the folder below, readable without Keel."),
+    ...heading("You're set", "All of this lives in Settings. Your files are in the folder below, readable without Narai."),
     h("div", { class: "wel-summary" },
       summaryRow("Folder", folder),
       summaryRow("Look", `${p.mode === "system" ? "Match Windows" : p.mode}, ${ACCENTS.find(([v]) => v === p.accent)?.[1] ?? "custom accent"}`),
@@ -266,7 +266,7 @@ export function setupView(suggested: string): HTMLElement {
 
   return h("main", { class: "welcome wel" },
     h("nav", { class: "wel-rail", "aria-label": "Welcome steps" },
-      h("div", { class: "wel-brand" }, h("b", {}, "Keel"), h("span", {}, "Habits, tasks and focus time, in plain text.")),
+      h("div", { class: "wel-brand" }, h("b", {}, "Narai"), h("span", {}, "What you repeat, you become.")),
       STEPS.map((step, i) => h("button", {
         class: i < current ? "done" : i === current ? "now" : "",
         disabled: i > current || w.busy,
@@ -362,7 +362,7 @@ async function finish(): Promise<void> {
 export function missingView(vault: string, reason: string): HTMLElement {
   return h("main", { class: "welcome" },
     h("section", { class: "tile" },
-      h("h1", {}, "Can't find your Keel folder"),
+      h("h1", {}, "Can't find your Narai folder"),
       h("p", {}, "If it lives in OneDrive or another synced folder, sync may still be starting. Nothing has been changed."),
       h("code", { class: "path" }, vault),
       h("p", { class: "muted" }, reason),

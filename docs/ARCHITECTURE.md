@@ -131,16 +131,16 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   record). A crash mid-session loses that session.
 - **One watcher per session**, once a second: it ends the session on time and raises at most one
   inline nudge. Its rules (`Session::step`) are pure and unit-tested; the watcher only probes and
-  acts. Idle is the whole PC's last input (`GetLastInputInfo`), because watching only Keel's own
+  acts. Idle is the whole PC's last input (`GetLastInputInfo`), because watching only Narai's own
   window would call every minute spent in another app "idle". Distraction is the front window's
   title matched against the user's own short list, read only during a lock-in and never stored.
   A nudge flashes the taskbar. A distraction left in front past 20 s gets the drift card and a
-  Windows notification (`tauri-plugin-notification`, used from Rust only). Keel's main window
+  Windows notification (`tauri-plugin-notification`, used from Rust only). Narai's main window
   never jumps to the front: that covered the screen and took the focus. The drift also pauses
   the clock, backdated to the first sight of the distraction.
   It is kept apart from manual pauses (it never counts toward the pause limit or triggers the
   idle check) and lasts until the user answers it: the front window changing is not an answer,
-  because Keel itself comes to the front when the user looks at it.
+  because Narai itself comes to the front when the user looks at it.
   Nothing is ever blocked or closed: that would need admin rights or a browser extension, and
   would break "easy to install for everyone".
 - **The same probes on Linux**, in `focus.rs` behind `cfg(target_os = "linux")`, both pure Rust
@@ -157,8 +157,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   `ci.yml` runs fmt, clippy, the tests and tsc on Ubuntu and Windows for every push and pull
   request. `release.yml` runs on a `v*` tag: it builds the NSIS installer on Windows and the
   .deb, .rpm and AppImage on Ubuntu 22.04 (the oldest supported, for the widest glibc reach),
-  renames them to fixed names (`Keel-Windows-Setup.exe`, `Keel-Linux-Ubuntu-Debian.deb`, `Keel-Linux-Fedora-openSUSE.rpm`,
-  `Keel-Linux-Any.AppImage`) so `releases/latest/download/...` links never change, and uploads them
+  renames them to fixed names (`Narai-Windows-Setup.exe`, `Narai-Linux-Ubuntu-Debian.deb`, `Narai-Linux-Fedora-openSUSE.rpm`,
+  `Narai-Linux-Any.AppImage`) so `releases/latest/download/...` links never change, and uploads them
   to the tag's release, creating it only if it is missing so hand-written notes survive. Run by
   hand with `dry_run`, it only keeps the files as workflow artifacts.
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
@@ -166,15 +166,15 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   later open is instant.
 - **One request goes over the network, and only on click.** No telemetry, no background or
   startup check. The **Check for updates** button in Settings sends one HTTPS
-  `GET https://api.github.com/repos/2nieGarcia/keel/releases/latest` with
-  `User-Agent: Keel/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
+  `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with
+  `User-Agent: Narai/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
   ring, a 10 s timeout, no cookies, no identifiers beyond what any HTTPS request carries), reads
   `tag_name` and compares it as numbers (0.10.0 > 0.9.0). Any failure (no network, a timeout, a
   404 while the repository is private) shows "Couldn't check for updates".
-  **Download** opens `releases/latest/download/Keel-Windows-Setup.exe` in the browser; updates are
+  **Download** opens `releases/latest/download/Narai-Windows-Setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
-- **Calendar feeds are the other network use.** Keel fetches only the iCal URLs the user adds, over
+- **Calendar feeds are the other network use.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
 
@@ -183,7 +183,7 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 `apps/desktop/src` compiles with `tsc` alone (strict, no bundler) to `ui/js/`:
 
 - `main.ts` wires Tauri events to the render loop; `app.ts` holds the current `Screen`, the
-  remembered view state (`keel-ui` in localStorage), `act()` (run a command, show the fresh
+  remembered view state (`narai-ui` in localStorage), `act()` (run a command, show the fresh
   screen) and `render()`, which rebuilds the page and then restores scroll, focus and animation.
 - `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
   due picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`

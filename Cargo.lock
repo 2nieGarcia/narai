@@ -2026,6 +2026,7 @@ dependencies = [
 name = "keel-desktop"
 version = "0.5.0"
 dependencies = [
+ "auto-launch",
  "keel-core",
  "keel-fs",
  "serde",

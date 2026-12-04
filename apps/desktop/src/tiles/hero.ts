@@ -174,7 +174,7 @@ export function heroTile(s: TodayScreen): HTMLElement {
     } }, "Pop out"),
     f && poppedOut && h("span", {}, "The clock is also in its own window."),
     f && poppedOut && h("button", { class: "btn sm", onclick: () => void invoke("timer_close") }, "Bring it back"),
-    h("label", { title: "Keep the Keel window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"));
+    h("label", { title: "Keep the Narai window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"));
 
   return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
     h("div", { class: "tile-head" },

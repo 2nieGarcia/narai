@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-/// An inline prompt shown inside Keel's own window. Only a drift past the grace also gets a
+/// An inline prompt shown inside Narai's own window. Only a drift past the grace also gets a
 /// Windows notification (see `toast`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -30,7 +30,7 @@ pub struct Limits {
 }
 
 /// How to raise a nudge: a quiet taskbar flash, or the drift alert (`BringBack`): a Windows
-/// notification over the distraction and a taskbar flash that lasts until Keel is opened. Keel's
+/// notification over the distraction and a taskbar flash that lasts until Narai is opened. Narai's
 /// window never jumps to the front.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Alert {
@@ -73,7 +73,7 @@ pub struct FocusStatus {
     /// Time left on the clock; frozen while paused. 0 when counting up.
     pub remaining_ms: u64,
     pub paused: bool,
-    /// Paused by Keel because a distraction is in front, not by the user.
+    /// Paused by Narai because a distraction is in front, not by the user.
     pub drift_paused: bool,
     pub nudge: Option<Nudge>,
     pub drifts: u32,
@@ -137,7 +137,7 @@ impl Session {
     }
 
     pub fn pause(&mut self, now: Instant) {
-        // A drift is over once the user acts in Keel, so the two never take the same time out.
+        // A drift is over once the user acts in Narai, so the two never take the same time out.
         self.end_drift(now);
         self.paused_since.get_or_insert(now);
     }
@@ -224,7 +224,7 @@ impl Session {
                 }
             }
             // Leaving inside the grace forgets the glance. A drift past it waits for "Back to
-            // work" or Resume: Keel itself comes to the front when the user looks at it.
+            // work" or Resume: Narai itself comes to the front when the user looks at it.
             Some(None) if !self.is_drift_paused() => self.drift_since = None,
             Some(None) => {}
             None => {}
@@ -338,7 +338,7 @@ pub fn idle_for() -> Option<Duration> {
     None
 }
 
-/// Whether Keel can see the front window's title here. Wayland deliberately hides other apps'
+/// Whether Narai can see the front window's title here. Wayland deliberately hides other apps'
 /// windows, and XWayland's DISPLAY only shows X11 apps, so X11 counts only without Wayland.
 pub fn drift_available() -> bool {
     cfg!(windows)
@@ -398,7 +398,7 @@ pub fn foreground_title() -> Option<String> {
         })
     }
 
-    // Not a OnceLock: at sign-in Keel can start before the display is up, and a failed connect
+    // Not a OnceLock: at sign-in Narai can start before the display is up, and a failed connect
     // must not disable drift for the whole run. A connection that errors is dropped and retried.
     static DISPLAY: Mutex<Option<X>> = Mutex::new(None);
     if !drift_available() {
@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_grace_brings_keel_back_at_once_and_zero_limits_switch_checks_off() {
+    fn a_zero_grace_brings_narai_back_at_once_and_zero_limits_switch_checks_off() {
         let off = Limits {
             idle: Duration::ZERO,
             pause: Duration::ZERO,
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn a_distracting_window_flashes_first_and_brings_keel_back_after_the_grace() {
+    fn a_distracting_window_flashes_first_and_brings_narai_back_after_the_grace() {
         let t0 = Instant::now();
         let mut s = Session::new(1, Some("Essay".into()), Some(min(25)), t0);
         assert_eq!(
@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_drift_that_brings_keel_back_shows_a_notification() {
+    fn only_the_drift_that_brings_narai_back_shows_a_notification() {
         let t0 = Instant::now();
         let mut s = Session::new(1, None, Some(min(25)), t0);
         let at = |t: u64, s: &mut Session| {
@@ -570,7 +570,7 @@ mod tests {
         );
         assert_eq!(at(30, &mut s), None, "one toast per drift, not every check");
 
-        // Idle and pause prompts stay inside Keel's window.
+        // Idle and pause prompts stay inside Narai's window.
         let idle = Nudge::Idle { minutes: 6 };
         assert_eq!(toast(Some(&Alert::Flash), Some(&idle)), None);
         assert_eq!(toast(Some(&Alert::Flash), Some(&Nudge::Paused)), None);
@@ -643,7 +643,7 @@ mod tests {
         let insta = Some(Some("instagram"));
         s.step(t0 + min(5), None, insta, LIMITS);
         s.step(t0 + min(5) + secs(20), None, insta, LIMITS);
-        // Keel or any other window coming to the front does not restart the clock.
+        // Narai or any other window coming to the front does not restart the clock.
         assert_eq!(s.step(t0 + min(15), None, Some(None), LIMITS), None);
         assert!(s.is_drift_paused());
         s.dismiss(t0 + min(15));
@@ -696,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn with_the_setting_off_a_drift_only_brings_keel_back() {
+    fn with_the_setting_off_a_drift_only_brings_narai_back() {
         let t0 = Instant::now();
         let mut s = Session::new(1, None, Some(min(25)), t0);
         let limits = Limits {
@@ -861,7 +861,7 @@ mod tests {
             distraction("tauri window - Google Search - Google Chrome", &list),
             None
         );
-        assert_eq!(distraction("Keel", &list), None);
+        assert_eq!(distraction("Narai", &list), None);
     }
 
     #[test]

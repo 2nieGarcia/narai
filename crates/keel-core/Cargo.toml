@@ -1,6 +1,6 @@
 [package]
 name = "keel-core"
-description = "Pure, I/O-free parsing, editing and analysis of a Keel vault."
+description = "Pure, I/O-free parsing, editing and analysis of a Narai vault."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

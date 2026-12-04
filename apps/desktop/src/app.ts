@@ -55,13 +55,13 @@ export interface UiState {
 const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], boardNest: "inside", gridWeeks: 26, consView: "all", sessSort: "latest", folds: [], at: "" };
 export const ui: UiState = { ...UI_DEFAULTS };
 try {
-  Object.assign(ui, JSON.parse(localStorage.getItem("keel-ui") ?? "{}"));
+  Object.assign(ui, JSON.parse(localStorage.getItem("narai-ui") ?? "{}"));
 } catch {
   // storage unavailable or corrupt: keep the defaults
 }
 export function saveUi(): void {
   try {
-    localStorage.setItem("keel-ui", JSON.stringify(ui));
+    localStorage.setItem("narai-ui", JSON.stringify(ui));
   } catch {
     // not persisted; the session still works
   }
@@ -132,9 +132,9 @@ export function swapRender(sel: string): void {
 // ---------- the page ----------
 function healthBanner(s: TodayScreen): HTMLElement | null {
   const lines: string[] = [];
-  if (s.read_only) lines.push("This vault was written by a newer Keel. This version only reads it.");
+  if (s.read_only) lines.push("This vault was written by a newer Narai. This version only reads it.");
   if (s.conflicts.length) lines.push(`Sync conflict copies to review: ${s.conflicts.join(", ")}`);
-  if (s.unreadable.length) lines.push(`Damaged files Keel will not touch: ${s.unreadable.join(", ")}`);
+  if (s.unreadable.length) lines.push(`Damaged files Narai will not touch: ${s.unreadable.join(", ")}`);
   if (s.today.duplicate_names.length) lines.push(`Habit names used twice: ${s.today.duplicate_names.join(", ")}`);
   if (s.today.orphans.length) {
     const short = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
@@ -275,7 +275,7 @@ function page(s: TodayScreen): HTMLElement {
   return h("main", { class: view.editLayout ? "page editing" : "page" },
     h("header", { class: "top" },
       h("div", { class: "brand" },
-        h("span", { class: "wordmark" }, "KEEL"),
+        h("span", { class: "wordmark" }, "NARAI"),
         h("span", { class: "date" }, fmtTop.format(parseIso(s.today.date))),
         h("span", { class: "mini mono", id: "mini-clock", "aria-hidden": "true" })),
       h("div", { style: "display:flex;gap:8px" },

@@ -48,7 +48,7 @@ function updatesView(): HTMLElement {
   const available = typeof update === "object" && update !== null && update.status === "available";
   return h("div", { id: "updates", class: "set stackd" },
     h("div", { class: "l" },
-      h("span", {}, installed ? `Keel ${installed}` : "Keel"),
+      h("span", {}, installed ? `Narai ${installed}` : "Narai"),
       h("small", {}, answer || "Only when you click: asks GitHub for the latest version number. Nothing about you or your vault is sent.")),
     h("div", { style: "display:flex;gap:6px" },
       h("button", { class: "btn sm", disabled: update === "checking", onclick: checkUpdates }, "Check for updates"),
@@ -154,7 +154,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
       h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
       h("div", { class: "drawer-body" },
         h("div", { class: "sec" }, h("h3", {}, "Appearance"),
-          row("Mode", "Applies at once to every Keel window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
+          row("Mode", "Applies at once to every Narai window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
@@ -180,7 +180,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
           row("Now window position", "The current task window, Ctrl+Alt+J", spot("now_spot", p.now_spot, "Now window position")),
           row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
-          row("Keep Keel on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Keel on top", (v) => set("keel_on_top", v))),
+          row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
         h("div", { class: "sec" }, h("h3", {}, "Notifications"),
           row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
@@ -229,7 +229,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
                 const picked = await invoke<string | null>("pick_folder");
                 if (picked) await act("use_vault", { path: picked, autostart: s.autostart });
               } }, "Use another folder…"))),
-          row("Open Keel when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
+          row("Open Narai when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
           updatesView()))),
   ];
 }

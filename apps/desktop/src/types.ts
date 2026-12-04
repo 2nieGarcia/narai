@@ -110,7 +110,7 @@ export interface Focus {
   elapsed_ms: number;
   remaining_ms: number;
   paused: boolean;
-  /** Stopped by Keel while a distraction is in front, not by the user. */
+  /** Stopped by Narai while a distraction is in front, not by the user. */
   drift_paused: boolean;
   nudge: Nudge | null;
   drifts: number;

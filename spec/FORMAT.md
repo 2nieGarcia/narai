@@ -1,4 +1,4 @@
-# Keel Vault Format
+# Narai Vault Format
 
 **Format version:** 1
 **Status:** Draft — may change until the first tagged release, frozen thereafter.
@@ -6,7 +6,7 @@
 (public domain). Implement it, fork it, or build a competing app on it with no permission needed.
 The *reference implementation* is Apache-2.0; this document is not.
 
-> "Keel" is a working title. The format does not depend on the product name.
+> Written for Narai (called Keel up to 0.5.0). The format does not depend on the product name.
 
 ---
 

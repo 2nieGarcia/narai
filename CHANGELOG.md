@@ -17,6 +17,11 @@
 
 ### Changed
 
+- Keel is now Narai: "What you repeat, you become." Installing it removes Keel and carries your
+  settings over (theme, shortcuts, the vault path, start at sign-in). The vault and its files are
+  untouched. New users get a suggested folder named Narai. Release files are now named Narai-*,
+  and links point to github.com/2nieGarcia/narai
+  ([#62](https://github.com/2nieGarcia/narai/issues/62)).
 - A new welcome for first runs: eight short steps with a progress rail (folder, look, daily goal and
   lock-in length, drift apps, pill and sign-in, a first habit and task). Every choice applies live and
   is saved as you go; Enter moves on, Alt+Left goes back, and "Use defaults and open" skips the rest.
