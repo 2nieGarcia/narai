@@ -1,10 +1,23 @@
-# Narai
+<p align="center">
+  <img src="docs/readme/banner-grid.svg" alt="A habit grid whose lit days spell NARAI. What you repeat, you become." width="100%">
+</p>
 
-*What you repeat, you become.*
+<p align="center">
+  <a href="https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe"><b>Download for Windows</b></a> ·
+  <a href="#linux">Linux (.deb · .rpm · .AppImage)</a> ·
+  <a href="CHANGELOG.md">What's new in 0.6</a>
+</p>
 
-Formerly called Keel (up to 0.5.0).
+<table>
+<tr>
+<td><b>Offline</b><br>Nothing about you leaves your PC. No account, no telemetry.</td>
+<td><b>Yours</b><br>Plain Markdown in a folder you pick. Sync it with OneDrive, open it in Obsidian.</td>
+<td><b>Small</b><br>A 4 MB app that sits in the tray and opens instantly.</td>
+</tr>
+</table>
 
-Habits, tasks and focus time, kept as plain Markdown files in a folder you own.
+Every day you show up is one square. Narai keeps the habits, tasks and focus time that fill them
+in, and gets out of the way the rest of the time.
 
 No account. No subscription. No server. No telemetry: nothing about you, your vault or
 your use ever leaves your PC. (The one request Narai makes to the internet is the **Check for updates**
@@ -12,12 +25,15 @@ button in Settings, only when you click it: one HTTPS `GET` asking GitHub for th
 number.) If you delete the app, you still have a readable, hand-editable record of what you did
 every day.
 
-> **Status: 0.4.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
+**Why "Narai"?** 習い (narai) is Japanese for practice, custom, habit. The proverb 習い性となる
+says practice becomes second nature. Narai was called Keel up to 0.5.0.
+
+> **Status: 0.6.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
 > folder synced or backed up. Not yet code-signed.
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
 **[Download Narai for Windows](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe)**
-(about 3 MB). Linux:
+(about 4 MB). Linux:
 [.deb](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Ubuntu-Debian.deb) (Ubuntu, Debian,
 Mint), [.rpm](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Fedora-openSUSE.rpm) (Fedora,
 openSUSE), [.AppImage](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Any.AppImage)

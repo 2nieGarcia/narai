@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- New app icon: a small habit grid whose lit days spell N, replacing Keel's hull. The README opens
+  with the same grid at full width.
+
 ## 0.6.0 beta — December 2026
 
 ### New
