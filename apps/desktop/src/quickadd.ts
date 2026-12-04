@@ -1,5 +1,6 @@
 // Quick-add pill: keyboard only. Type a task; "/word" picks a bucket or a due day; Tab opens the
-// bucket picker, the arrow keys step through buckets; Enter adds; Escape (or the shortcut again) closes.
+// bucket picker, the arrow keys step through buckets; "/bucket Name" makes a bucket inside the
+// current one; Enter adds; Escape (or the shortcut again) closes.
 import "./theme.js";
 import { openBucketTree } from "./ui/bucket-tree.js";
 
@@ -40,6 +41,14 @@ function bucketsFor(word: string): string[] {
   return [...starts, ...buckets.filter((b) => name(b).includes(w) && !starts.includes(b))];
 }
 
+/** "/bucket Name" -> the new bucket's full path under the picked bucket; "" when the name is missing; null when not a /bucket line. */
+function newBucket(): string | null {
+  const m = /^\s*\/bucket(?:\s+(.*))?$/i.exec(text.value);
+  if (!m) return null;
+  const name = (m[1] ?? "").trim();
+  return name ? (picked ? `${picked}/${name}` : name) : "";
+}
+
 interface Parsed {
   task: string;
   bucket: string;
@@ -67,6 +76,13 @@ function parse(): Parsed {
 }
 
 function paint(): void {
+  const nb = newBucket();
+  if (nb !== null) {
+    chip.textContent = nb ? "New bucket: " + label(nb) : "New bucket: type a name";
+    chip.classList.add("on");
+    dueChip.hidden = true;
+    return;
+  }
   const p = parse();
   chip.textContent = label(p.bucket);
   chip.classList.toggle("on", p.matches !== null);
@@ -110,7 +126,7 @@ function candidates(): Sugg[] {
     bucket: false,
   }));
   const bs = buckets.map((b) => ({ cmd: slug(b), right: label(b), bucket: true }));
-  return [...due, ...bs];
+  return [{ cmd: "bucket", right: "New bucket here", bucket: false }, ...due, ...bs];
 }
 
 function refresh(): void {
@@ -226,6 +242,27 @@ text.addEventListener("keydown", async (e) => {
     return complete();
   }
   if (e.key !== "Enter" || saving) return;
+  const nb = newBucket();
+  if (nb !== null) {
+    if (!nb) return;
+    saving = true;
+    text.setCustomValidity("");
+    try {
+      await invoke("quickadd_bucket", { path: nb });
+      const s = await invoke<{ last_bucket: string; buckets: string[] }>("quickadd_state");
+      buckets = ["", ...s.buckets];
+      picked = buckets.includes(nb) ? nb : picked;
+      text.value = "";
+      paint();
+      refresh();
+    } catch (err) {
+      text.setCustomValidity(String(err));
+      text.reportValidity();
+    } finally {
+      saving = false;
+    }
+    return;
+  }
   const p = parse();
   if (!p.task) return;
   saving = true;

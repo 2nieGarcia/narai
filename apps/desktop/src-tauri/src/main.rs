@@ -751,15 +751,20 @@ fn inside(from: &str, to: &str) -> bool {
 
 #[tauri::command]
 fn create_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Screen, String> {
-    let (vault, _) = writable_vault(&keel)?;
-    if parse_bucket(&path)?.is_empty() {
+    make_bucket(&keel, &path)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn make_bucket(keel: &Keel, path: &str) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    if parse_bucket(path)?.is_empty() {
         return Err("Name the bucket first.".into());
     }
-    let (file, initial) = bucket_target(&vault, Some(&path))?;
+    let (file, initial) = bucket_target(&vault, Some(path))?;
     if !keel_fs::create_file(&file, &initial).map_err(|e| e.to_string())? {
         return Err(format!("There's already a bucket called {}.", path.trim()));
     }
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 #[tauri::command]
@@ -2084,6 +2089,15 @@ fn quickadd_done(app: AppHandle, keel: State<Keel>, bucket: String) {
     let _ = app.emit("focus-changed", ());
 }
 
+/// Quick-add "/bucket Name": make the bucket, remember it as the last one, refresh the main window.
+#[tauri::command]
+fn quickadd_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<(), String> {
+    make_bucket(&keel, &path)?;
+    let _ = keel.update(|s| s.last_bucket = path.trim().to_string());
+    let _ = app.emit("focus-changed", ());
+    Ok(())
+}
+
 #[tauri::command]
 async fn timer_close(app: AppHandle) {
     close_timer(&app);
@@ -2872,6 +2886,7 @@ fn main() {
             pill_close,
             quickadd_state,
             quickadd_done,
+            quickadd_bucket,
             set_task,
             rename_task,
             create_bucket,

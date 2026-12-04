@@ -5,7 +5,7 @@ import { h, ic } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
 import type { TodayScreen } from "./types.js";
 
-const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
+export const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
 // value, label, dark page, dark card, light page, light card
 const BGS: [string, string, string, string, string, string][] = [
   ["charcoal", "Charcoal", "#141414", "#1c1c1c", "#efeeea", "#fff"],

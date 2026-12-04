@@ -308,6 +308,8 @@ export function render(): void {
   grid?.destroy(false);
   grid = null;
   root.replaceChildren(...(kids.flat(Infinity as 1) as (Node | string | false | null | undefined)[]).filter((k): k is Node | string => !!k));
+  // Born stuck when scrolled: set before the first layout below, or the header fades in its background (#60).
+  document.querySelector(".top")?.classList.toggle("stuck", y > 8);
   mountGrid(); // before anything below measures positions
   fitCards();
   watchCards();
