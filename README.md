@@ -16,8 +16,20 @@
 </tr>
 </table>
 
+I got sick of simple to-do apps locked behind a paywall: the features I wanted only came with a
+subscription, and my data sat on someone else's server. So I made my own. In Narai every feature
+is free, nothing is hidden behind a subscription, and your data stays yours. The core is written in
+Rust, so it's small and opens in a blink.
+
 Every day you show up is one square. Narai keeps the habits, tasks and focus time that fill them
-in, and gets out of the way the rest of the time.
+in, and gets out of the way the rest of the time:
+
+- **Habits** built on Atomic Habits: make the good ones easy and the bad ones hard. No streak to
+  lose: miss a day and the grid just keeps filling in.
+- **Tasks** that don't turn into one endless list: steps inside tasks, tasks inside buckets, and a
+  shortcut (Ctrl+Alt+N) that adds a task from any app.
+- **Lock-in** that catches you drifting: switch to a distraction mid-session and Narai pauses the
+  timer and pulls you back to work.
 
 No account. No subscription. No server. No telemetry: nothing about you, your vault or
 your use ever leaves your PC. (The one request Narai makes to the internet is the **Check for updates**
@@ -28,8 +40,9 @@ every day.
 **Why "Narai"?** 習い (narai) is Japanese for practice, custom, habit. The proverb 習い性となる
 says practice becomes second nature. Narai was called Keel up to 0.5.0.
 
-> **Status: 0.6.0 beta, Windows and Linux.** Usable every day, but expect rough edges and keep your
-> folder synced or backed up. Not yet code-signed.
+> **Status: open beta (0.6), Windows and Linux.** Usable every day, but expect rough edges and keep
+> your folder synced or backed up. Not yet code-signed. Try it, break it, and tell me what's
+> missing: [open an issue](https://github.com/2nieGarcia/narai/issues/new/choose).
 > What changed in this version: [CHANGELOG.md](CHANGELOG.md).
 
 **[Download Narai for Windows](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe)**
@@ -253,7 +266,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the decisions behind this.
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To vote on what gets
+If you're sick of paywalls too, come build it with me. Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To vote on what gets
 built next, add a 👍 to the issues you care about; the roadmap is the open issues sorted by
 that reaction. Rough ideas go to Discussions, in the Ideas category.
 
