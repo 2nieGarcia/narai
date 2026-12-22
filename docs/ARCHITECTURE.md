@@ -119,16 +119,27 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **Tasks are addressed by line and text.** The screen sends back the line number and text it
   showed; `locate_task` finds that task again if lines moved, and refuses to guess if it is gone or
   ambiguous. Ticking the wrong task is worse than asking the user to try again.
+- **A deleted task can come back.** `delete_task` keeps the file's text from before and after the
+  delete, for the last 20 deletes, in memory only. `undelete_task` restores the exact text if the
+  file has not changed since. If it has, it adds the task and its steps at the end instead of
+  overwriting the newer version.
 - **One window, one screen.** Tasks, habits, the timer and the history all live in the main window,
   on one grid of tiles with no page switching. Habit history loads with a second `habit_history`
-  call after the screen paints, so first paint stays fast. Two small windows are the exceptions:
+  call after the screen paints, so first paint stays fast. A few small windows are the exceptions:
   - the **drift card** (`ui/drift.html`), always on top, built by the watcher thread and
     destroyed when the drift is answered;
   - the optional **pop-out timer** (label `timer`, `ui/timer.html`), a frameless big clock for a
     second monitor, built by the async `timer_open` command. It is another view of the one
     `Keel.session` in Rust, kept in step with the main window by `focus-changed`; only the main
     window plays the chime. Its size and spot are kept as `timer_window` in settings.json and
-    clamped back onto a live monitor (`popout::place`) when that monitor is gone.
+    clamped back onto a live monitor (`popout::place`) when that monitor is gone;
+  - the **floating pill** (`ui/pill.html`), **quick add** (`ui/quickadd.html`) and the **Now window**
+    (`ui/current.html`), each opened by a global shortcut from any app;
+  - the **count pop-up** (`ui/countpop.html`), which shows a counter's new value after its shortcut and
+    lets clicks through.
+
+  The dashboard, the pill and the pop-out timer all show today's total when counting up (issue #71).
+  The minutes already logged come from Rust; `logged-today` tells the small windows when they change.
 
   Building a window from a sync command deadlocks on Windows, so only the watcher thread and
   async commands build them.
@@ -194,14 +205,24 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - `main.ts` wires Tauri events to the render loop; `app.ts` holds the current `Screen`, the
   remembered view state (`narai-ui` in localStorage), `act()` (run a command, show the fresh
   screen) and `render()`, which rebuilds the page and then restores scroll, focus and animation.
+  A refresh nobody asked for goes through `refreshScreen()`, which waits while a question, menu or
+  picker is open: rebuilding the page would close it under the user's hand.
 - `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
-  due picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`
+  due picker), `confirm` (delete, stop and reset questions), `bucket-tree` (the shared bucket
+  picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`
   (the pointer drag engine, which calls back to commit).
-- `tiles/` has one file per tile (`hero`, `habits`, `tasks*`, `calendar`, `rhythm`, `sessions`,
-  `consistency`); `history.ts` caches `habit_history` for the calendar and the grid.
+- `tiles/` has one file per tile (`hero`, `habits`, `tasks*`, `calendar`, `eventsTile`, `counter`,
+  `rhythm`, `sessions`, `consistency`); `history.ts` caches `habit_history` for the calendar and the grid.
 - `settings.ts` is the drawer and `welcome.ts` the first-run and missing-folder screens.
 - `theme.ts` applies mode, background, accent and motion to every window, including the pop-out
-  timer and the drift card.
+  timer and the drift card. The accent can be any colour, so text never uses it directly:
+  `--accent-text` is the accent moved toward black or white until it reads at 4.5:1.
+- Styles in markup strings do nothing: the page's CSP drops inline `style` attributes. Set them from
+  script (`h(..., { style })`).
+
+The cards sit on a Gridstack grid, saved as `cards` in settings.json. `DEFAULT_CARDS` in `main.rs` is
+the starting layout. When it changes, only a layout that still equals the old default moves to the
+new one; one the user arranged is never touched.
 
 The clock never re-renders the page: `show()` anchors the end time when a fresh screen arrives and
 only the clock text updates every 250 ms. Motion level comes from `html[data-motion]`.

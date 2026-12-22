@@ -78,7 +78,7 @@ openSUSE), [.AppImage](https://github.com/2nieGarcia/narai/releases/latest/downl
    Closing the window keeps it in the tray, so reopening is instant and your shortcuts keep
    working. To quit, use the tray icon or Settings, where you can also make the close button quit.
    In a new folder, tick a few starter habits (Drink water, Read, Walk, Journal, Stretch,
-   Meditate) or **Skip**, and you land on today's dashboard.
+   Meditate) or none, and you land on today's dashboard.
 
 ### Linux
 
@@ -101,8 +101,9 @@ Then pick a folder as above. What works depends on the desktop:
 
 ## What it does
 
-Everything is on one screen, made of tiles on a dark (or light) grid: the timer, Habits, a
-Calendar, Tasks, a chart of today's sessions, the sessions themselves, and a Consistency grid.
+Everything is on one screen, made of tiles on a dark (or light) grid: the timer, Habits, Tasks,
+Counters, a Calendar, a chart of today's sessions, the sessions themselves, and a Consistency grid.
+**Edit layout** moves, resizes and hides them, and **+ New** adds a task, a habit or a counter.
 On a wide window they sit side by side; on a narrow one they stack. Tiles fade in as you scroll to
 them, and the whole screen stays usable while you work in another window.
 
@@ -159,6 +160,10 @@ them, and the whole screen stays usable while you work in another window.
   habits (each day shaded by the share of scheduled habits done) or one habit (done, missed or not
   scheduled). Beside it: the percentage of scheduled days done, the number of ticks, and a rate bar
   per habit; click one to show just that habit. There are no streaks, on purpose.
+- **Small windows.** Each has a global shortcut you can change in Settings: the floating clock
+  (Ctrl+Alt+K), quick add (Ctrl+Alt+N) and the **Now window** (Ctrl+Alt+J), which lists the open tasks
+  in your current bucket (all of them with no bucket), soonest due first, then today's habits. In quick add, `/fri` sets a day and `/School` a
+  bucket; a `/word` it doesn't know is questioned before it is saved as text.
 - **Notifications.** Short messages for what just happened, bottom right by default; Settings can
   move them to a pill on the floating timer or to the top, and set how long they stay (errors
   stay until closed).

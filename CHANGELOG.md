@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Beta feedback and the fixes from a full user test ([#79](https://github.com/2nieGarcia/narai/pull/79)).
+
 ### New
 
 - **Day starts at** (Settings → Tasks and calendar): pick an hour up to 11:00, and until then habits,
@@ -34,7 +36,6 @@
   theme reads at 4.5:1 or better.
 - Settings has links to its sections, real card names in the layout list, and light names for the
   light backgrounds.
-
 - When counting up, the floating pill shows your total for today, the same number as the dashboard,
   instead of only the current session. Counting down still shows the time left.
   ([#71](https://github.com/2nieGarcia/narai/issues/71))
