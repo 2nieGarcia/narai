@@ -119,6 +119,10 @@ struct Settings {
     keel_on_top: bool,
     /// "Open Narai when I sign in", kept here too so startup can rewrite a lost entry (#34).
     autostart: bool,
+    /// The main window's close button quits Narai instead of hiding it to the tray (#72).
+    close_quits: bool,
+    /// The "still running in the tray" notice was shown once.
+    close_hint_shown: bool,
     /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
     shortcut_timer: String,
     /// System-wide shortcut that pauses or resumes the running lock-in. Empty = off.
@@ -514,6 +518,8 @@ impl Default for Settings {
             current_bucket: None,
             keel_on_top: false,
             autostart: false,
+            close_quits: false,
+            close_hint_shown: false,
             shortcut_timer: "Ctrl+Alt+K".into(),
             shortcut_pause: "Ctrl+Alt+P".into(),
             shortcut_quickadd: "Ctrl+Alt+N".into(),
@@ -2605,6 +2611,10 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.pause_on_drift = on)?
         }
+        "close_quits" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.close_quits = on)?
+        }
         "mode" | "background" | "accent" | "motion" => {
             let v = match key.as_str() {
                 "mode" => one_of(&value, &MODES, "mode")?,
@@ -2903,6 +2913,30 @@ fn show_main(app: &AppHandle) {
     reassert_on_top(app);
 }
 
+/// Quit from the tray, Settings or the close button. A running lock-in still logs its minutes.
+fn quit_narai(app: &AppHandle) {
+    let _ = finish_focus(app, true);
+    app.exit(0)
+}
+
+#[tauri::command]
+async fn quit_app(app: AppHandle) {
+    quit_narai(&app);
+}
+
+/// Said once: the first time the close button hides Narai, tell the user where it went (#72).
+fn close_hint(app: &AppHandle) {
+    let sent = app
+        .notification()
+        .builder()
+        .title("Narai is still running in the tray")
+        .body("Your shortcuts keep working. Quit from the tray icon, or change the close button in Settings.")
+        .show();
+    if sent.is_ok() {
+        let _ = app.state::<Keel>().update(|s| s.close_hint_shown = true);
+    }
+}
+
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Narai", true, None::<&str>)?;
     let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
@@ -2933,11 +2967,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = quickadd_open(app).await;
                 });
             }
-            "quit" => {
-                // Quitting mid-session still logs the minutes already done.
-                let _ = finish_focus(app, true);
-                app.exit(0)
-            }
+            "quit" => quit_narai(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -3225,12 +3255,27 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing hides to the tray, so reopening is instant; Quit lives in the tray menu.
+            // Unless the user chose quitting, closing hides to the tray, so reopening is instant;
+            // Quit lives in the tray menu and in Settings.
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.label() == "main"
             {
                 api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                // Copied out so the lock is dropped: quitting and the hint lock it again.
+                let (quits, hinted) = {
+                    let s = app.state::<Keel>();
+                    let s = s.settings.lock().unwrap();
+                    (s.close_quits, s.close_hint_shown)
+                };
+                if quits {
+                    quit_narai(app);
+                } else {
+                    let _ = window.hide();
+                    if !hinted {
+                        close_hint(app);
+                    }
+                }
             }
             if matches!(event, WindowEvent::Moved(_))
                 && (window.label() == PILL || window.label() == CURRENT)
@@ -3281,6 +3326,7 @@ fn main() {
             set_task_due,
             reorder_step,
             set_autostart,
+            quit_app,
             open_vault,
             habits,
             save_habit,
@@ -3459,6 +3505,21 @@ mod tests {
         }
         let s: Settings = serde_json::from_slice(br#"{"default_due":"today"}"#).unwrap();
         assert_eq!(s.default_due, DefaultDue::Today);
+    }
+
+    #[test]
+    fn an_old_settings_file_keeps_closing_to_the_tray() {
+        let s: Settings = serde_json::from_value(json!({"idle_minutes": 7})).unwrap();
+        assert_eq!(
+            (s.close_quits, s.close_hint_shown, s.idle_minutes),
+            (false, false, 7)
+        );
+        let s = Settings {
+            close_quits: true,
+            ..s
+        };
+        let back: Settings = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+        assert!(back.close_quits);
     }
 
     #[test]
