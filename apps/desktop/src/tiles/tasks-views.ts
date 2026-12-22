@@ -40,7 +40,7 @@ export function foldersView(): HTMLElement {
       childBuckets(at).map(folderCard),
       st.newBucketIn === at && isWritable()
         ? h("div", { class: "fcard newf" }, newBucketRow(at))
-        : addBtn("fcard addf", at, ic("folderPlus", 18), at ? "New folder inside" : "New folder")),
+        : addBtn("fcard addf", at, ic("folderPlus", 18), at ? "New bucket inside" : "New bucket")),
     !rootEmpty(at) && [
     h("div", { class: "fsec-head" }, at ? `Tasks in ${leaf(at)}` : "Tasks with no bucket", h("span", { class: "count" }, String(tasksIn(g).length))),
     inFilter(at) ? [taskList(g, true), newRow(g)] : h("p", { class: "faint" }, "Hidden by the bucket filter.")]);
@@ -59,7 +59,7 @@ function millerCol(p: string, selected: string | undefined): HTMLElement {
         st.renaming !== b && bucketTools(b),
         h("span", { class: "chev", "aria-hidden": "true" }, ic("right", 14))),
     ]),
-    st.newBucketIn === p && isWritable() ? newBucketRow(p) : addBtn("newrow", p, ic("folderPlus", 14), "New folder"),
+    st.newBucketIn === p && isWritable() ? newBucketRow(p) : addBtn("newrow", p, ic("folderPlus", 14), "New bucket"),
     !rootEmpty(p) && [
     h("div", { class: "mdiv", "aria-hidden": "true" }),
     inFilter(p) && [taskList(g, false), newRow(g)]]);
@@ -118,7 +118,7 @@ export function projectsView(): HTMLElement {
             inFilter(b) && [taskList(sg, true), newRow(sg)]);
         }),
         st.newBucketIn === at && w
-          ? h("div", { class: "bcol newcol" }, h("div", { class: "bcol-head" }, ic("folderPlus", 14), at ? "New section" : "New bucket"), newBucketRow(at))
-          : addBtn("bcol addcol", at, ic("folderPlus", 15), at ? "New section" : "New bucket"))));
+          ? h("div", { class: "bcol newcol" }, h("div", { class: "bcol-head" }, ic("folderPlus", 14), at ? "New bucket inside" : "New bucket"), newBucketRow(at))
+          : addBtn("bcol addcol", at, ic("folderPlus", 15), at ? "New bucket inside" : "New bucket"))));
 }
 

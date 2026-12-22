@@ -198,6 +198,16 @@ function autoScroll(): void {
       moved = true;
     }
   }
+  // A long column scrolls by itself, so a drag near its top or bottom edge moves it.
+  const col = document.elementFromPoint(DR.px, DR.py)?.closest(".bcol, .xview");
+  if (col && col.scrollHeight > col.clientHeight) {
+    const r = col.getBoundingClientRect();
+    const by = DR.py < r.top + 36 ? -7 : DR.py > r.bottom - 36 ? 7 : 0;
+    if (by) {
+      col.scrollTop += by;
+      moved = true;
+    }
+  }
   if (moved) findTarget();
   DR.raf = requestAnimationFrame(autoScroll);
 }

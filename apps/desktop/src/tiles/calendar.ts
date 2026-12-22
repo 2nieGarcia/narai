@@ -1,7 +1,7 @@
 // The month: shaded by the share of that day's habits done, a dot where a task is due.
 import { render } from "../app.js";
 import { h, ic } from "../ui/dom.js";
-import { fmtDue, fmtMonth, parseIso } from "../ui/fmt.js";
+import { addDays, fmtDue, fmtMonth, iso, parseIso } from "../ui/fmt.js";
 import { requestCalSlide } from "../ui/motion.js";
 import { calGrid } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
@@ -25,7 +25,13 @@ export function calendarTile(s: TodayScreen): HTMLElement {
     return r === 0 ? "" : `heat${Math.min(4, Math.ceil(r * 4))}`;
   };
   const go = (dir: number): void => {
-    month = new Date(m.getFullYear(), m.getMonth() + dir, 1);
+    // A short card shows one week, so its arrows move a week.
+    const other = document.querySelector<HTMLElement>(".col-cal .cal-grid button:not(.wk)");
+    if (other && getComputedStyle(other).display === "none") {
+      const to = addDays(parseIso(picked), dir * 7);
+      pick = iso(to);
+      month = new Date(to.getFullYear(), to.getMonth(), 1);
+    } else month = new Date(m.getFullYear(), m.getMonth() + dir, 1);
     requestCalSlide(dir);
     render();
   };
@@ -52,9 +58,10 @@ export function calendarTile(s: TodayScreen): HTMLElement {
   return h("section", { class: "tile col-cal month", "aria-label": "Calendar" },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, fmtMonth.format(m)),
-      h("span", {},
-        h("button", { class: "btn icon", "aria-label": "Previous month", onclick: () => go(-1) }, ic("left")),
-        h("button", { class: "btn icon", "aria-label": "Next month", onclick: () => go(1) }, ic("right")))),
+      h("span", { class: "cal-nav" },
+        (month !== null || pick !== null) && h("button", { class: "btn ghost sm", onclick: () => { month = null; pick = null; render(); } }, "Today"),
+        h("button", { class: "btn icon", "aria-label": "Previous", onclick: () => go(-1) }, ic("left")),
+        h("button", { class: "btn icon", "aria-label": "Next", onclick: () => go(1) }, ic("right")))),
     grid,
     h("div", { class: "day-detail" },
       h("b", {}, picked === todayKey ? "Today" : fmtDue.format(parseIso(picked))),

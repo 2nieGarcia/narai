@@ -3,7 +3,7 @@
 import { act, announce, isWritable, once, render, saveUi, swapRender, today, ui, view } from "../app.js";
 import { addDays, iso, parseIso } from "../ui/fmt.js";
 import { flipOnly } from "../ui/motion.js";
-import { toast } from "../ui/toast.js";
+import { dropToast, toast } from "../ui/toast.js";
 import type { Task, TodayScreen } from "../types.js";
 
 export const S = (): TodayScreen => today() as TodayScreen;
@@ -159,13 +159,15 @@ export const groupByPath = (p: string): Group => bucketGroupDefs(true).find((g) 
 export const tasksIn = (g: Group): Task[] => { const xs = openTasks().filter(g.test); return g.path === undefined ? xs : xs.sort(byLine); };
 export function groupName(g: Group | "done"): string {
   if (g === "done") return "Done";
-  return byDueNow() ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label;
+  return g.path === undefined ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label;
 }
 
 // ---------- task commands ----------
 export async function setDone(t: Task, done: boolean): Promise<void> {
   const ok = await act("set_task", { ...args(t), done });
-  if (ok && done) toast({ kind: "ok", title: "Task done", body: t.text, undo: () => void act("set_task", { ...args(t), done: false }) });
+  const key = `task:${t.bucket}:${t.raw_text}`;
+  if (ok && !done) dropToast(key);
+  if (ok && done) toast({ key, kind: "ok", title: "Task done", body: t.text, undo: () => void act("set_task", { ...args(t), done: false }) });
 }
 
 export async function addTask(text: string, due: string | null, bucket: string): Promise<boolean> {
@@ -200,7 +202,7 @@ export const setDue = (t: Task, due: string): Promise<boolean> => act("set_task_
 export async function deleteTask(t: Task): Promise<void> {
   st.open = null;
   const ok = await act("delete_task", args(t));
-  if (ok) toast({ kind: "ok", title: "Task deleted", body: t.text });
+  if (ok) toast({ kind: "ok", title: "Task deleted", body: t.text, undo: () => void act("undelete_task", { rawText: t.raw_text, bucket: t.bucket || null }) });
 }
 
 /** Re-date into a due group. Order inside a date group follows the file, so a drop only changes the date. */

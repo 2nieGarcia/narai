@@ -1,4 +1,4 @@
-// First run (eight steps) and the missing-folder screen.
+// First run (four steps) and the missing-folder screen.
 import { act, invoke, render, show } from "./app.js";
 import { h } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
@@ -7,16 +7,12 @@ import type { Child } from "./ui/dom.js";
 import type { HabitItem, Screen } from "./types.js";
 import { TEMPLATES } from "./tiles/habits.js";
 
-type Step = "intro" | "folder" | "look" | "day" | "focus" | "reach" | "habits" | "ready";
+type Step = "folder" | "look" | "focus" | "habits";
 const STEPS: { id: Step; label: string }[] = [
-  { id: "intro", label: "Hello" },
-  { id: "folder", label: "Folder" },
-  { id: "look", label: "Look" },
-  { id: "day", label: "Your day" },
-  { id: "focus", label: "Focus guard" },
-  { id: "reach", label: "Within reach" },
+  { id: "folder", label: "Your folder" },
+  { id: "look", label: "Look and goals" },
+  { id: "focus", label: "Staying on track" },
   { id: "habits", label: "First habits" },
-  { id: "ready", label: "Ready" },
 ];
 const DRIFT_APPS = ["youtube", "reddit", "instagram", "tiktok", "netflix", "discord", "steam", "facebook"];
 
@@ -53,7 +49,7 @@ function back(): void {
 function next(): void {
   if (!welcome || welcome.busy) return;
   if (welcome.step === "folder") return void openVault();
-  if (welcome.step === "ready") return void finish();
+  if (welcome.step === "habits") return void finish();
   const following = STEPS[stepIndex(welcome.step) + 1];
   if (following) go(following.id);
 }
@@ -96,23 +92,16 @@ function heading(title: string, lead: string): Child[] {
   return [h("h1", { tabindex: "-1" }, title), h("p", { class: "wel-lead" }, lead)];
 }
 
-function introView(): Child[] {
-  return [
-    ...heading("Welcome to Narai", "Habits, tasks and lock-in focus time on one screen. Two minutes to set up; everything here can change later."),
-    h("div", { class: "wel-promises" },
-      h("div", { class: "wel-promise" }, h("b", {}, "Your files"), h("span", {}, "Plain Markdown in a folder you pick. Open them in any editor.")),
-      h("div", { class: "wel-promise" }, h("b", {}, "No account"), h("span", {}, "Nothing to sign up for. No subscription.")),
-      h("div", { class: "wel-promise" }, h("b", {}, "Stays on your PC"), h("span", {}, "No telemetry. No server between your devices."))),
-    h("div", { class: "wel-file" },
-      "# 2026-12-03\n\n## Habits\n- [x] Read ", h("em", {}, "· one page"),
-      "\n- [ ] Walk\n\n## Focus\n- 50m — 09:12 · ", h("em", {}, "Physics")),
-  ];
-}
-
 function folderView(w: WelcomeState): Child[] {
   const path = h("code", {}, w.folder);
   return [
-    ...heading("Where should Narai keep your files?", "Pick a folder that syncs, like OneDrive, and your other PCs see the same habits and tasks. This is the only step you can't skip."),
+    ...heading("Welcome to Narai", "Habits, tasks and focus time on one screen."),
+    h("div", { class: "wel-promises" },
+      h("div", { class: "wel-promise" }, h("b", {}, "Your files"), h("span", {}, "Plain text in a folder you pick. Open them in any editor.")),
+      h("div", { class: "wel-promise" }, h("b", {}, "No account"), h("span", {}, "Nothing to sign up for. No subscription.")),
+      h("div", { class: "wel-promise" }, h("b", {}, "Stays on your PC"), h("span", {}, "No tracking. No server between your devices."))),
+    h("h2", { class: "wel-h2" }, "Where should your files live?"),
+    h("p", { class: "wel-lead" }, "In a folder that syncs, like OneDrive, your other PCs see the same habits and tasks."),
     h("div", { class: "wel-path" }, path, h("button", { class: "btn", disabled: w.busy, onclick: async () => {
       if (w.busy) return;
       const picked = await invoke<string | null>("pick_folder");
@@ -127,7 +116,7 @@ function lookView(w: WelcomeState): Child[] {
   if (s?.screen !== "today") return [];
   const p = s.prefs;
   return [
-    ...heading("Make it yours", "This window repaints as you pick."),
+    ...heading("Make it yours", "This window repaints as you pick. All of it can change later in Settings."),
     h("div", { class: "wel-rows" },
       prefRow("Mode", seg(p.mode, [["system", "Match Windows"], ["dark", "Dark"], ["light", "Light"]], "Mode", "mode")),
       prefRow("Accent", h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
@@ -136,24 +125,10 @@ function lookView(w: WelcomeState): Child[] {
           style: `background:${value === "mono" ? "linear-gradient(135deg,var(--text) 50%,var(--card) 50%)" : value}`,
           onclick: () => void pref("accent", value),
         })))),
-      prefRow("Motion", seg(p.motion, [["system", "Match Windows"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", "motion"))),
-    h("div", { class: "wel-preview" },
-      h("div", {}, h("span", { class: "wel-clock" }, "24:59"), h("br"), "Lock-in · Physics"),
-      h("div", {}, "Today's focus", h("div", { class: "wel-meter" }, h("i")))),
-  ];
-}
-
-function dayView(w: WelcomeState): Child[] {
-  const s = w.landed;
-  if (s?.screen !== "today") return [];
-  const p = s.prefs;
-  return [
-    ...heading("Shape your day", "Sets the calendar, the focus goal meter and the lock-in timer."),
-    h("div", { class: "wel-rows" },
       prefRow("Week starts on", seg(p.week_start, [["mon", "Monday"], ["sun", "Sunday"]], "Week starts on", "week_start")),
-      prefRow("Daily focus goal", seg(p.daily_goal_hours, [[1, "1 h"], [2, "2 h"], [3, "3 h"], [4, "4 h"], [6, "6 h"]], "Daily focus goal", "daily_goal_hours")),
-      prefRow("Lock-in length", seg(p.default_length, [[25, "25 min"], [50, "50 min"], [90, "90 min"]], "Lock-in length", "default_length")),
-      prefRow("Timer", seg(p.timer_mode, [["down", "Count down"], ["up", "Count up"]], "Timer", "timer_mode"))),
+      prefRow("Daily focus goal", seg(p.daily_goal_hours, [[1, "1 h"], [2, "2 h"], [3, "3 h"], [4, "4 h"], [6, "6 h"], [8, "8 h"]], "Daily focus goal", "daily_goal_hours")),
+      prefRow("The timer", seg(p.timer_mode, [["up", "Counts up"], ["down", "Counts down"]], "Timer", "timer_mode")),
+      p.timer_mode === "down" && prefRow("Counts down from", seg(p.default_length, [[25, "25 min"], [50, "50 min"], [90, "90 min"]], "Counts down from", "default_length"))),
   ];
 }
 
@@ -172,40 +147,14 @@ function focusView(w: WelcomeState): Child[] {
       },
     }, capitalised(app))));
   return [
-    ...heading("Stay on track", "During a lock-in, Narai notices when the window in front is a distraction and shows a small card. It never takes focus from what you're doing. Window titles are read on this PC only."),
+    ...heading("Stay on track", "A lock-in is a stretch of focus time. If you wander to a distracting site or app during one, Narai shows a small card to bring you back."),
     h("div", { class: "wel-rows" },
-      switchRow(p.distractions.length > 0, "Watch for drift", "Only during a lock-in. Window titles are read on this PC and never stored.", (on) =>
+      switchRow(p.distractions.length > 0, "Bring me back when I wander", "Reads window titles during a lock-in, on this PC only. Nothing is stored.", (on) =>
         void pref("distractions", on ? "youtube, reddit, instagram" : "")),
       p.distractions.length > 0 && prefRow("Distractions", chips),
-      prefRow("When I drift", seg(p.pause_on_drift, [[false, "Show the card"], [true, "Card + pause timer"]], "When I drift", "pause_on_drift")),
-      prefRow("Pause when idle for", seg(p.idle_minutes, [[2, "2 min"], [5, "5 min"], [10, "10 min"]], "Pause when idle for", "idle_minutes"))),
-  ];
-}
-
-function keycaps(shortcut: string): HTMLElement {
-  return h("span", { class: "wel-keycaps" }, shortcut
-    ? shortcut.split("+").map((key) => h("kbd", {}, key))
-    : h("kbd", {}, "Off"));
-}
-
-function reachView(w: WelcomeState): Child[] {
-  const s = w.landed;
-  if (s?.screen !== "today") return [];
-  const p = s.prefs;
-  const shortcuts: [string, string][] = [
-    ["Show the timer pill", p.shortcut_timer],
-    ["Pause / resume", p.shortcut_pause],
-    ["Quick-add a task", p.shortcut_quickadd],
-    ["What's next", p.shortcut_now],
-  ];
-  return [
-    ...heading("Always within reach", "These work from any app."),
-    h("div", { class: "wel-keys" }, shortcuts.map(([label, shortcut]) =>
-      h("div", { class: "wel-key" }, h("span", {}, label), keycaps(shortcut)))),
-    h("p", { class: "wel-help" }, "Change them any time in Settings → Shortcuts."),
-    h("div", { class: "wel-rows" },
-      switchRow(p.floating_timer, "Floating timer pill", "A small timer that stays over other windows during a lock-in.", (on) => void pref("floating_timer", on)),
-      switchRow(s.autostart, "Open Narai when I sign in", "Today's habits and tasks are the first thing you see. Closing keeps it in the tray.", (on) => void setAutostart(on))),
+      p.distractions.length > 0 && prefRow("When that happens", seg(p.pause_on_drift, [[false, "Show the card"], [true, "Also pause the timer"]], "When that happens", "pause_on_drift")),
+      switchRow(p.floating_timer, "Small floating clock", "Stays above other windows, so you always see the time.", (on) => void pref("floating_timer", on)),
+      switchRow(s.autostart, "Open Narai when I sign in", "Closing the window keeps it running by the clock on the taskbar.", (on) => void setAutostart(on))),
   ];
 }
 
@@ -225,44 +174,15 @@ function habitsView(w: WelcomeState): Child[] {
   ];
 }
 
-function summaryRow(label: string, value: string): Child[] {
-  return [h("span", {}, label), h("b", {}, value)];
-}
-
-function readyView(w: WelcomeState): Child[] {
-  const s = w.landed;
-  if (s?.screen !== "today") return [];
-  const p = s.prefs;
-  const folder = w.folder.split(/[\\/]/).filter(Boolean).slice(-2).join("\\");
-  const drift = p.distractions.length
-    ? `${p.pause_on_drift ? "Card + pause" : "Card"} · ${p.distractions.length} apps`
-    : "Off";
-  return [
-    ...heading("You're set", "All of this lives in Settings. Your files are in the folder below, readable without Narai."),
-    h("div", { class: "wel-summary" },
-      summaryRow("Folder", folder),
-      summaryRow("Look", `${p.mode === "system" ? "Match Windows" : p.mode}, ${ACCENTS.find(([v]) => v === p.accent)?.[1] ?? "custom accent"}`),
-      summaryRow("Focus goal", `${p.daily_goal_hours} h a day · ${p.default_length} min lock-ins`),
-      summaryRow("Drift", drift),
-      summaryRow("Pill · sign-in", `${p.floating_timer ? "On" : "Off"} · ${s.autostart ? "On" : "Off"}`),
-      summaryRow("Habits", w.picked.size ? [...w.picked].join(", ") : "None yet"),
-      summaryRow("Task", w.task.trim() || "None yet")),
-  ];
-}
-
 export function setupView(suggested: string): HTMLElement {
-  welcome ??= { step: "intro", folder: suggested, autostart: true, picked: new Set(), task: "", landed: null, busy: false };
+  welcome ??= { step: "folder", folder: suggested, autostart: true, picked: new Set(), task: "", landed: null, busy: false };
   const w = welcome;
   const current = stepIndex(w.step);
-  const content = w.step === "intro" ? introView()
-    : w.step === "folder" ? folderView(w)
+  const content = w.step === "folder" ? folderView(w)
     : w.step === "look" ? lookView(w)
-    : w.step === "day" ? dayView(w)
     : w.step === "focus" ? focusView(w)
-    : w.step === "reach" ? reachView(w)
-    : w.step === "habits" ? habitsView(w)
-    : readyView(w);
-  const primaryLabel = w.step === "intro" ? "Get started" : w.step === "folder" ? "Use this folder" : w.step === "ready" ? "Open Today" : "Next";
+    : habitsView(w);
+  const primaryLabel = w.step === "folder" ? "Use this folder" : w.step === "habits" ? "Open Narai" : "Next";
 
   return h("main", { class: "welcome wel" },
     h("nav", { class: "wel-rail", "aria-label": "Welcome steps" },
@@ -280,7 +200,7 @@ export function setupView(suggested: string): HTMLElement {
       h("div", { class: "wel-grow" }),
       h("div", { class: "actions wel-actions" },
         current > 0 && h("button", { class: "btn", disabled: w.busy, onclick: back }, "Back"),
-        current >= 2 && w.step !== "ready" && h("button", { class: "btn ghost", disabled: w.busy, onclick: () => go("ready") }, "Use defaults and open"),
+        current >= 1 && w.step !== "habits" && h("button", { class: "btn ghost", disabled: w.busy, onclick: () => void finish() }, "Skip the rest and open"),
         h("span", { class: "wel-action-spacer" }),
         h("span", { class: "wel-hint" }, h("kbd", {}, "Enter")),
         h("button", { class: "btn accent", disabled: w.busy, onclick: next }, primaryLabel))));

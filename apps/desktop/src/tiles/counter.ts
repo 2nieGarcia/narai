@@ -2,24 +2,31 @@
 import { act, isWritable, once, render, view } from "../app.js";
 import { h, ic } from "../ui/dom.js";
 import { askAt } from "../ui/confirm.js";
-import { closePop, popover } from "../ui/pop.js";
+import { closePop, menu, popover } from "../ui/pop.js";
+import { toast } from "../ui/toast.js";
 import { shortcutInput } from "../settings.js";
 import type { CounterToday, TodayScreen } from "../types.js";
 
-/** Keys chip in the card header; opens a popover to bind this counter's add and remove shortcuts. */
-function keysChip(s: TodayScreen, c: CounterToday): HTMLElement {
+/** The two boxes that bind this counter's add and remove shortcuts. */
+function openKeys(anchor: HTMLElement, s: TodayScreen, c: CounterToday): void {
   const k = s.prefs.counter_shortcuts.find((x) => x.counter === c.slug);
-  const bound = [k?.add, k?.remove].filter(Boolean).join(" · ");
   const amt = `${fmtAmt(c.step)}${c.unit ? " " + c.unit : ""}`;
-  const chip = h("button", { class: "btn icon counter-keys", "aria-label": `Shortcuts for ${c.name}`, onclick: () => {
-    const row = (label: string, box: HTMLElement) => h("label", { class: "counter-keys-row" }, h("span", {}, label), box);
-    popover(chip, h("div", { class: "counter-keys-pop" },
-      h("strong", {}, "Shortcuts"),
-      row(`Add ${amt}`, shortcutInput("counter+:" + c.slug, k?.add ?? "", c.name + " add", closePop)),
-      row(`Remove ${amt}`, shortcutInput("counter-:" + c.slug, k?.remove ?? "", c.name + " remove", closePop)),
-      h("small", { class: "faint" }, "Click a box, press the keys. Backspace clears.")));
-  } }, ic("keyboard", 14), bound && h("span", { class: "counter-keys-txt mono faint" }, bound));
-  return chip;
+  const row = (label: string, box: HTMLElement) => h("label", { class: "counter-keys-row" }, h("span", {}, label), box);
+  popover(anchor, h("div", { class: "counter-keys-pop" },
+    h("strong", {}, "Shortcuts"),
+    row(`Add ${amt}`, shortcutInput("counter+:" + c.slug, k?.add ?? "", c.name + " add", closePop)),
+    row(`Remove ${amt}`, shortcutInput("counter-:" + c.slug, k?.remove ?? "", c.name + " remove", closePop)),
+    h("small", { class: "faint" }, "Click a box, press the keys. Backspace clears.")));
+}
+
+/** Named actions behind the card's "more" button, instead of a row of unnamed icons. */
+function moreButton(s: TodayScreen, c: CounterToday): HTMLElement {
+  const k = s.prefs.counter_shortcuts.find((x) => x.counter === c.slug);
+  const more = h("button", { class: "btn icon", "aria-label": `More for ${c.name}`, "aria-haspopup": "menu", title: "Shortcuts and settings", onclick: () => menu(more, c.name, [
+    { label: "Shortcuts…", icon: "keyboard", hint: k?.add || k?.remove || "", run: () => openKeys(more, s, c) },
+    { label: "Edit counter…", icon: "edit", run: () => openCounterDialog(c) },
+  ]) }, ic("dots", 14));
+  return more;
 }
 
 /** Milli to text: up to 3 decimals, no trailing zeros. */
@@ -35,27 +42,24 @@ export function counterTile(s: TodayScreen, c: CounterToday): HTMLElement {
     onkeydown: (e: KeyboardEvent) => {
       if (e.key !== "Enter") return;
       const n = Number((e.currentTarget as HTMLInputElement).value.replace(",", "."));
-      if (!Number.isFinite(n) || n === 0) return;
+      if (!Number.isFinite(n)) return toast({ kind: "err", title: "Type a number to add, like 2.5." });
+      if (n === 0) return;
       bump(Math.round(n * 1000));
     } });
   const max = Math.max(1, ...c.week);
   return h("section", { class: "tile col-counter", "aria-label": c.name },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, c.name),
-      ok && keysChip(s, c),
       ok && h("button", { class: "btn icon", "aria-label": `Reset ${c.name} to 0`, title: "Reset to 0", disabled: c.count === 0, onclick: (e: MouseEvent) =>
         askAt(e.currentTarget as HTMLElement, {
           title: `Reset ${c.name} to 0?`, detail: "Only today's count. Past days stay as they are.", confirm: "Reset", danger: true,
           // The count floors at 0, so this also clears presses made while the question was open.
           onConfirm: () => bump(-Number.MAX_SAFE_INTEGER),
         }) }, ic("reset", 14)),
-      ok && h("button", { class: "btn icon", "aria-label": `Edit ${c.name}`, onclick: () => openCounterDialog(c) }, ic("edit", 14))),
-    h("div", { class: "counter-val" }, h("span", { class: "counter-n mono" }, fmtAmt(c.count)), unit && h("span", { class: "counter-unit" }, unit)),
-    c.target != null && h("div", { class: "counter-goal" },
-      h("span", { class: "faint" }, `of ${fmtAmt(c.target)}${unit}`),
-      h("div", { class: "track" }, h("i", { style: `width:${c.target > 0 ? Math.min(100, (c.count / c.target) * 100) : 0}%` }))),
-    h("div", { class: "counter-btns" }, btn(-c.step), btn(c.step), c.quick.map((q) => h("span", { class: "counter-q" }, btn(q)))),
-    typed,
+      ok && moreButton(s, c)),
+    h("div", { class: "counter-val" }, h("span", { class: "counter-n mono" }, fmtAmt(c.count)), h("span", { class: "counter-unit" }, c.target != null ? `of ${fmtAmt(c.target)}${unit}` : unit)),
+    c.target != null && h("div", { class: "track" }, h("i", { style: `width:${c.target > 0 ? Math.min(100, (c.count / c.target) * 100) : 0}%` })),
+    h("div", { class: "counter-btns" }, btn(-c.step), btn(c.step), c.quick.map((q) => h("span", { class: "counter-q" }, btn(q))), typed),
     h("div", { class: "counter-week", "aria-hidden": "true" }, c.week.map((v, i) =>
       h("i", { class: i === c.week.length - 1 ? "today" : "", style: `height:${Math.max(2, (Math.max(0, v) / max) * 100)}%` }))));
 }

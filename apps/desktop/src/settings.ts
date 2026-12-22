@@ -1,18 +1,18 @@
 // The Settings drawer. Every change goes through `set_preference` (or `set_autostart`); a refusal
 // from Rust becomes an error toast and the drawer shows the saved value again.
-import { act, CARDS, invoke, render, saveUi, ui, view } from "./app.js";
+import { act, cardDef, cardsOf, invoke, render, saveUi, ui, view } from "./app.js";
 import { h, ic } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
 import { fmtAmt } from "./tiles/counter.js";
 import type { TodayScreen } from "./types.js";
 
 export const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
-// value, label, dark page, dark card, light page, light card
-const BGS: [string, string, string, string, string, string][] = [
-  ["charcoal", "Charcoal", "#141414", "#1c1c1c", "#efeeea", "#fff"],
-  ["black", "Black", "#000", "#0d0d0d", "#f7f7f7", "#fff"],
-  ["graphite", "Graphite", "#161412", "#1f1c19", "#f1ece5", "#fffdf9"],
-  ["navy", "Navy", "#0c1016", "#131a22", "#eaeff5", "#fff"],
+// value, dark name, light name, dark page, dark card, light page, light card
+const BGS: [string, string, string, string, string, string, string][] = [
+  ["charcoal", "Charcoal", "Paper", "#141414", "#1c1c1c", "#efeeea", "#fff"],
+  ["black", "Black", "White", "#000", "#0d0d0d", "#f7f7f7", "#fff"],
+  ["graphite", "Graphite", "Sand", "#161412", "#1f1c19", "#eee3d2", "#fffdf9"],
+  ["navy", "Navy", "Mist", "#0c1016", "#131a22", "#dde6f1", "#fff"],
 ];
 
 type Update = { status: "current" } | { status: "available"; version: string } | { status: "failed" };
@@ -109,6 +109,8 @@ export function shortcutInput(action: string, cur: string, label: string, onSet?
   return input;
 }
 
+const SECTIONS = ["Appearance", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Folder and updates"];
+
 export function settingsDrawer(s: TodayScreen): Node[] {
   const p = s.prefs;
   const close = (): void => {
@@ -128,7 +130,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
         if (Number.isInteger(v) && v >= min && v <= max) set(key, v);
         else {
           toast({ kind: "err", title: `${label}: use ${min} to ${max}.` });
-          render();
+          e.target.value = String(cur);
         }
       },
     });
@@ -150,11 +152,15 @@ export function settingsDrawer(s: TodayScreen): Node[] {
 
   return [
     h("div", { class: "scrim", onclick: close }),
-    h("aside", { class: "drawer", "data-flip": "drawer", "data-exit": "slide", "data-noenter": "1", role: "dialog", "aria-modal": "true", "aria-label": "Settings", onkeydown: (e) => { if (e.key === "Escape") close(); } },
+    h("aside", { class: "drawer", "data-flip": "drawer", "data-exit": "slide", "data-noenter": "1", role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
       h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
+      h("nav", { class: "drawer-nav", "aria-label": "Settings sections" }, SECTIONS.map((name) => h("button", { type: "button", onclick: () => {
+        [...document.querySelectorAll(".drawer-body h3")].find((x) => x.textContent === name)?.scrollIntoView({ block: "start" });
+      } }, name))),
       h("div", { class: "drawer-body" },
         h("div", { class: "sec" }, h("h3", {}, "Appearance"),
           row("Mode", "Applies at once to every Narai window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
+          row("Text size", "Makes everything in this window larger.", seg(p.text_size, [[100, "100%"], [110, "110%"], [125, "125%"], [150, "150%"]], "Text size", (v) => set("text_size", v))),
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
@@ -162,12 +168,12 @@ export function settingsDrawer(s: TodayScreen): Node[] {
               h("label", { class: "sw custom", title: "Custom colour", "aria-checked": String(customAccent) },
                 h("input", { type: "color", "aria-label": "Custom accent colour", value: p.accent.startsWith("#") ? p.accent : "#f2602b", onchange: (e) => set("accent", e.target.value.toLowerCase()) })))),
           h("div", { class: "set stackd" }, h("span", {}, "Background"),
-            h("div", { class: "bgs", role: "radiogroup", "aria-label": "Background" }, BGS.map(([v, l, db, dc, lb, lc]) => h("button", { class: "bgt", role: "radio", "aria-checked": String(p.background === v), onclick: () => set("background", v) },
-              h("span", { class: "pv", style: `background:${isLight ? lb : db};--pv-card:${isLight ? lc : dc};border:1px solid var(--line)` }), l))))),
+            h("div", { class: "bgs", role: "radiogroup", "aria-label": "Background" }, BGS.map(([v, dark, light, db, dc, lb, lc]) => h("button", { class: "bgt", role: "radio", "aria-checked": String(p.background === v), onclick: () => set("background", v) },
+              h("span", { class: "pv", style: `background:${isLight ? lb : db};--pv-card:${isLight ? lc : dc};border:1px solid var(--line)` }), isLight ? light : dark))))),
         h("div", { class: "sec" }, h("h3", {}, "Layout"),
-          p.cards.map((c, i) => {
-            const name = (CARDS as Record<string, { title: string }>)[c.id]?.title ?? c.id;
-            return row(name, null, h("button", { class: "btn icon", "aria-pressed": String(c.visible), "aria-label": `Show ${name}`, onclick: () => set("cards", p.cards.map((x, j) => (j === i ? { ...x, visible: !x.visible, ...(!x.visible ? { y: 500 } : {}) } : x))) }, ic(c.visible ? "eye" : "eye-off")));
+          cardsOf(s).map((c, i, cards) => {
+            const name = cardDef(s, c.id)?.title ?? c.id;
+            return row(name, null, h("button", { class: "btn icon", "aria-pressed": String(c.visible), "aria-label": `Show ${name}`, onclick: () => set("cards", cards.map((x, j) => (j === i ? { ...x, visible: !x.visible, ...(!x.visible ? { y: 500 } : {}) } : x))) }, ic(c.visible ? "eye" : "eye-off", 16)));
           }),
           h("div", { class: "set" },
             h("button", { class: "btn sm", onclick: () => set("cards", []) }, "Reset layout"))),
@@ -175,10 +181,10 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
           row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
-          row("Floating timer pill", "A small always-on-top clock. Ctrl+Alt+K shows or hides it.", sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
+          row("Floating timer pill", `A small clock that stays above other windows.${p.shortcut_timer ? ` ${p.shortcut_timer} shows or hides it.` : ""}`, sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
           row("Pill position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Pill position")),
           row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
-          row("Now window position", "The current task window, Ctrl+Alt+J", spot("now_spot", p.now_spot, "Now window position")),
+          row("Now window position", `The small window with your next tasks and habits.${p.shortcut_now ? ` ${p.shortcut_now} opens it.` : ""}`, spot("now_spot", p.now_spot, "Now window position")),
           row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
           row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),

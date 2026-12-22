@@ -4,13 +4,13 @@
 import { h, ic, type Child } from "./ui/dom.js";
 import { fmtTop, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepAnchor, keepSideways, layoutSegs, pickAnchor, requestSwap } from "./ui/motion.js";
-import { closePop } from "./ui/pop.js";
+import { closePop, isPopOpen, menu, oncePopClosed } from "./ui/pop.js";
 import { fitCards, watchCards } from "./ui/fit.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
 import type { GridStack as GridStackApi, GridStackNode } from "gridstack";
 import type { CardId, Prefs, Screen, TodayScreen } from "./types.js";
 import { anchorFocus, goalTile, heroTile, paintClocks, sessionTile, startTimer, stopped } from "./tiles/hero.js";
-import { habitsTile } from "./tiles/habits.js";
+import { habitsTile, openHabitDialog } from "./tiles/habits.js";
 import { counterTile, openCounterDialog } from "./tiles/counter.js";
 import { tasksTile } from "./tiles/tasks.js";
 import { calendarTile } from "./tiles/calendar.js";
@@ -52,7 +52,7 @@ export interface UiState {
   folds: string[];
   at: string;
 }
-const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], boardNest: "inside", gridWeeks: 26, consView: "all", sessSort: "latest", folds: [], at: "" };
+const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], boardNest: "inside", gridWeeks: 52, consView: "all", sessSort: "latest", folds: [], at: "" };
 export const ui: UiState = { ...UI_DEFAULTS };
 try {
   Object.assign(ui, JSON.parse(localStorage.getItem("narai-ui") ?? "{}"));
@@ -109,7 +109,13 @@ export async function once(key: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then(show, (e) => toast({ kind: "err", title: String(e) }));
+export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then((s) => (isPopOpen() ? oncePopClosed(refreshScreen) : show(s)), (e) => toast({ kind: "err", title: String(e) }));
+
+/** A refresh nobody asked for (the minute timer, another window). It waits for an open question or picker. */
+export function refreshScreen(): void {
+  if (isPopOpen()) oncePopClosed(refreshScreen);
+  else void fetchScreen();
+}
 
 export function show(s: Screen): void {
   const fresh = s !== screen;
@@ -163,12 +169,30 @@ export const CARDS: Record<CardId, { title: string; tile: (s: TodayScreen) => HT
   consistency: { title: "Consistency", tile: consistencyTile, min: [4, 3] },
 };
 
+type Card = Prefs["cards"][number];
+
+/** Put cards for new counters in full-width rows, up to four a row, under the first group of cards, moving the rest down. */
+export function placeCounters(cards: Card[], slugs: string[]): Card[] {
+  if (!slugs.length) return cards;
+  const shown = cards.filter((c) => c.visible);
+  // The first height no card crosses, so the row never cuts through one.
+  const cut = shown.map((c) => c.y + c.h).sort((a, b) => a - b).find((y) => !shown.some((c) => c.y < y && c.y + c.h > y)) ?? 0;
+  const rows = Math.ceil(slugs.length / 4) * 3;
+  return [
+    ...cards.map((c) => (c.y >= cut ? { ...c, y: c.y + rows } : c)),
+    ...slugs.map((slug, i): Card => {
+      const row = Math.floor(i / 4);
+      const w = 12 / Math.min(4, slugs.length - row * 4);
+      return { id: `counter:${slug}`, visible: true, x: (i % 4) * w, y: cut + row * 3, w, h: 3 };
+    }),
+  ];
+}
+
 /** The saved cards, minus counters that no longer exist, plus a default card for every counter without one. */
-function cardsOf(s: TodayScreen): Prefs["cards"] {
-  const slugs = new Set(s.today.counters.map((c) => c.slug));
-  const kept = s.prefs.cards.filter((c) => !c.id.startsWith("counter:") || slugs.has(c.id.slice(8)));
-  const fresh = s.today.counters.filter((c) => !kept.some((k) => k.id === "counter:" + c.slug));
-  return [...kept, ...fresh.map((c) => ({ id: `counter:${c.slug}` as const, visible: true, x: 0, y: 500, w: 3, h: 2 }))];
+export function cardsOf(s: TodayScreen): Card[] {
+  const slugs = s.today.counters.map((c) => c.slug);
+  const kept = s.prefs.cards.filter((c) => !c.id.startsWith("counter:") || slugs.includes(c.id.slice(8)));
+  return placeCounters(kept, slugs.filter((slug) => !kept.some((k) => k.id === "counter:" + slug)));
 }
 
 // The Gridstack instance is rebuilt on every render, because render() replaces the whole DOM.
@@ -192,7 +216,7 @@ const setVisible = (s: TodayScreen, id: Prefs["cards"][number]["id"], visible: b
   void act("set_preference", { key: "cards", value: cardsOf(s).map((c) => (c.id === id ? { ...c, visible, ...(visible ? { y: 500 } : {}) } : c)) });
 
 /** A dashboard card by id: one of CARDS, or a counter card. */
-function cardDef(s: TodayScreen, id: string): { title: string; tile: (s: TodayScreen) => HTMLElement | null; min: [number, number] } | null {
+export function cardDef(s: TodayScreen, id: string): { title: string; tile: (s: TodayScreen) => HTMLElement | null; min: [number, number] } | null {
   if (!id.startsWith("counter:")) return CARDS[id as CardId] ?? null;
   const c = s.today.counters.find((x) => x.slug === id.slice(8));
   return c ? { title: c.name, tile: () => counterTile(s, c), min: [2, 2] } : null;
@@ -228,6 +252,13 @@ function mountGrid(): void {
     saveCards();
   });
 }
+
+// Esc closes Settings wherever the focus is. An open question or a box being typed in takes Esc first.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !view.drawer || view.dialog || isPopOpen()) return;
+  view.drawer = false;
+  render();
+});
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !view.editLayout || view.drawer || view.dialog || document.querySelector(".dialog")) return;
@@ -271,29 +302,77 @@ function layoutTray(s: TodayScreen): HTMLElement {
     h("button", { class: "btn sm", onclick: () => openCounterDialog(null) }, "+ New counter"));
 }
 
+/** "+ New": the things that can be added, in one place that is always on screen. */
+function newMenu(): HTMLElement {
+  const btn = h("button", { class: "btn", "aria-label": "New", "aria-haspopup": "menu", onclick: () => menu(btn, "New", [
+    { label: "Task", icon: "check", run: () => {
+      const box = document.querySelector<HTMLInputElement>("input[aria-label='New task']");
+      if (!box) return void invoke("quickadd_open"); // the tasks card is hidden
+      box.scrollIntoView({ block: "center" });
+      box.focus();
+    } },
+    { label: "Habit", icon: "reset", run: () => openHabitDialog(null) },
+    { label: "Counter", icon: "plus", run: () => openCounterDialog(null) },
+  ]) }, ic("plus", 14), h("span", { class: "wide-only" }, "New"));
+  return btn;
+}
+
 function page(s: TodayScreen): HTMLElement {
-  return h("main", { class: view.editLayout ? "page editing" : "page" },
+  return h("main", { class: view.editLayout ? "page editing" : "page", inert: view.drawer || !!view.dialog || !!view.expand },
     h("header", { class: "top" },
       h("div", { class: "brand" },
         h("span", { class: "wordmark" }, "NARAI"),
         h("span", { class: "date" }, fmtTop.format(parseIso(s.today.date))),
         h("span", { class: "mini mono", id: "mini-clock", "aria-hidden": "true" })),
-      h("div", { style: "display:flex;gap:8px" },
+      h("div", { class: "top-acts" },
         heroHidden(s) && h("button", { class: "btn", disabled: s.read_only && !s.focus, onclick: () => {
           if (!s.focus) startTimer();
           else void act(stopped(s.focus) ? "focus_resume" : "focus_pause");
         } }, !s.focus ? "Start lock-in" : stopped(s.focus) ? "Resume" : "Pause"),
         view.editLayout
           ? h("button", { class: "btn accent", onclick: () => { view.editLayout = false; render(); } }, "Done")
-          : h("button", { class: "btn icon", title: "Edit layout", "aria-label": "Edit layout", onclick: () => { view.editLayout = true; render(); } }, ic("grip")),
-        h("button", { class: "btn", onclick: () => { view.drawer = true; render(); } }, ic("gear"), "Settings"))),
+          : [
+              !s.read_only && newMenu(),
+              h("button", { class: "btn", title: "Move, resize and hide cards", "aria-label": "Edit layout", onclick: () => {
+                const atTop = scrollY < 90;
+                view.editLayout = true;
+                render();
+                if (atTop) scrollTo(0, 0); // show the first cards under the tray, not behind it
+              } }, ic("grip", 14), h("span", { class: "wide-only" }, "Edit layout")),
+            ],
+        h("button", { class: "btn", "aria-label": "Open settings", onclick: () => { view.drawer = true; render(); } }, ic("gear"), h("span", { class: "wide-only" }, "Settings")))),
     healthBanner(s),
     view.editLayout && layoutTray(s),
     boardView(s));
 }
 
 /** Cards that scroll on their own (tasks): a re-render keeps where they were, so opening a task doesn't jump. */
-const INNER_SCROLLERS = '#board [gs-id="tasks"] .grid-stack-item-content > .tile, .bcol .dnd-list';
+const INNER_SCROLLERS = "#board .col-tasks .bcol, #board .col-tasks .xview, .bcol .dnd-list";
+
+/** How to find the focused control again after the page is rebuilt. */
+type FocusMark = { label: string | null; group: string | null; text: string; also: string | null };
+function markFocus(): FocusMark | null {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el === document.body) return null;
+  return {
+    label: el.getAttribute("aria-label"),
+    group: el.parentElement?.closest("[aria-label]")?.getAttribute("aria-label") ?? null,
+    text: el.textContent?.trim() ?? "",
+    also: el.dataset.focus ?? null,
+  };
+}
+function restoreFocus(m: FocusMark | null): void {
+  if (!m) return;
+  const q = (sel: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(sel)];
+  const to = m.label
+    ? q(`[aria-label="${CSS.escape(m.label)}"]`)[0]
+    : q("#app button").find((b) => m.text !== "" && b.textContent?.trim() === m.text && (b.parentElement?.closest("[aria-label]")?.getAttribute("aria-label") ?? null) === m.group)
+      // Start turns into Pause: the same place, another name.
+      ?? (m.also ? q(`[data-focus="${m.also}"]`)[0] : undefined);
+  to?.focus({ preventScroll: true });
+}
+/** What had the focus when Settings or a dialog opened, to go back to when it closes. */
+let opener: FocusMark | null = null;
 
 export function render(): void {
   if (dragging) return; // the dragstop save re-renders right after
@@ -306,7 +385,7 @@ export function render(): void {
   const anchor = pickAnchor();
   const restoreSideways = keepSideways();
   const y = scrollY;
-  const focusId = document.activeElement?.getAttribute("aria-label");
+  const focus = markFocus();
   const drawerScroll = document.querySelector(".drawer-body")?.scrollTop ?? 0;
   const innerScroll = [...document.querySelectorAll<HTMLElement>(INNER_SCROLLERS)].map((n) => n.scrollTop);
   const wasOpen = !!document.querySelector(".drawer, .dialog");
@@ -344,8 +423,13 @@ export function render(): void {
   paintClocks();
   layoutSegs();
   keepAnchor(anchor);
+  const overlay = [...document.querySelectorAll<HTMLElement>(".drawer, .dialog")].pop(); // before afterRender adds a fading copy of a closed one
   afterRender(snap);
-  if (focusId) document.querySelector<HTMLElement>(`[aria-label="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+  if (overlay && !wasOpen) {
+    opener = focus;
+    overlay.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  } else if (!overlay && wasOpen) restoreFocus(opener);
+  else restoreFocus(focus);
 }
 
 /** Tell screen readers something that has no other visible change. */
