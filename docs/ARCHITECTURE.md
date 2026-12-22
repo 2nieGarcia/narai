@@ -60,6 +60,13 @@ adds an alias, and an unmatched line becomes an orphan that is surfaced and neve
 different timezones or with skewed clocks cannot disagree about which day a completion belongs to.
 This removes a whole category of sync bug by construction rather than by careful handling.
 
+**Day starts at** (issue #73) moves the hour the date changes, 00:00 to 11:00. It lives in one place,
+`keel_fs::today()`, which every command asks for the date, so no reader or writer can disagree. It
+is a per-PC setting, not part of the vault: two devices with different hours write to different
+dates between those hours, which is what each was told to do. A lock-in that runs across the
+boundary is logged whole to the day it ends, exactly as at midnight, because a past day is never
+written (spec section 4).
+
 ### Buckets are files, and a move copies before it removes
 
 A bucket is a Markdown file under `tasks/` (`School/Math` is `tasks/School/Math.md`); `tasks.md`
@@ -163,14 +170,16 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   hand with `dry_run`, it only keeps the files as workflow artifacts.
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
   sign-in; the window is shown only after first paint, and closing hides it to the tray, so every
-  later open is instant.
+  later open is instant. The first close says so once in a notification, and Settings can make the
+  close button quit instead. Every way of quitting goes through `quit_narai`, which logs a running
+  lock-in first.
 - **One request goes over the network, and only on click.** No telemetry, no background or
   startup check. The **Check for updates** button in Settings sends one HTTPS
   `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with
   `User-Agent: Narai/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
   ring, a 10 s timeout, no cookies, no identifiers beyond what any HTTPS request carries), reads
-  `tag_name` and compares it as numbers (0.10.0 > 0.9.0). Any failure (no network, a timeout, a
-  404 while the repository is private) shows "Couldn't check for updates".
+  `tag_name` and compares it as numbers (0.10.0 > 0.9.0). Any failure (no network, a timeout)
+  shows "Couldn't check for updates".
   **Download** opens `releases/latest/download/Narai-Windows-Setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
@@ -209,7 +218,8 @@ and its command stay in Rust so the feature can come back without a rewrite.
 - **Next — a month of real use**, then only what was actually missed. Candidates: editing a past
   day's ticks, task delete with undo, recurring tasks, reminders.
 - **Release.** A GitHub release workflow and Linux builds of the same code. ✅ Next: code
-  signing (SignPath Foundation is free for open source) and macOS.
+  signing ([policy](CODE_SIGNING.md); SignPath Foundation is free for open source) and macOS.
+- **Extensions.** A proposal only: [EXTENSIONS.md](EXTENSIONS.md).
 - **Later — Phone.** Only after the format has survived months of real use; until then, any
   Markdown editor on the synced folder works.
 
@@ -219,4 +229,3 @@ and its command stay in Rust so the feature can come back without a rewrite.
 2. Frequency beyond `daily` and a weekday list — "3× per week" is a different UI.
 3. Measuring sign-in-to-window time on real machines, and whether a Task Scheduler logon task is
    worth it over the Run key.
-4. The product name.

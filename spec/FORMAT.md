@@ -298,6 +298,12 @@ dates means two devices in different timezones, or with skewed clocks, cannot di
 day a completion belongs to. This eliminates an entire category of sync bug by construction rather
 than by careful handling.
 
+A day usually starts at midnight. An application may let its user choose a later hour, so that work
+at 01:30 still counts for the date before. That only decides which date is "today" when something
+is written: it is a setting of that application, is never stored in the vault, and does not change
+the format. A reader needs no knowledge of it. A focus session's start may then be earlier on the
+clock than the starts written above it.
+
 Weekday names are the lowercase three-letter English abbreviations `mon tue wed thu fri sat sun`,
 regardless of the user's display locale.
 
