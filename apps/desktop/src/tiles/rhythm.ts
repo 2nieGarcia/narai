@@ -5,11 +5,14 @@ import { fmtClock, parseIso } from "../ui/fmt.js";
 import type { TodayScreen } from "../types.js";
 import { elapsedMs } from "./hero.js";
 
-/** Local ms of a "HH:MM" start on the screen's date. */
-export function startMs(date: string, hhmm: string): number {
+/** Local ms of a "HH:MM" start on the screen's date; before the day-start hour it was the next calendar day. */
+export function startMs(date: string, hhmm: string, dayStart: number): number {
   const [hh = 0, mm = 0] = hhmm.split(":").map(Number);
   const d = parseIso(date);
+  if (hh < dayStart) d.setDate(d.getDate() + 1);
   d.setHours(hh, mm, 0, 0);
+  // Logged on the day it ended, so a start still to come belongs to the evening before.
+  if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1);
   return d.getTime();
 }
 
@@ -18,7 +21,7 @@ function chart(s: TodayScreen): string {
   const parts: { a: number; b: number; m: number; live?: boolean }[] = [];
   for (const e of s.today.focus_log) {
     if (!e.start) continue;
-    const a = startMs(s.today.date, e.start);
+    const a = startMs(s.today.date, e.start, s.prefs.day_start);
     parts.push({ a, b: a + e.minutes * 60000, m: e.minutes });
   }
   parts.sort((p, q) => p.a - q.a);

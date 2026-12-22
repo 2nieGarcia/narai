@@ -132,6 +132,8 @@ struct Settings {
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
+    /// The hour a new day starts, 0-11: before it, today is still yesterday's date (#73).
+    day_start: u32,
     /// Dashboard cards on a 12-column grid. Unknown ids are dropped, missing ones added.
     #[serde(deserialize_with = "cards_or_default")]
     cards: Vec<Card>,
@@ -518,6 +520,7 @@ impl Default for Settings {
             shortcut_now: "Ctrl+Alt+J".into(),
             counter_shortcuts: Vec::new(),
             week_start: "mon".into(),
+            day_start: 0,
             cards: normalize_cards(&serde_json::Value::Null, &serde_json::Value::Null),
             layout: None,
             theme: None,
@@ -540,6 +543,7 @@ impl Keel {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         let settings = settings.migrated();
+        keel_fs::set_day_start(settings.day_start);
         Keel {
             settings_path,
             settings: Mutex::new(settings),
@@ -566,6 +570,7 @@ impl Keel {
         let json = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
         fs::write(&self.settings_path, json).map_err(|e| e.to_string())?;
         *settings = next;
+        keel_fs::set_day_start(settings.day_start);
         Ok(())
     }
 }
@@ -2286,7 +2291,11 @@ fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
         .cloned()
         .unwrap_or_default();
     let last = keel.settings.lock().unwrap().last_bucket.clone();
-    serde_json::json!({ "last_bucket": last, "buckets": buckets })
+    serde_json::json!({
+        "last_bucket": last,
+        "buckets": buckets,
+        "today": keel_fs::today().to_string()
+    })
 }
 
 /// After a quick add: remember the bucket, close the window, refresh the main window.
@@ -2678,6 +2687,10 @@ fn set_preference(
         "cards" => {
             let v = normalize_cards(&value, &serde_json::Value::Null);
             keel.update(|s| s.cards = v)?
+        }
+        "day_start" => {
+            let n = number(11)?;
+            keel.update(|s| s.day_start = n as u32)?
         }
         "week_start" => {
             let v = one_of(&value, &WEEK_STARTS, "week start")?;

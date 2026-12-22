@@ -87,6 +87,8 @@ export interface Prefs {
   now_scale: 80 | 100 | 125 | 150;
   keel_on_top: boolean;
   week_start: "mon" | "sun";
+  /** Hour a new day starts, 0-11. */
+  day_start: number;
   priority_buckets: string[];
   /** Bucket the user is working in: null = none, "" = root Tasks. */
   current_bucket: string | null;

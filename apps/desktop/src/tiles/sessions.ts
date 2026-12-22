@@ -43,7 +43,7 @@ function editRow(e: FocusEntry): HTMLElement {
 function row(s: TodayScreen, e: FocusEntry): HTMLElement {
   if (editLine === e.line_index) return editRow(e);
   const writable = !s.read_only;
-  const from = e.start ? startMs(s.today.date, e.start) : null;
+  const from = e.start ? startMs(s.today.date, e.start, s.prefs.day_start) : null;
   return h("div", { class: "sess", "data-flip": `sess:${e.line_index}` },
     // An end past midnight reads as the next morning's time, never earlier than the start.
     from !== null && [h("span", { class: "t" }, fmtClock.format(from)), h("span", { class: "to" }, "to"), h("span", { class: "t" }, fmtClock.format(from + e.minutes * 60000))],
@@ -66,7 +66,8 @@ function row(s: TodayScreen, e: FocusEntry): HTMLElement {
 export function sessionsTile(s: TodayScreen): HTMLElement {
   const log = [...s.today.focus_log];
   // Sessions without a start sort by their place in the file, which is the order they were logged.
-  log.sort((a, b) => (ui.sessSort === "latest" ? (b.start ?? "").localeCompare(a.start ?? "") || b.line_index - a.line_index : b.minutes - a.minutes || b.line_index - a.line_index));
+  const at = (e: FocusEntry): number => (e.start ? startMs(s.today.date, e.start, s.prefs.day_start) : 0);
+  log.sort((a, b) => (ui.sessSort === "latest" ? at(b) - at(a) || b.line_index - a.line_index : b.minutes - a.minutes || b.line_index - a.line_index));
   return h("section", { class: "tile col-sessions", "aria-label": "Today's sessions" },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, "Today's sessions"),

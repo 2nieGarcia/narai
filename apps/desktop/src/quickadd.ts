@@ -3,6 +3,7 @@
 // current one; Enter adds; Escape (or the shortcut again) closes.
 import "./theme.js";
 import { openBucketTree } from "./ui/bucket-tree.js";
+import { parseIso } from "./ui/fmt.js";
 
 const text = document.getElementById("text") as HTMLInputElement;
 const chip = document.getElementById("bucket") as HTMLElement;
@@ -18,10 +19,12 @@ const label = (b: string): string => (b ? b.replaceAll("/", " › ") : "Tasks");
 const iso = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+/** The app's today, which a late day start keeps behind the clock. */
+let now = new Date();
 
 /** "/today", "/tomorrow" (or "/tmr"), "/mon".."/sun" (the next one) -> YYYY-MM-DD. */
 function dueFor(word: string): string | null {
-  const d = new Date();
+  const d = now;
   if (word === "today") return iso(d);
   if (word === "tomorrow" || word === "tmr") return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
   const day = DAYS.indexOf(word.slice(0, 3));
@@ -90,7 +93,8 @@ function paint(): void {
   dueChip.textContent = p.due ?? "";
 }
 
-void invoke<{ last_bucket: string; buckets: string[] }>("quickadd_state").then((s) => {
+void invoke<{ last_bucket: string; buckets: string[]; today: string }>("quickadd_state").then((s) => {
+  now = parseIso(s.today);
   buckets = ["", ...s.buckets];
   picked = buckets.includes(s.last_bucket) ? s.last_bucket : "";
   paint();
@@ -249,7 +253,8 @@ text.addEventListener("keydown", async (e) => {
     text.setCustomValidity("");
     try {
       await invoke("quickadd_bucket", { path: nb });
-      const s = await invoke<{ last_bucket: string; buckets: string[] }>("quickadd_state");
+      const s = await invoke<{ last_bucket: string; buckets: string[]; today: string }>("quickadd_state");
+      now = parseIso(s.today);
       buckets = ["", ...s.buckets];
       picked = buckets.includes(nb) ? nb : picked;
       text.value = "";
