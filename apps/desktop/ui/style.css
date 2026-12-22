@@ -818,8 +818,9 @@ input, textarea, [contenteditable] { caret-color: var(--accent); }
 @container (max-height: 200px) { .counter-week, .counter-in { display: none; } }
 
 /* Counter shortcut chip (#65) */
-.counter-keys { width: auto; gap: 6px; padding: 0 6px; margin-left: auto; max-width: 70%; }
-.counter-keys + .btn.icon { margin-left: 0; }
+.counter-keys { width: auto; gap: 6px; padding: 0 6px; margin-left: auto; max-width: 70%; min-width: 0; }
+.counter-keys ~ .btn.icon { margin-left: 0; flex: none; }
+.col-counter .tile-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counter-keys-txt { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counter-keys-pop { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-width: 260px; }
 .counter-keys-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }

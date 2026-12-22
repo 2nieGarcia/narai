@@ -43,6 +43,12 @@ export function counterTile(s: TodayScreen, c: CounterToday): HTMLElement {
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, c.name),
       ok && keysChip(s, c),
+      ok && h("button", { class: "btn icon", "aria-label": `Reset ${c.name} to 0`, title: "Reset to 0", disabled: c.count === 0, onclick: (e: MouseEvent) =>
+        askAt(e.currentTarget as HTMLElement, {
+          title: `Reset ${c.name} to 0?`, detail: "Only today's count. Past days stay as they are.", confirm: "Reset", danger: true,
+          // The count floors at 0, so this also clears presses made while the question was open.
+          onConfirm: () => bump(-Number.MAX_SAFE_INTEGER),
+        }) }, ic("reset", 14)),
       ok && h("button", { class: "btn icon", "aria-label": `Edit ${c.name}`, onclick: () => openCounterDialog(c) }, ic("edit", 14))),
     h("div", { class: "counter-val" }, h("span", { class: "counter-n mono" }, fmtAmt(c.count)), unit && h("span", { class: "counter-unit" }, unit)),
     c.target != null && h("div", { class: "counter-goal" },
