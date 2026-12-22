@@ -75,6 +75,19 @@ fn bump_counter_floors_at_zero_and_keeps_the_line() {
 }
 
 #[test]
+fn a_reset_writes_zero_on_its_own_line_only() {
+    let text =
+        "## Habits\n- [x] Read\n\n## Counters\n- Water: 80\n- Coffee: 2\n\n## Notes\nHello.\n";
+    // The page sends JavaScript's -Number.MAX_SAFE_INTEGER as the reset delta.
+    let result = bump_counter(text, &counter(), -9_007_199_254_740_991);
+    assert!(result.changed);
+    assert_eq!(
+        result.text,
+        "## Habits\n- [x] Read\n\n## Counters\n- Water: 0\n- Coffee: 2\n\n## Notes\nHello.\n"
+    );
+}
+
+#[test]
 fn bump_counter_does_not_add_a_line_for_a_non_positive_delta() {
     let text = "## Counters\n- Coffee: 2\n";
     for delta in [0, -1, -100000] {

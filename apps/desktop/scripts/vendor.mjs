@@ -2,6 +2,6 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 
 mkdirSync("ui/vendor", { recursive: true });
-for (const f of ["gridstack-all.js", "gridstack.min.css"]) {
+for (const f of ["gridstack-all.js", "gridstack-all.js.LICENSE.txt", "gridstack.min.css"]) {
   copyFileSync(`node_modules/gridstack/dist/${f}`, `ui/vendor/${f}`);
 }

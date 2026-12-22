@@ -19,6 +19,10 @@ let focus: Focus | null = null;
 let endsAt = 0;
 /** When the last answer arrived; count-up time is measured from here. */
 let anchorAt = 0;
+/** Minutes already logged today; count-up shows them plus the running session, like the dashboard. */
+let logged = 0;
+/** Numbers each load() so only the latest answer is applied. */
+let seq = 0;
 
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   return window.__TAURI__.core.invoke<T>(cmd, args);
@@ -27,8 +31,8 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 
 /** M:SS under an hour, H:MM:SS from one hour. */
-function clock(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
+function clock(ms: number, round: (s: number) => number): string {
+  const total = Math.max(0, round(ms / 1000));
   const pad = (n: number) => String(n).padStart(2, "0");
   return total >= 3600
     ? `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`
@@ -44,6 +48,7 @@ function paint(): void {
   if (!f) {
     time.textContent = "--:--";
     time.className = "idle";
+    time.title = "";
     btn.hidden = true;
     bar.hidden = true;
     return;
@@ -52,7 +57,9 @@ function paint(): void {
   const pausedNow = stopped(f);
   const elapsed = f.elapsed_ms + (pausedNow ? 0 : Date.now() - anchorAt);
   const left = pausedNow ? f.remaining_ms : endsAt - Date.now();
-  time.textContent = clock(down ? left : elapsed);
+  // Count-down rounds up; count-up rounds down, as the dashboard does.
+  time.textContent = down ? clock(left, Math.ceil) : clock(logged * 60000 + elapsed, Math.floor);
+  time.title = down ? "Time left" : "Total today";
   time.className = pausedNow ? "paused" : "";
   btn.hidden = false;
   btn.textContent = pausedNow ? "▶" : "❚❚";
@@ -63,8 +70,20 @@ function paint(): void {
 }
 
 async function load(): Promise<void> {
-  focus = await invoke<Focus | null>("focus_status");
-  anchorAt = Date.now();
+  const mine = ++seq;
+  let at = 0;
+  // Applied together, so a just-finished session is never counted twice or dropped for a frame.
+  const [status, total] = await Promise.all([
+    invoke<Focus | null>("focus_status").then((f) => {
+      at = Date.now();
+      return f;
+    }),
+    invoke<number>("focus_logged_today").catch(() => logged),
+  ]);
+  if (mine !== seq) return;
+  focus = status;
+  logged = total;
+  anchorAt = at;
   if (focus) endsAt = anchorAt + focus.remaining_ms;
   paint();
 }
@@ -88,6 +107,9 @@ new ResizeObserver(fit).observe(pill);
 
 window.__TAURI__.event.listen("focus-changed", () => load());
 window.__TAURI__.event.listen("focus-finished", () => load());
+window.__TAURI__.event.listen("logged-today", () => load());
+// The dashboard stops refreshing while hidden; the pill still has to notice a new day.
+setInterval(load, 60_000);
 
 load().then(fit);
 

@@ -86,16 +86,15 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)),
       h("div", { class: "task-tools" },
         bucketFilter(),
-        h("button", { class: "btn ghost sm", title: "Show the current task and what is next", onclick: () => void window.__TAURI__.core.invoke("current_open") }, "Now"),
-        h("div", { class: "seg", role: "group", "aria-label": "View" }, VIEWS.map(([v, l]) =>
-          h("button", { "aria-pressed": String(ui.taskView === v), onclick: () => { ui.taskView = v; saveUi(); swapRender(".col-tasks, .col-cal, .col-habits"); } }, l))),
+        listbox(VIEWS.map(([value, label]) => ({ value, label })), { label: "View", prefix: "View", value: ui.taskView, onChange: (v) => { ui.taskView = v; saveUi(); swapRender(".col-tasks"); } }),
         board && h("div", { class: "seg", role: "group", "aria-label": "Group by" }, GROUPS.map(([v, l]) =>
           h("button", { "aria-pressed": String(ui.taskGroup === v), onclick: () => { ui.taskGroup = v; saveUi(); swapRender(".col-tasks"); } }, l))),
-        w && h("button", { class: "btn ghost sm", "aria-label": "New bucket", title: "New bucket", onclick: () => {
+        w && h("button", { class: "btn icon", "aria-label": "New bucket", title: "New bucket", onclick: () => {
           st.newBucketIn = "";
           if (byDueNow()) { ui.taskGroup = "bucket"; saveUi(); }
           render();
-        } }, ic("folderPlus", 14), "Bucket"))),
+        } }, ic("folderPlus", 15)),
+        h("button", { class: "btn ghost sm", title: "A small window with your next tasks and habits", onclick: () => void window.__TAURI__.core.invoke("current_open") }, "Now window"))),
     chips, w && quickAdd(), body);
 }
 

@@ -34,7 +34,7 @@ in, and gets out of the way the rest of the time:
 No account. No subscription. No server. No telemetry: nothing about you, your vault or
 your use ever leaves your PC. (The one request Narai makes to the internet is the **Check for updates**
 button in Settings, only when you click it: one HTTPS `GET` asking GitHub for the latest version
-number.) If you delete the app, you still have a readable, hand-editable record of what you did
+number. If you add a calendar feed, it fetches that address too.) If you delete the app, you still have a readable, hand-editable record of what you did
 every day.
 
 **Why "Narai"?** 習い (narai) is Japanese for practice, custom, habit. The proverb 習い性となる
@@ -67,16 +67,18 @@ openSUSE), [.AppImage](https://github.com/2nieGarcia/narai/releases/latest/downl
 
 1. Run the downloaded `Narai-Windows-Setup.exe`. It installs for your user only and needs no admin rights.
    Windows SmartScreen will warn that the publisher is unknown, because the installer is not
-   code-signed yet: choose **More info → Run anyway**.
-2. A short welcome walks you through the first run, one step at a time, with **Back** on every
-   step. Pick a folder: Narai suggests `OneDrive\Narai` when OneDrive is set up, so your files sync
+   code-signed yet: choose **More info → Run anyway**. If your PC has **Smart App Control** on
+   (some Windows 11 PCs), Windows blocks Narai with no way past it, so Narai can't run there until it
+   is signed. See the [code signing policy](docs/CODE_SIGNING.md).
+2. A short welcome walks you through the first run in four steps, with **Back** on every step. Pick a folder: Narai suggests `OneDrive\Narai` when OneDrive is set up, so your files sync
    to your other devices with nothing else to configure. Any folder works, including one inside
    an Obsidian vault. Already use Narai on another PC? Pick the same synced folder and Narai opens
    it as it is.
 3. Leave **Open Narai when I sign in** ticked, and Narai is the first thing you see each morning.
-   Closing the window keeps it in the tray, so reopening is instant. In a new folder, tick a few
-   starter habits (Drink water, Read, Walk, Journal, Stretch, Meditate) or **Skip**, and you land
-   on today's dashboard.
+   Closing the window keeps it in the tray, so reopening is instant and your shortcuts keep
+   working. To quit, use the tray icon or Settings, where you can also make the close button quit.
+   In a new folder, tick a few starter habits (Drink water, Read, Walk, Journal, Stretch,
+   Meditate) or **Skip**, and you land on today's dashboard.
 
 ### Linux
 
@@ -111,19 +113,21 @@ them, and the whole screen stays usable while you work in another window.
   Rename one and its history still counts; archive one and nothing is deleted. Restore an archived
   habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
   keep it archived so they still count.
-- **Tasks.** Four views of the same tasks, switched in the tile header:
+- **Tasks.** Four views of the same tasks, picked from the **View** menu in the card header:
   **Board** (a card per task, a column per bucket), **Folders** (a column per level, like a file
   browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
   by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
   Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
   bucket onto another to nest it. Set a due date from a small calendar with quick picks (Today,
-  Tomorrow, Weekend, Next week). Rename or delete a task (and its steps), or a single step; a
-  delete asks first. Ticks, moves, new dates and renames offer **Undo** in the notification.
+  Tomorrow, Weekend, Next week). Open a task to rename it, add steps, change its date or bucket, or
+  delete it; a delete asks first. Ticks, moves, new dates, renames and task deletes offer **Undo** in
+  the notification, and Ctrl+Z does the same while it shows.
   In Settings, sub-buckets on the board either sit inside their parent's column (the default) or
   get columns of their own.
-- **Timer.** Count up with no end, toward a daily goal of 1 to 16 hours you set in Settings, or
-  count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Give it a label
-  if you like. It is a plain timer: it does not pick a task for you. Pauses don't count toward
+- **Timer.** Count up with no end (the dashboard and the floating pill both show your total for
+  today), toward a daily goal of 1 to 16 hours you set in Settings, or
+  count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Say what you are
+  working on if you like; the session is saved with that label. It is a plain timer: it does not pick a task for you. Pauses don't count toward
   your time, and a long pause gets a gentle "resume or finish?". If the PC sees no keyboard or
   mouse input for a while, Narai asks whether to break the task down smaller (it adds a task; it
   does not suggest steps). When it ends, or you stop it, the minutes are written to that day's
@@ -141,12 +145,17 @@ them, and the whole screen stays usable while you work in another window.
   while the timer is off.
 - **Calendar.** A month grid. Each day is shaded by the share of that day's habits you did, and a
   dot marks a day with an open task due. Click a day to see what is due and how many habits were
-  done. The arrows slide to the previous or next month.
+  done. The arrows go to the previous or next month, or week when the card is short, and **Today**
+  comes back.
+- **Counters.** Count anything through the day: glasses of water, pages, orders. A card per counter,
+  with a step, optional quick amounts and an optional daily target. Add or remove with buttons, by
+  typing, or with a global shortcut. **Reset** sets today's count back to 0, after asking; past days
+  are never touched.
 - **Session rhythm and Today's sessions.** A chart of today's sessions through the day: each
   session climbs to its length and drops, and a running one grows live. Below it, the list, newest
   or longest first. Edit a session's minutes or label, or delete it (only today's: past days are
   read-only). Sessions logged without a start time are listed but left off the chart.
-- **Consistency.** A GitHub-style grid for the last 12 weeks, 26 weeks or a year. It shows all
+- **Consistency.** A GitHub-style grid for the last year, 26 weeks or 12 weeks. It shows all
   habits (each day shaded by the share of scheduled habits done) or one habit (done, missed or not
   scheduled). Beside it: the percentage of scheduled days done, the number of ticks, and a rate bar
   per habit; click one to show just that habit. There are no streaks, on purpose.
@@ -155,14 +164,15 @@ them, and the whole screen stays usable while you work in another window.
   stay until closed).
 - **Settings.** Everything is yours to change, and changes apply to every Narai window at once.
   Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the dark
-  background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono) and
-  motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
-  down, default length, daily goal, clock size, the floating timer and keeping it on top.
+  background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono), text
+  size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
+  down, default length, daily goal, the floating timer and keeping it on top.
   Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
   pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you drift (on) and the
   distraction words. Tasks and calendar: the date a new task starts with (No date or Today), the
-  first day of the week and how sub-buckets show on the board. Also the folder, and opening at
-  sign-in.
+  first day of the week, how sub-buckets show on the board, and **Day starts at**: work past
+  midnight and, until the hour you pick, everything still counts for the day before. Also the
+  folder, opening at sign-in, and what the close button does.
 - **Step suggestions are on hold.** Narai used to suggest first steps for a new task using a small
   model running on your PC. That is switched off for now while it is reworked; add steps by hand.
 - **Updates.** Settings shows the installed version. **Check for updates** sends one
@@ -170,8 +180,7 @@ them, and the whole screen stays usable while you work in another window.
   `User-Agent: Narai/<version>` and nothing else about you, your vault or your use. It runs only
   when you click it, never at startup or in the background. If a newer version exists,
   **Download** opens its installer in your browser; running it installs over Narai and keeps your
-  folder and settings. While the repository is private the check always says "Couldn't check for
-  updates".
+  folder and settings.
 - **Calendar feeds.** Besides the update check, calendar feeds are the one thing Narai fetches from the
   network: only from iCal URLs you add in Settings, over HTTPS, read-only, and never stored in your vault.
 
@@ -186,9 +195,10 @@ changes.
 
 ## Known limits in this beta
 
-- Windows and Linux only. The Windows installer is not code-signed, so SmartScreen warns on
-  first run. On Linux, drift detection needs an X11 session (see [Linux](#linux)).
-- No calendar events yet, and no recurring tasks.
+- Windows and Linux only. The Windows app is not code-signed, so SmartScreen warns on first run
+  and Smart App Control blocks it ([code signing policy](docs/CODE_SIGNING.md)). On Linux, drift detection needs an X11
+  session (see [Linux](#linux)).
+- Calendar events are read-only, and there are no recurring tasks.
 - Past days are read-only in the app. To fix a forgotten tick, edit that day's file.
 - Step suggestions are on hold: add steps by hand.
 - Narai opens a few seconds after you sign in, because Windows delays sign-in apps.
@@ -199,7 +209,9 @@ changes.
 Narai/
 ├── habits/read.md          what you're trying to become
 ├── daily/2026-09-08.md     what actually happened
-├── tasks.md                a flat list
+├── tasks.md                tasks outside any bucket
+├── tasks/School.md         one file per bucket
+├── counters/water.md       what a counter counts
 └── habits.config.md        optional settings
 ```
 
@@ -262,7 +274,8 @@ npm run tauri build                  # build the installer
 - `crates/keel-fs`: the only code that touches the disk.
 - `apps/desktop`: the Tauri shell and the TypeScript screen.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the decisions behind this.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the decisions behind this, and
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md) for the extension proposal (not built yet).
 
 ## Contributing
 

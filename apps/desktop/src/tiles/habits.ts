@@ -3,7 +3,7 @@ import { act, invoke, once, render, view } from "../app.js";
 import { checkSvg, h, ic, type Child } from "../ui/dom.js";
 import { layoutSegs, requestPulse } from "../ui/motion.js";
 import { askAt } from "../ui/confirm.js";
-import { toast } from "../ui/toast.js";
+import { dropToast, toast } from "../ui/toast.js";
 import type { HabitItem, HabitToday, TodayScreen } from "../types.js";
 
 export const TEMPLATES: { name: string; cue: string; minimum: string; identity: string }[] = [
@@ -36,11 +36,19 @@ async function openAll(): Promise<void> {
 function setHabit(s: TodayScreen, hb: HabitToday, done: boolean): void {
   requestPulse("h:" + hb.slug);
   const args = (v: boolean) => ({ date: s.today.date, name: hb.name, done: v });
+  const key = "habit:" + hb.slug;
   void act("set_habit", args(done)).then((ok) => {
+    if (ok && !done) dropToast(key);
     if (ok && done) {
-      toast({ kind: "ok", title: `${hb.name} done`, body: hb.minimum ? `The minimum counts: ${hb.minimum.toLowerCase()}.` : "", undo: () => void act("set_habit", args(false)) });
+      toast({ key, kind: "ok", title: `${hb.name} done`, body: hb.minimum ? `The minimum counts: ${hb.minimum.toLowerCase()}.` : "", undo: () => void act("set_habit", args(false)) });
     }
   });
+}
+
+async function editHabit(slug: string): Promise<void> {
+  await loadList();
+  const item = list.find((x) => x.slug === slug);
+  if (item) openHabitDialog(item);
 }
 
 function todayRows(s: TodayScreen): HTMLElement {
@@ -50,13 +58,14 @@ function todayRows(s: TodayScreen): HTMLElement {
   if (!rows.length) {
     return h("p", { class: "muted" }, "Nothing scheduled today. ", writable && h("button", { class: "btn ghost sm", onclick: () => openHabitDialog(null) }, "Add a habit"));
   }
+  const timed = rows.some((hb) => hb.time);
   return h("ul", { class: "list", "data-fit": "1" }, rows.map((hb) => h("li", { class: `row ${hb.done ? "done" : ""}`, "data-flip": "h:" + hb.slug },
-    h("span", { class: "time" }, hb.time ?? "any"),
+    timed && h("span", { class: "time" }, hb.time ?? "any time"),
     h("span", { class: "check round" },
       h("input", { type: "checkbox", checked: hb.done, disabled: !writable, "aria-label": hb.name, onchange: (e) => setHabit(s, hb, e.target.checked) }),
       h("i", { html: checkSvg })),
     h("div", { class: "body" },
-      h("span", { class: "name" }, hb.name),
+      writable ? h("button", { class: "name name-btn", title: "Edit this habit", onclick: () => void editHabit(hb.slug) }, hb.name) : h("span", { class: "name" }, hb.name),
       h("span", { class: "sub" }, hb.minimum && `Min: ${hb.minimum}`, hb.nudge && !hb.done && h("span", { class: "tag warn" }, "Don't miss twice")),
       hb.identity && h("span", { class: "why" }, hb.identity)))));
 }
@@ -136,6 +145,7 @@ export function openHabitDialog(habit: HabitItem | null): void {
     },
   }, d.slice(0, 2).toUpperCase())));
   const err = h("p", { style: "color:var(--bad);font-size:12.5px;margin-top:10px", role: "alert", hidden: true });
+  name.oninput = (): void => { err.hidden = true; };
   const close = (): void => {
     view.dialog = null;
     render();
@@ -186,7 +196,10 @@ export function openHabitDialog(habit: HabitItem | null): void {
   const title = habit ? `Edit ${habit.name}` : "New habit";
   view.dialog = [
     h("div", { class: "scrim", onclick: close }),
-    h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title, onkeydown: (e) => { if (e.key === "Escape") close(); } },
+    h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title, onkeydown: (e) => {
+      if (e.key === "Escape") close();
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement) save();
+    } },
       h("div", { style: "display:flex;justify-content:space-between;align-items:center" },
         h("h2", { style: "font-size:18px" }, title),
         h("button", { class: "btn icon", "aria-label": "Close", onclick: close }, ic("x"))),
@@ -195,7 +208,9 @@ export function openHabitDialog(habit: HabitItem | null): void {
       field("Habit", name),
       field("Smallest version that still counts", min),
       field("Who you're becoming (optional)", who, "Shown under the habit on Today as a reminder of why."),
-      h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:12px" }, !habit ? field("Cue (optional)", cue) : h("span"), field("Time of day", time)),
+      !habit
+        ? h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:12px" }, field("Cue (optional)", cue, "Kept as a note in the habit's file."), field("Time of day", time))
+        : field("Time of day", time),
       h("div", { class: "field" }, h("span", {}, "How often"),
         h("div", { class: "seg", style: "align-self:flex-start" }, ([["every", "Every day"], ["some", "Some days"]] as const).map(([v, l]) => h("button", {
           type: "button", "aria-pressed": String((v === "every") === every),

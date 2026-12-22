@@ -16,8 +16,11 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
+
+use chrono::{NaiveDateTime, Timelike};
 
 use keel_core::conflicts::detect_conflict;
 use keel_core::counters::parse_counter;
@@ -94,9 +97,31 @@ const MAX_ATTEMPTS: usize = 3;
 const FIRST_DELAY: Duration = Duration::from_millis(50);
 const LAST_DELAY: Duration = Duration::from_millis(800);
 
-/// Today on the local calendar, the only date this format knows about (spec section 6).
+/// The hour a new day starts, 0-11 (0 = midnight). Process-wide, so every reader and writer of
+/// "today" agrees on the date.
+static DAY_START: AtomicU32 = AtomicU32::new(0);
+
+/// Set the hour a new day starts; anything past 11 counts as 11.
+pub fn set_day_start(hour: u32) {
+    DAY_START.store(hour.min(11), Ordering::Relaxed);
+}
+
+/// Today on the local calendar, the only date this format knows about (spec section 6). Before the
+/// day-start hour it is still the previous date.
 pub fn today() -> NaiveDate {
-    chrono::Local::now().date_naive()
+    day_of(
+        chrono::Local::now().naive_local(),
+        DAY_START.load(Ordering::Relaxed),
+    )
+}
+
+/// The date `now` belongs to when days start at `hour`.
+fn day_of(now: NaiveDateTime, hour: u32) -> NaiveDate {
+    if now.hour() < hour {
+        now.date().pred_opt().unwrap_or(now.date())
+    } else {
+        now.date()
+    }
 }
 
 /// Local minus UTC, in minutes, right now (for reading calendar feeds).
@@ -424,4 +449,21 @@ fn md_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
         .collect();
     files.sort();
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_runs_from_its_start_hour() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let at = |date: NaiveDate, h, min| date.and_hms_opt(h, min, 0).unwrap();
+        let mar1 = day(2026, 3, 1);
+        assert_eq!(day_of(at(mar1, 1, 30), 4), day(2026, 2, 28));
+        assert_eq!(day_of(at(mar1, 3, 59), 4), day(2026, 2, 28));
+        assert_eq!(day_of(at(mar1, 4, 0), 4), mar1);
+        assert_eq!(day_of(at(day(2026, 1, 1), 0, 0), 4), day(2025, 12, 31));
+        assert_eq!(day_of(at(mar1, 0, 0), 0), mar1);
+    }
 }

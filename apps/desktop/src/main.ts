@@ -1,7 +1,7 @@
 // Narai's screen. All logic lives in Rust; this entry point wires events to the render loop in
 // app.ts. Every command answers with a fresh screen.
 import "./theme.js";
-import { fetchScreen, invoke, show, view } from "./app.js";
+import { fetchScreen, invoke, refreshScreen, show, view } from "./app.js";
 import { onFocusFinished, onTimerClosed } from "./tiles/hero.js";
 import { initHistory } from "./tiles/history.js";
 import { toast } from "./ui/toast.js";
@@ -15,7 +15,7 @@ function refresh(): void {
   const active = document.activeElement;
   // Never redraw under someone typing: any field with focus and a value (text, number, time).
   if ((active instanceof HTMLInputElement && active.type !== "checkbox" && active.type !== "radio" && active.value) || active instanceof HTMLTextAreaElement) return;
-  void fetchScreen();
+  refreshScreen();
 }
 
 initHistory();
@@ -23,7 +23,7 @@ window.addEventListener("focus", refresh);
 const listen = <T>(name: string, fn: (e: { payload: T }) => void) => window.__TAURI__.event.listen<T>(name, fn);
 void listen<{ minutes: number; discarded: boolean; error: string | null }>("focus-finished", (e) => onFocusFinished(e.payload));
 // A shortcut pressed during the welcome (step 6 teaches them) must not swap it for Today.
-void listen<unknown>("focus-changed", () => void (welcomeActive() || fetchScreen()));
+void listen<unknown>("focus-changed", () => void (welcomeActive() || refreshScreen()));
 void listen<unknown>("timer-closed", () => onTimerClosed());
 void listen<string>("focus-error", (e) => {
   toast({ kind: "err", title: e.payload });

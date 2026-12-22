@@ -21,17 +21,29 @@ export function closePop(): void {
     p.node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-4px) scale(.98)" }], { duration: 120, easing: "ease-in", fill: "forwards" }).onfinish = () => p.node.remove();
   }
   p.onClose?.();
+  const next = afterClose;
+  afterClose = null;
+  if (next) setTimeout(next, 0); // after the click that closed it has run its action
 }
 export const isPopOpen = (): boolean => openPop !== null;
+
+let afterClose: (() => void) | null = null;
+/** Run `fn` once the open popover has closed. */
+export const oncePopClosed = (fn: () => void): void => {
+  afterClose = fn;
+};
 
 export function popover(anchor: HTMLElement, content: Node, opts: { onKey?: (e: KeyboardEvent) => void; onClose?: () => void } = {}): HTMLElement {
   closePop();
   const node = h("div", { class: "pop" }, content);
   document.body.append(node);
   const r = anchor.getBoundingClientRect();
-  const below = innerHeight - r.bottom;
-  if (below < node.offsetHeight + 12 && r.top > below) node.style.bottom = `${innerHeight - r.top + 6}px`;
-  else node.style.top = `${r.bottom + 6}px`;
+  // Under the anchor, above it when only that fits, and always whole inside the window.
+  const tall = node.offsetHeight;
+  const under = r.bottom + 6;
+  const over = r.top - 6 - tall;
+  const top = under + tall <= innerHeight - 8 ? under : over >= 8 ? over : innerHeight - 8 - tall;
+  node.style.top = `${Math.max(8, top)}px`;
   node.style.left = `${Math.max(8, Math.min(r.left, innerWidth - node.offsetWidth - 8))}px`;
   const outside = (e: Event): void => {
     const t = e.target as Node;
@@ -141,13 +153,14 @@ export function listbox<T extends string | number>(
 export interface MenuItem {
   label: string;
   icon: IconName;
+  hint?: string;
   run: () => void;
   danger?: boolean;
 }
 /** An action menu under `anchor`; the first item takes focus. */
 export function menu(anchor: HTMLElement, label: string, items: MenuItem[]): void {
   const node = popover(anchor, h("div", { class: "menu", role: "menu", "aria-label": label },
-    items.map((i) => h("button", { class: `menu-item ${i.danger ? "danger" : ""}`, role: "menuitem", onclick: () => { closePop(); i.run(); } }, ic(i.icon, 14), i.label))));
+    items.map((i) => h("button", { class: `menu-item ${i.danger ? "danger" : ""}`, role: "menuitem", onclick: () => { closePop(); i.run(); } }, ic(i.icon, 14), i.label, i.hint && h("span", { class: "menu-hint mono" }, i.hint)))));
   node.querySelector("button")?.focus();
 }
 

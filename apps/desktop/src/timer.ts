@@ -24,6 +24,10 @@ let focus: Focus | null = null;
 let endsAt = 0;
 /** When the last answer arrived; count-up time is measured from here. */
 let anchorAt = 0;
+/** Minutes already logged today; count-up shows them plus this session, like the dashboard and the pill. */
+let logged = 0;
+/** Numbers each load() so only the latest answer is applied. */
+let seq = 0;
 /** The stop question showing, if any: log or not, then "really throw it away?". */
 let asking: null | "stop" | "discard" = null;
 /** Bucket paths for the picker, fetched once ("" = root Tasks). */
@@ -37,9 +41,9 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 const stopped = (f: Focus): boolean => f.paused || f.drift_paused;
 const elapsed = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now() - anchorAt);
 
-/** Time left when counting down, time so far when counting up, as hours, minutes, seconds pairs. */
+/** Time left when counting down, today's total when counting up, as hours, minutes, seconds pairs. */
 function shown(f: Focus): string[] {
-  const ms = f.planned_minutes === null ? elapsed(f) : stopped(f) ? f.remaining_ms : endsAt - Date.now();
+  const ms = f.planned_minutes === null ? logged * 60000 + elapsed(f) : stopped(f) ? f.remaining_ms : endsAt - Date.now();
   const t = Math.max(0, f.planned_minutes === null ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
   return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map(pad);
 }
@@ -64,11 +68,24 @@ function tick(): void {
 
 async function load(): Promise<void> {
   buckets ??= await invoke<{ buckets: string[] }>("quickadd_state").then((s) => s.buckets, () => []);
-  focus = await invoke<Focus | null>("focus_status");
-  anchorAt = Date.now();
+  const mine = ++seq;
+  let at = 0;
+  const [status, total] = await Promise.all([
+    invoke<Focus | null>("focus_status").then((f) => {
+      at = Date.now();
+      return f;
+    }),
+    invoke<number>("focus_logged_today").catch(() => logged),
+  ]);
+  if (mine !== seq) return;
+  const same = focus !== null && status !== null && logged === total && JSON.stringify({ ...focus, elapsed_ms: 0, remaining_ms: 0 }) === JSON.stringify({ ...status, elapsed_ms: 0, remaining_ms: 0 });
+  focus = status;
+  logged = total;
+  anchorAt = at;
   if (focus) endsAt = anchorAt + focus.remaining_ms;
   else asking = null;
-  render();
+  if (same) tick(); // nothing but the clock moved: keep an open question or picker
+  else render();
 }
 
 /** Run a focus command; `focus-changed` brings the new state to both windows. */
@@ -129,7 +146,7 @@ function render(): void {
     h("div", { class: "tcore" },
       // Only a pause gets a word: a running clock says enough by moving.
       stopped(f) && h("p", { class: "tstate" }, word),
-      h("p", { class: "tclock", id: "clock", role: "timer" }, h("span", {}), h("span", {}), h("span", {})),
+      h("p", { class: "tclock", id: "clock", role: "timer", title: f.planned_minutes === null ? "Total today" : "Time left" }, h("span", {}), h("span", {}), h("span", {})),
       subject && h("p", { class: `tsub ${f.nudge !== null ? "warn" : ""}` }, subject)),
     h("i", { class: "tbar", "aria-hidden": "true" }, h("b")),
     h("div", { class: "tctl" },
@@ -155,6 +172,7 @@ addEventListener("keydown", (e) => {
 setInterval(tick, 250);
 window.__TAURI__.event.listen("focus-changed", () => load());
 window.__TAURI__.event.listen("focus-finished", () => load());
+window.__TAURI__.event.listen("logged-today", () => load());
 
 load().then(() => requestAnimationFrame(() => invoke("ready")));
 

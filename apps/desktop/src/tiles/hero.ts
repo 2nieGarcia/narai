@@ -4,6 +4,7 @@
 import { act, chime, fetchScreen, invoke, render, today } from "../app.js";
 import { bucketLabel, openBucketTree } from "../ui/bucket-tree.js";
 import { askAt } from "../ui/confirm.js";
+import { closePop } from "../ui/pop.js";
 import { h, ic } from "../ui/dom.js";
 import { hm, hms, ms2 } from "../ui/fmt.js";
 import { layoutSegs, setDigits } from "../ui/motion.js";
@@ -16,6 +17,8 @@ let anchorAt = 0;
 let endsAt = 0;
 /** The custom count-down length being typed (minutes), kept across renders. */
 let customLen = "";
+/** What the next lock-in is for, as typed; kept across renders. */
+let nextLabel = "";
 let breakingDown = false;
 /** The clock is in its own window (`timer_open`) until that window says it closed. */
 let poppedOut = false;
@@ -73,17 +76,23 @@ export function startTimer(): void {
       return;
     }
   }
-  customLen = "";
-  void act("focus_start", { minutes, label: null });
+  const label = nextLabel.trim() || null;
+  void act("focus_start", { minutes, label }).then((ok) => {
+    if (!ok) return;
+    customLen = "";
+    nextLabel = "";
+    render();
+  });
 }
 
 /** `focus-finished` from Rust: say what was logged, chime unless it was thrown away. */
 export function onFocusFinished(p: { minutes: number; discarded: boolean; error: string | null }): void {
+  closePop(); // a "Stop?" question about a session that has ended
   if (p.error) toast({ kind: "err", title: "The session was not logged.", body: p.error });
   else if (p.discarded) toast({ kind: "info", title: "Stopped. Nothing was logged." });
   else if (p.minutes > 0) {
     chime();
-    toast({ kind: "ok", title: `Logged ${hm(p.minutes)}`, body: "Added to today's Focus section." });
+    toast({ kind: "ok", title: `Logged ${hm(p.minutes)}`, body: "Added to today's sessions." });
   } else toast({ kind: "info", title: "Stopped. Nothing was logged." });
   void fetchScreen();
 }
@@ -143,11 +152,11 @@ export function heroTile(s: TodayScreen): HTMLElement {
   let controls: HTMLElement | null;
   if (f?.nudge?.kind === "paused") controls = null; // the pause prompt carries its own Resume and Finish
   else if (!f) {
-    controls = h("div", { class: "controls" }, h("button", { class: "btn accent big", disabled: !writable, title: writable ? null : "This vault is read-only.", onclick: startTimer }, ic("play"), "Start"));
+    controls = h("div", { class: "controls" }, h("button", { class: "btn accent big", "data-focus": "timer", disabled: !writable, title: writable ? null : "This vault is read-only.", onclick: startTimer }, ic("play"), "Start"));
   } else {
     controls = h("div", { class: "controls" },
-      stopped(f) ? h("button", { class: "btn accent big", onclick: () => void act("focus_resume") }, "Resume") : h("button", { class: "btn big", onclick: () => void act("focus_pause") }, "Pause"),
-      h("button", { class: "btn ghost", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"));
+      stopped(f) ? h("button", { class: "btn accent big", "data-focus": "timer", onclick: () => void act("focus_resume") }, "Resume") : h("button", { class: "btn big", "data-focus": "timer", onclick: () => void act("focus_pause") }, "Pause"),
+      h("button", { class: "btn ghost", "data-focus": "timer", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"));
   }
 
   const lengths = !run && down && h("div", { class: "lengths" },
@@ -182,6 +191,9 @@ export function heroTile(s: TodayScreen): HTMLElement {
       h("div", { style: "display:flex;gap:12px;align-items:center" }, modeSeg, h("span", { class: `status ${status[0]}` }, h("span", { class: "dot" }), status[1]))),
     h("div", { class: "big-clock", id: "big-clock", role: "timer", "aria-live": "off" }, ""),
     h("p", { class: "sub", id: "hero-sub" }, ""),
+    !run && writable && h("input", { class: "input hero-for", type: "text", maxLength: 80, placeholder: "What are you working on? (optional)", "aria-label": "What are you working on?", value: nextLabel,
+      oninput: (e) => { nextLabel = e.target.value; },
+      onkeydown: (e) => { if (e.key === "Enter") startTimer(); } }),
     f && nudgeBox(f, writable),
     lengths,
     controls,
@@ -192,9 +204,9 @@ export function heroTile(s: TodayScreen): HTMLElement {
 function bucketPicker(s: TodayScreen): HTMLElement {
   const current = s.prefs.current_bucket;
   const btn = h("button", {
-    class: "btn sm", "aria-haspopup": "listbox", title: "The bucket you are working in. A lock-in starts with it.",
+    class: "btn sm", "aria-haspopup": "listbox", "aria-label": `Working in: ${bucketLabel(current)}`, title: "The bucket you are working in. A lock-in starts with it.",
     onclick: () => openBucketTree({ anchor: btn, buckets: s.today.buckets, current, allowNone: true, onPick: (b) => void act("focus_bucket", { bucket: b }) }),
-  }, `Bucket: ${bucketLabel(current)} ▾`);
+  }, ic("folder", 14), `${bucketLabel(current)} ▾`);
   return btn;
 }
 
@@ -209,17 +221,19 @@ export function goalTile(s: TodayScreen): HTMLElement {
   const goal = s.prefs.daily_goal_hours;
   return h("section", { class: "tile", "aria-label": "Daily goal" },
     h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
-    h("div", { class: "goal-num", id: "goal-num" }, ""),
-    h("div", { class: "hours", id: "goal-hours", "aria-hidden": "true" }, Array.from({ length: goal }, () => h("i"))),
-    h("div", { class: "goal-line" }, h("span", { id: "goal-word" }, "remaining of"),
+    h("div", { class: "goal-line" }, h("span", { class: "goal-num", id: "goal-num" }, ""), h("span", { id: "goal-word" }, "left of"),
       h("input", {
         class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
         onchange: (e) => {
           const v = Math.round(Number(e.target.value));
           if (v >= 1 && v <= 16) void act("set_preference", { key: "daily_goal_hours", value: v });
-          else toast({ kind: "err", title: "Use 1 to 16 hours." });
+          else {
+            toast({ kind: "err", title: "Use 1 to 16 hours." });
+            e.target.value = String(goal);
+          }
         },
-      }), "h target"));
+      }), "h"),
+    h("div", { class: "hours", id: "goal-hours", "aria-hidden": "true" }, Array.from({ length: goal }, () => h("i"))));
 }
 
 const byId = (id: string): HTMLElement | null => document.getElementById(id);
@@ -242,11 +256,11 @@ export function paintClocks(): void {
   if (down) {
     setDigits(big, len >= 60 ? hms(left) : ms2(left));
     if (label) label.textContent = "Count down";
-    if (sub) sub.textContent = f ? `${f.drift_paused ? "Paused while you drifted" : f.paused ? "Paused" : "Locked in"} · ${hm(Math.floor(total / 60000))} today` : `${hm(len)} lock-in · ${hm(Math.floor(total / 60000))} today`;
+    if (sub) sub.textContent = f ? `${f.drift_paused ? "Paused while you drifted" : f.paused ? "Paused" : f.label ? `Locked in on ${f.label}` : "Locked in"} · ${hm(Math.floor(total / 60000))} today` : `${hm(len)} lock-in · ${hm(Math.floor(total / 60000))} today`;
   } else {
     setDigits(big, hms(total));
     if (label) label.textContent = "Total today";
-    if (sub) sub.textContent = !f ? "Ready when you are." : f.drift_paused ? "Paused while you drifted. Time on a distraction doesn't count." : f.paused ? "Paused. Pauses don't count." : "Locked in.";
+    if (sub) sub.textContent = !f ? "" : f.drift_paused ? "Paused while you drifted. Time on a distraction doesn't count." : f.paused ? "Paused. Pauses don't count." : f.label ? `Locked in on ${f.label}` : "Locked in.";
   }
   setDigits(byId("sess-clock"), hms(e));
   byId("sess-clock")?.classList.toggle("idle", !f);
@@ -258,12 +272,12 @@ export function paintClocks(): void {
   if (tr?.firstElementChild instanceof HTMLElement) tr.firstElementChild.style.width = pct;
   if (tr?.lastElementChild instanceof HTMLElement) tr.lastElementChild.style.left = pct;
   const ofEl = byId("sess-of");
-  if (ofEl) ofEl.textContent = f ? (down ? `of ${hm(planned)}` : "hour mark") : "";
+  if (ofEl) ofEl.textContent = f ? (down ? `of ${hm(planned)}` : "") : "not running";
   const goal = s.prefs.daily_goal_hours * 3600000;
   const remain = goal - total;
   setDigits(byId("goal-num"), remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`);
   const word = byId("goal-word");
-  if (word) word.textContent = remain > 0 ? "remaining of" : "over your";
+  if (word) word.textContent = remain > 0 ? "left of" : "over";
   const done = total / 3600000;
   [...(byId("goal-hours")?.children ?? [])].forEach((d, i) => (d as HTMLElement).style.setProperty("--f", String(Math.max(0, Math.min(1, done - i)))));
 }

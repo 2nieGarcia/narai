@@ -6,6 +6,8 @@ export interface ToastOpts {
   title: string;
   body?: string;
   undo?: () => void;
+  /** A newer toast with the same key replaces this one; `dropToast(key)` takes it away. */
+  key?: string;
   action?: { label: string; run: () => void };
 }
 interface PillItem extends ToastOpts {
@@ -22,11 +24,34 @@ export function configureToasts(position: string, seconds: number, pill: boolean
 const pillQueue: PillItem[] = [];
 let pillBusy: PillItem | null = null;
 
+/** Close the toast with this key: what it said is no longer true. */
+export function dropToast(key: string): void {
+  document.querySelectorAll<HTMLElement>(".toast").forEach((n) => { if (n.dataset.key === key) n.remove(); });
+}
+
+/** The newest toast's undo, for Ctrl+Z while that toast is still up. */
+let lastUndo: { node: HTMLElement; run: () => void } | null = null;
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  const el = document.activeElement;
+  // A text field has its own undo.
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !["checkbox", "radio"].includes(el.type))) return;
+  if (!lastUndo?.node.isConnected) return;
+  e.preventDefault();
+  const u = lastUndo;
+  lastUndo = null;
+  u.node.remove();
+  u.run();
+});
+
 export function toast(t: ToastOpts): void {
   const kind = t.kind ?? "ok";
+  // The same error twice says nothing new.
+  const key = t.key ?? (kind === "err" ? `err:${t.title}` : "");
+  if (key) dropToast(key);
   const secs = kind === "err" ? 0 : cfg.seconds; // errors stay until closed
   if (cfg.position === "pill" && cfg.pill && document.querySelector(".pill")) return pillToast({ ...t, kind, secs });
-  const pos = cfg.position === "top" ? "top" : "stack";
+  const pos = cfg.position === "top" ? "at-top" : "stack"; // not "top": that is the page header's class
   let box = document.querySelector<HTMLElement>(`.toasts.${pos}`);
   document.querySelectorAll(".toasts").forEach((b) => {
     if (b !== box) b.remove();
@@ -53,9 +78,11 @@ export function toast(t: ToastOpts): void {
     d.addEventListener("animationend", leave);
     n.append(d);
   }
-  if (pos === "top") box.append(n);
+  if (key) n.dataset.key = key;
+  if (t.undo) lastUndo = { node: n, run: t.undo };
+  if (pos === "at-top") box.append(n);
   else box.prepend(n);
-  while (box.children.length > 4) (pos === "top" ? box.firstElementChild : box.lastElementChild)?.remove();
+  while (box.children.length > 4) (pos === "at-top" ? box.firstElementChild : box.lastElementChild)?.remove();
 }
 
 // A sticky error must not hold back newer messages: the next one replaces it.

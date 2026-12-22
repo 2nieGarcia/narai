@@ -69,6 +69,7 @@ export interface Prefs {
   pause_minutes: number;
   drift_seconds: number;
   pause_on_drift: boolean;
+  close_quits: boolean;
   timer_mode: "up" | "down";
   default_length: number;
   daily_goal_hours: number;
@@ -86,7 +87,11 @@ export interface Prefs {
   pill_scale: 80 | 100 | 125 | 150;
   now_scale: 80 | 100 | 125 | 150;
   keel_on_top: boolean;
+  /** Zoom of the main window in percent. */
+  text_size: 100 | 110 | 125 | 150;
   week_start: "mon" | "sun";
+  /** Hour a new day starts, 0-11. */
+  day_start: number;
   priority_buckets: string[];
   /** Bucket the user is working in: null = none, "" = root Tasks. */
   current_bucket: string | null;

@@ -21,6 +21,26 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+const contrast = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+/** `a` moved `t` of the way to `b`, both "#rrggbb". */
+const mix = (a: string, b: string, t: number): string =>
+  "#" + [1, 3, 5].map((i) => {
+    const x = parseInt(a.slice(i, i + 2), 16);
+    return Math.round(x + (parseInt(b.slice(i, i + 2), 16) - x) * t).toString(16).padStart(2, "0");
+  }).join("");
+
+/** The accent, darkened or lightened until text in it reads on a tinted card (WCAG 4.5:1). */
+function readable(accent: string, light: boolean): string {
+  const card = light ? "#ffffff" : "#26221e"; // the lightest dark card
+  const under = luminance(mix(card, accent, 0.16));
+  const page = luminance(light ? "#dde6f1" : "#161412"); // the hardest page color of each mode
+  for (let t = 0; t < 1; t += 0.04) {
+    const c = mix(accent, light ? "#000000" : "#ffffff", t);
+    if (Math.min(contrast(luminance(c), under), contrast(luminance(c), page)) >= 4.5) return c;
+  }
+  return light ? "#000000" : "#ffffff";
+}
+
 function apply(a: Appearance): void {
   current = a;
   const root = document.documentElement;
@@ -29,7 +49,9 @@ function apply(a: Appearance): void {
   root.dataset.bg = a.background;
   const accent = a.accent === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : a.accent;
   root.style.setProperty("--accent", accent);
-  root.style.setProperty("--on-accent", luminance(accent) > 0.45 ? "#111111" : "#ffffff");
+  root.style.setProperty("--accent-text", readable(accent, isLight));
+  // White where it reads on a bold label (3:1), dark on the lighter accents.
+  root.style.setProperty("--on-accent", contrast(1, luminance(accent)) >= 3 ? "#ffffff" : "#111111");
   root.dataset.motion = a.motion === "system" ? (reduced.matches ? "off" : "full") : a.motion;
 }
 

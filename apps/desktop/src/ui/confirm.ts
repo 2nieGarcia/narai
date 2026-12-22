@@ -38,5 +38,8 @@ export function askPanel(a: Ask, done: () => void = () => undefined): HTMLElemen
 
 /** Ask next to `anchor`. Esc or a click outside cancels. */
 export function askAt(anchor: HTMLElement, a: Ask): void {
-  popover(anchor, askPanel(a, closePop));
+  popover(anchor, askPanel(a, () => {
+    closePop();
+    anchor.focus(); // the keyboard stays where it was
+  }));
 }

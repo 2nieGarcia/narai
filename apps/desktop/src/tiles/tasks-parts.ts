@@ -4,12 +4,12 @@ import { act, render, isWritable, saveUi, swapRender, ui } from "../app.js";
 import { checkSvg, h, ic, type Child, type Props } from "../ui/dom.js";
 import { fmtDue, parseIso } from "../ui/fmt.js";
 import { askAt } from "../ui/confirm.js";
-import { closePop, duePicker, menu, popover } from "../ui/pop.js";
+import { closePop, duePicker, listbox, menu, popover } from "../ui/pop.js";
 import { toast } from "../ui/toast.js";
 import type { Task } from "../types.js";
 import {
   S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
-  goTo, groupName, inFilter, keyMove, kidsOf, leaf, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, st,
+  goTo, groupByPath, groupName, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, st,
   taskId, tasksIn, type Group,
 } from "./tasks-core.js";
 
@@ -86,6 +86,9 @@ function peek(t: Task): HTMLElement {
         h("span", { class: "stext" }, s.text),
         w && h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => void deleteStep(t, s.text) }, ic("x", 12))))),
     w && stepIn,
+    w && !t.done && S().today.buckets.length > 0 && listbox(
+      [{ value: "", label: "Tasks", hint: "no bucket" }, ...S().today.buckets.map((b) => ({ value: b, label: leaf(b), depth: b.split("/").length }))],
+      { label: "Move to bucket", prefix: "In", value: t.bucket, onChange: (b) => void moveTo(t, groupByPath(b), Infinity) }),
     h("div", { class: "peek-acts" },
       duePicker(t.due, dueCtx(!w), (k) => void setDue(t, k)),
       w && h("button", {
