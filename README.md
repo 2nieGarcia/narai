@@ -70,8 +70,7 @@ openSUSE), [.AppImage](https://github.com/2nieGarcia/narai/releases/latest/downl
    code-signed yet: choose **More info → Run anyway**. If your PC has **Smart App Control** on
    (some Windows 11 PCs), Windows blocks Narai with no way past it, so Narai can't run there until it
    is signed. See the [code signing policy](docs/CODE_SIGNING.md).
-2. A short welcome walks you through the first run, one step at a time, with **Back** on every
-   step. Pick a folder: Narai suggests `OneDrive\Narai` when OneDrive is set up, so your files sync
+2. A short welcome walks you through the first run in four steps, with **Back** on every step. Pick a folder: Narai suggests `OneDrive\Narai` when OneDrive is set up, so your files sync
    to your other devices with nothing else to configure. Any folder works, including one inside
    an Obsidian vault. Already use Narai on another PC? Pick the same synced folder and Narai opens
    it as it is.
@@ -114,20 +113,21 @@ them, and the whole screen stays usable while you work in another window.
   Rename one and its history still counts; archive one and nothing is deleted. Restore an archived
   habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
   keep it archived so they still count.
-- **Tasks.** Four views of the same tasks, switched in the tile header:
+- **Tasks.** Four views of the same tasks, picked from the **View** menu in the card header:
   **Board** (a card per task, a column per bucket), **Folders** (a column per level, like a file
   browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
   by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
   Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
   bucket onto another to nest it. Set a due date from a small calendar with quick picks (Today,
-  Tomorrow, Weekend, Next week). Rename or delete a task (and its steps), or a single step; a
-  delete asks first. Ticks, moves, new dates and renames offer **Undo** in the notification.
+  Tomorrow, Weekend, Next week). Open a task to rename it, add steps, change its date or bucket, or
+  delete it; a delete asks first. Ticks, moves, new dates, renames and task deletes offer **Undo** in
+  the notification, and Ctrl+Z does the same while it shows.
   In Settings, sub-buckets on the board either sit inside their parent's column (the default) or
   get columns of their own.
 - **Timer.** Count up with no end (the dashboard and the floating pill both show your total for
   today), toward a daily goal of 1 to 16 hours you set in Settings, or
-  count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Give it a label
-  if you like. It is a plain timer: it does not pick a task for you. Pauses don't count toward
+  count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Say what you are
+  working on if you like; the session is saved with that label. It is a plain timer: it does not pick a task for you. Pauses don't count toward
   your time, and a long pause gets a gentle "resume or finish?". If the PC sees no keyboard or
   mouse input for a while, Narai asks whether to break the task down smaller (it adds a task; it
   does not suggest steps). When it ends, or you stop it, the minutes are written to that day's
@@ -145,7 +145,8 @@ them, and the whole screen stays usable while you work in another window.
   while the timer is off.
 - **Calendar.** A month grid. Each day is shaded by the share of that day's habits you did, and a
   dot marks a day with an open task due. Click a day to see what is due and how many habits were
-  done. The arrows slide to the previous or next month.
+  done. The arrows go to the previous or next month, or week when the card is short, and **Today**
+  comes back.
 - **Counters.** Count anything through the day: glasses of water, pages, orders. A card per counter,
   with a step, optional quick amounts and an optional daily target. Add or remove with buttons, by
   typing, or with a global shortcut. **Reset** sets today's count back to 0, after asking; past days
@@ -154,7 +155,7 @@ them, and the whole screen stays usable while you work in another window.
   session climbs to its length and drops, and a running one grows live. Below it, the list, newest
   or longest first. Edit a session's minutes or label, or delete it (only today's: past days are
   read-only). Sessions logged without a start time are listed but left off the chart.
-- **Consistency.** A GitHub-style grid for the last 12 weeks, 26 weeks or a year. It shows all
+- **Consistency.** A GitHub-style grid for the last year, 26 weeks or 12 weeks. It shows all
   habits (each day shaded by the share of scheduled habits done) or one habit (done, missed or not
   scheduled). Beside it: the percentage of scheduled days done, the number of ticks, and a rate bar
   per habit; click one to show just that habit. There are no streaks, on purpose.
@@ -163,8 +164,8 @@ them, and the whole screen stays usable while you work in another window.
   stay until closed).
 - **Settings.** Everything is yours to change, and changes apply to every Narai window at once.
   Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the dark
-  background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono) and
-  motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
+  background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono), text
+  size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
   down, default length, daily goal, the floating timer and keeping it on top.
   Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
   pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you drift (on) and the

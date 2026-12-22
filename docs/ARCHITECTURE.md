@@ -216,7 +216,7 @@ and its command stay in Rust so the feature can come back without a rewrite.
   create/edit/archive, lock-in timer with focus log, 30-day stats, tray, autostart, per-user
   installer. ✅
 - **Next — a month of real use**, then only what was actually missed. Candidates: editing a past
-  day's ticks, task delete with undo, recurring tasks, reminders.
+  day's ticks, recurring tasks, reminders.
 - **Release.** A GitHub release workflow and Linux builds of the same code. ✅ Next: code
   signing ([policy](CODE_SIGNING.md); SignPath Foundation is free for open source) and macOS.
 - **Extensions.** A proposal only: [EXTENSIONS.md](EXTENSIONS.md).

@@ -11,8 +11,29 @@
   ([#74](https://github.com/2nieGarcia/narai/issues/74))
 - Settings can make the close button quit Narai instead of keeping it in the tray, and has a **Quit**
   button of its own. ([#72](https://github.com/2nieGarcia/narai/issues/72))
+- Deleting a task offers **Undo**, and Ctrl+Z runs the Undo of the notification on screen.
+- The timer asks what you are working on (optional) and shows it while it runs.
+- **+ New** in the header adds a task, a habit or a counter from anywhere on the page.
+- An open task has a bucket menu, so moving it no longer needs a drag.
+- **Text size** in Settings (100, 110, 125 or 150%).
 
 ### Changed
+
+- New default layout: the timer, habits and tasks are on the first screen, and counters sit right
+  under them. A layout you arranged yourself stays; **Reset layout** in Settings gives you the new one.
+- The welcome has four steps instead of eight, and offers an 8-hour goal.
+- In the tasks card, the header and the add box stay put and each column scrolls by itself. The four
+  views moved into one **View** menu.
+- Counter cards show the count and target on one line, keep the box for typing an amount in view, and
+  have a labelled menu for shortcuts and editing.
+- The Now window lists every open task, overdue and soonest first, with its date.
+- Quick add points out a `/word` that is neither a bucket nor a day before saving it as text.
+- The pop-out timer shows your total for today when counting up, like the dashboard and the pill.
+- A short calendar card steps by week, and **Today** comes back.
+- Small text and accent-coloured text are darker in light mode and lighter in dark mode, so every
+  theme reads at 4.5:1 or better.
+- Settings has links to its sections, real card names in the layout list, and light names for the
+  light backgrounds.
 
 - When counting up, the floating pill shows your total for today, the same number as the dashboard,
   instead of only the current session. Counting down still shows the time left.
@@ -22,6 +43,13 @@
 
 - The first time you close the window, Narai says that it is still running in the tray.
   ([#72](https://github.com/2nieGarcia/narai/issues/72))
+- A refresh no longer closes an open question, menu or date picker.
+- Settings and dialogs take the keyboard focus, keep Tab inside, close with Esc and give the focus back.
+  Start, Pause and Resume keep it too.
+- The Session rhythm labels are on their axes instead of piled up in a corner.
+- Notifications set to **Top** show at the top of the window, not at the end of the page.
+- Date pickers and menus stay whole inside the window.
+- Unticking a habit or task removes its "done" notification, and the same error shows once.
 
 ### Docs
 
