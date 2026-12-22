@@ -69,6 +69,7 @@ export interface Prefs {
   pause_minutes: number;
   drift_seconds: number;
   pause_on_drift: boolean;
+  close_quits: boolean;
   timer_mode: "up" | "down";
   default_length: number;
   daily_goal_hours: number;

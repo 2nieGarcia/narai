@@ -230,6 +230,8 @@ export function settingsDrawer(s: TodayScreen): Node[] {
                 if (picked) await act("use_vault", { path: picked, autostart: s.autostart });
               } }, "Use another folder…"))),
           row("Open Narai when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
+          row("Close button", "In the tray, shortcuts and the pill keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
+          row("Quit Narai now", "A running lock-in is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
           updatesView()))),
   ];
 }
