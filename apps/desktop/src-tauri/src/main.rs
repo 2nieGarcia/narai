@@ -18,7 +18,9 @@ use focus::{Alert, FocusStatus, Limits, Session};
 
 use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::counters;
-use keel_core::dates::{WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday};
+use keel_core::dates::{
+    NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
+};
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
 use keel_core::vault::{
@@ -111,10 +113,10 @@ struct Settings {
     pill_scale: u32,
     /// Size of the Now window in percent, one of `SCALES`.
     now_scale: u32,
-    /// Bucket the quick-add window used last ("" = root Tasks).
-    last_bucket: String,
     /// The bucket the user is working in (None = none, "" = root Tasks). Lock-ins start with it (#51).
     current_bucket: Option<String>,
+    /// Zoom of the main window in percent, one of `TEXT_SIZES`.
+    text_size: u32,
     /// Keep the main window above other windows, at all times (#47).
     keel_on_top: bool,
     /// "Open Narai when I sign in", kept here too so startup can rewrite a lost entry (#34).
@@ -212,6 +214,7 @@ const SPOTS: [&str; 7] = [
     "bottom-right",
 ];
 const SCALES: [u32; 4] = [80, 100, 125, 150];
+const TEXT_SIZES: [u32; 4] = [100, 110, 125, 150];
 const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
 const ROWS: [&str; 4] = ["hero", "work", "rhythm", "consistency"];
 
@@ -291,6 +294,47 @@ const ROW_CARDS: [RowCards; 4] = [
     ("consistency", 4, &[("consistency", 0, 0, 12, 4)]),
 ];
 
+/// The default layout (id, x, y, w, h): timer, habits and tasks on the first screen, then the rest.
+/// Events hide themselves without a calendar feed and the cards below move up.
+const DEFAULT_CARDS: [(&str, u32, u32, u32, u32); 10] = [
+    ("hero", 0, 0, 5, 5),
+    ("tasks", 5, 0, 7, 9),
+    ("habits", 0, 5, 5, 4),
+    ("calendar", 0, 9, 5, 6),
+    ("goal", 5, 9, 4, 2),
+    ("session", 9, 9, 3, 2),
+    ("events", 5, 11, 7, 2),
+    ("sessions", 5, 13, 7, 4),
+    ("rhythm", 0, 17, 12, 3),
+    ("consistency", 0, 20, 12, 4),
+];
+
+fn default_cards() -> Vec<Card> {
+    DEFAULT_CARDS
+        .iter()
+        .map(|&(id, x, y, w, h)| Card {
+            id: id.into(),
+            visible: true,
+            x,
+            y,
+            w,
+            h,
+        })
+        .collect()
+}
+
+/// The default layout before 0.7.0: the four rows in their first order.
+fn old_default_cards() -> Vec<Card> {
+    let mut y = 0;
+    let mut out = Vec::new();
+    for row in ROWS {
+        let (cards, height) = row_cards(row, y, true);
+        out.extend(cards);
+        y += height;
+    }
+    out
+}
+
 /// Cards of one old row, shifted down by `y0`.
 fn row_cards(row: &str, y0: u32, visible: bool) -> (Vec<Card>, u32) {
     let (_, height, cards) = ROW_CARDS.iter().find(|r| r.0 == row).unwrap();
@@ -339,22 +383,17 @@ fn normalize_cards(cards: &serde_json::Value, layout: &serde_json::Value) -> Vec
     }
     if stored.is_some() {
         let mut y = out.iter().map(|c| c.y + c.h).max().unwrap_or(0);
-        for (_, _, defaults) in ROW_CARDS {
-            for &(id, x, _, w, h) in defaults {
-                if !out.iter().any(|c| c.id == id) {
-                    out.push(Card {
-                        id: id.into(),
-                        visible: true,
-                        x,
-                        y,
-                        w,
-                        h,
-                    });
-                    y += h;
-                }
+        for card in default_cards() {
+            if !out.iter().any(|c| c.id == card.id) {
+                let h = card.h;
+                out.push(Card { y, ..card });
+                y += h;
             }
         }
         return out;
+    }
+    if !layout.is_array() {
+        return default_cards();
     }
     let mut y = 0;
     for row in normalize_layout(layout) {
@@ -426,6 +465,10 @@ impl Settings {
     fn migrated(mut self) -> Self {
         if let Some(layout) = self.layout.take() {
             self.cards = normalize_cards(&serde_json::Value::Null, &layout);
+        }
+        // Nobody arranged these: they are the old defaults, so they follow the new ones.
+        if self.cards == old_default_cards() {
+            self.cards = default_cards();
         }
         if let Some(theme) = self.theme.take() {
             self.mode = match theme.as_str() {
@@ -514,8 +557,8 @@ impl Default for Settings {
             now_spot: "free".into(),
             pill_scale: 100,
             now_scale: 100,
-            last_bucket: String::new(),
             current_bucket: None,
+            text_size: 100,
             keel_on_top: false,
             autostart: false,
             close_quits: false,
@@ -540,6 +583,31 @@ struct Keel {
     settings: Mutex<Settings>,
     /// The running lock-in, if any. Kept here so a closed or hidden window cannot lose it.
     session: Mutex<Option<Session>>,
+    /// The last few deleted tasks, newest last, so a delete can be undone. Memory only.
+    deleted: Mutex<Vec<Deleted>>,
+}
+
+/// A deleted task: enough to put it back exactly, or at the end if the file changed since.
+struct Deleted {
+    path: PathBuf,
+    raw_text: String,
+    before: String,
+    after: String,
+    entry: Vec<String>,
+}
+
+impl Deleted {
+    /// The file with the task back in it.
+    fn restore(&self, now: &str) -> EditResult {
+        if now == self.after {
+            EditResult {
+                text: self.before.clone(),
+                changed: true,
+            }
+        } else {
+            edits::append_entry(now, &self.entry)
+        }
+    }
 }
 
 impl Keel {
@@ -554,6 +622,7 @@ impl Keel {
             settings_path,
             settings: Mutex::new(settings),
             session: Mutex::new(None),
+            deleted: Mutex::new(Vec::new()),
         }
     }
 
@@ -625,6 +694,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             let view = today_view(&s.vault, today);
             // The pill follows every change the dashboard sees, edits and other devices included.
             let _ = app.emit_to(PILL, "logged-today", ());
+            let _ = app.emit_to(TIMER, "logged-today", ());
             // A bucket that was renamed or deleted since it was saved falls back to none.
             let saved = keel.settings.lock().unwrap().current_bucket.clone();
             if known_bucket(saved.clone(), &view.buckets) != saved {
@@ -691,7 +761,17 @@ fn appearance(keel: State<Keel>) -> Appearance {
 
 /// Show the window once the page has painted, so it never flashes white.
 #[tauri::command]
-fn ready(window: WebviewWindow) {
+fn ready(window: WebviewWindow, keel: State<Keel>) {
+    if window.label() == "main" {
+        let size = keel.settings.lock().unwrap().text_size;
+        // A hand-edited size falls back to normal.
+        let size = if TEXT_SIZES.contains(&size) {
+            size
+        } else {
+            100
+        };
+        let _ = window.set_zoom(f64::from(size) / 100.0);
+    }
     let _ = window.show();
     let _ = window.set_focus();
     reassert_on_top(window.app_handle());
@@ -1141,9 +1221,49 @@ fn delete_task(
     raw_text: String,
     bucket: Option<String>,
 ) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let undo = std::cell::RefCell::new(None);
     edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
-        edits::remove_task(file, i)
+        let done = edits::remove_task(file, i);
+        *undo.borrow_mut() = Some(Deleted {
+            path: path.clone(),
+            raw_text: raw_text.clone(),
+            before: file.to_string(),
+            after: done.text.clone(),
+            entry: edits::task_entry(file, i),
+        });
+        done
     })?;
+    if let Some(d) = undo.into_inner() {
+        let mut deleted = keel.deleted.lock().unwrap();
+        deleted.push(d);
+        if deleted.len() > 20 {
+            deleted.remove(0);
+        }
+    }
+    Ok(build_screen(&app, &keel))
+}
+
+/// Put a task deleted since Narai started back where it was.
+#[tauri::command]
+fn undelete_task(
+    app: AppHandle,
+    keel: State<Keel>,
+    raw_text: String,
+    bucket: Option<String>,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let (path, initial) = bucket_target(&vault, bucket.as_deref())?;
+    let mut deleted = keel.deleted.lock().unwrap();
+    let at = deleted
+        .iter()
+        .rposition(|d| d.path == path && d.raw_text == raw_text)
+        .ok_or("That task can't be brought back any more.")?;
+    keel_fs::edit(&path, Some(&initial), |file| deleted[at].restore(file))
+        .map_err(|e| e.to_string())?;
+    deleted.remove(at);
+    drop(deleted);
     Ok(build_screen(&app, &keel))
 }
 
@@ -1222,11 +1342,7 @@ fn fetch_calendar(url: &str) -> Result<String, String> {
 }
 
 /// Each feed's last good events and the day they were for, so a failed fetch still shows something.
-type CachedFeed = (
-    String,
-    keel_core::dates::NaiveDate,
-    Vec<keel_core::ical::Event>,
-);
+type CachedFeed = (String, NaiveDate, Vec<keel_core::ical::Event>);
 static CALENDAR_CACHE: Mutex<Vec<CachedFeed>> = Mutex::new(Vec::new());
 
 #[tauri::command]
@@ -1819,6 +1935,30 @@ struct NextTask {
     bucket: String,
     line: usize,
     raw_text: String,
+    due: Option<NaiveDate>,
+}
+
+/// Open tasks for the "now" window, soonest due first and undated last. A bucket includes the ones
+/// inside it; with no bucket, the starred buckets in their order, else every bucket.
+fn next_tasks<'a>(
+    tasks: &'a [keel_core::tasks::Task],
+    bucket: Option<&str>,
+    starred: &[String],
+) -> Vec<&'a keel_core::tasks::Task> {
+    let open = tasks.iter().filter(|t| !t.done);
+    let mut out: Vec<_> = match bucket {
+        // The root holds only tasks.md.
+        Some(b) => open
+            .filter(|t| t.bucket == b || (!b.is_empty() && t.bucket.starts_with(&format!("{b}/"))))
+            .collect(),
+        None if starred.is_empty() => open.collect(),
+        None => starred
+            .iter()
+            .flat_map(|b| open.clone().filter(move |t| t.bucket == *b))
+            .collect(),
+    };
+    out.sort_by_key(|t| t.due.unwrap_or(NaiveDate::MAX));
+    out
 }
 
 #[derive(Serialize)]
@@ -1859,27 +1999,7 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
     let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
     let view = today_view(&snapshot.vault, today);
     let bucket = known_bucket(saved, &view.buckets);
-    let tasks = &snapshot.vault.tasks;
-    let picked: Vec<_> = if let Some(b) = &bucket {
-        // The root holds only tasks.md; a named bucket includes the buckets inside it.
-        let inside = |t: &&keel_core::tasks::Task| {
-            t.bucket == *b || (!b.is_empty() && t.bucket.starts_with(&format!("{b}/")))
-        };
-        tasks
-            .iter()
-            .filter(|t| !t.done)
-            .filter(inside)
-            .take(12)
-            .collect()
-    } else if priority.is_empty() {
-        tasks.iter().filter(|t| !t.done).take(8).collect()
-    } else {
-        priority
-            .iter()
-            .flat_map(|b| tasks.iter().filter(move |t| !t.done && t.bucket == *b))
-            .take(8)
-            .collect()
-    };
+    let picked = next_tasks(&snapshot.vault.tasks, bucket.as_deref(), &priority);
     let next = picked
         .into_iter()
         .map(|t| NextTask {
@@ -1887,6 +2007,7 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
             bucket: t.bucket.clone(),
             line: t.line_index,
             raw_text: t.raw_text.clone(),
+            due: t.due,
         })
         .collect();
     let habits = view
@@ -2309,29 +2430,28 @@ fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
         .pointer("/today/buckets")
         .cloned()
         .unwrap_or_default();
-    let last = keel.settings.lock().unwrap().last_bucket.clone();
+    // build_screen has already cleared a bucket that no longer exists.
+    let current = keel.settings.lock().unwrap().current_bucket.clone();
     serde_json::json!({
-        "last_bucket": last,
+        "current_bucket": current,
         "buckets": buckets,
         "today": keel_fs::today().to_string()
     })
 }
 
-/// After a quick add: remember the bucket, close the window, refresh the main window.
+/// After a quick add: close the window, refresh the main window.
 #[tauri::command]
-fn quickadd_done(app: AppHandle, keel: State<Keel>, bucket: String) {
-    let _ = keel.update(|s| s.last_bucket = bucket);
+fn quickadd_done(app: AppHandle) {
     if let Some(window) = app.get_webview_window(QUICKADD) {
         let _ = window.destroy();
     }
     let _ = app.emit("focus-changed", ());
 }
 
-/// Quick-add "/bucket Name": make the bucket, remember it as the last one, refresh the main window.
+/// Quick-add "/bucket Name": make the bucket, refresh the main window.
 #[tauri::command]
 fn quickadd_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<(), String> {
     make_bucket(&keel, &path)?;
-    let _ = keel.update(|s| s.last_bucket = path.trim().to_string());
     let _ = app.emit("focus-changed", ());
     Ok(())
 }
@@ -2698,6 +2818,18 @@ fn set_preference(
                 if let Some(window) = app.get_webview_window(CURRENT) {
                     let _ = window.set_zoom(f64::from(n) / 100.0);
                 }
+            }
+        }
+        "text_size" => {
+            let n = value
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| TEXT_SIZES.contains(n))
+                .ok_or("Use 100, 110, 125 or 150.")?;
+            keel.update(|s| s.text_size = n)?;
+            if let Some(w) = app.get_webview_window("main") {
+                w.set_zoom(f64::from(n) / 100.0)
+                    .map_err(|e| e.to_string())?;
             }
         }
         "keel_on_top" => {
@@ -3334,6 +3466,7 @@ fn main() {
             restore_habit,
             delete_habit,
             delete_task,
+            undelete_task,
             delete_step,
             focus_start,
             focus_pause,
@@ -3647,12 +3780,87 @@ mod tests {
         let s = s.migrated();
         assert_eq!(s.cards.len(), 10);
         assert!(s.cards.iter().all(|c| c.visible));
-        assert_eq!(pos(&s.cards, "hero"), (0, 0, 8, 5, true));
-        assert_eq!(pos(&s.cards, "goal"), (8, 2, 4, 3, true));
-        assert_eq!(pos(&s.cards, "habits"), (0, 5, 6, 6, true));
-        assert_eq!(pos(&s.cards, "tasks"), (0, 11, 12, 6, true));
-        assert_eq!(pos(&s.cards, "sessions"), (6, 17, 6, 4, true));
-        assert_eq!(pos(&s.cards, "consistency"), (0, 21, 12, 4, true));
+        assert_eq!(pos(&s.cards, "hero"), (0, 0, 5, 5, true));
+        assert_eq!(pos(&s.cards, "tasks"), (5, 0, 7, 9, true));
+        assert_eq!(pos(&s.cards, "habits"), (0, 5, 5, 4, true));
+    }
+
+    #[test]
+    fn untouched_old_defaults_become_the_new_ones_but_an_arranged_layout_stays() {
+        let old = old_default_cards();
+        assert_eq!(pos(&old, "tasks"), (0, 11, 12, 6, true));
+        let load = |cards: &[Card]| {
+            serde_json::from_value::<Settings>(json!({ "cards": cards }))
+                .unwrap()
+                .migrated()
+                .cards
+        };
+        assert_eq!(load(&old), default_cards());
+        let mut mine = old.clone();
+        mine[0].w = 7;
+        assert_eq!(load(&mine), mine);
+    }
+
+    #[test]
+    fn default_cards_do_not_overlap_or_leave_the_grid() {
+        let cards = default_cards();
+        for (i, a) in cards.iter().enumerate() {
+            assert!(a.x + a.w <= 12, "{} leaves the grid", a.id);
+            for b in &cards[i + 1..] {
+                let apart =
+                    a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+                assert!(apart, "{} overlaps {}", a.id, b.id);
+            }
+        }
+    }
+
+    #[test]
+    fn now_lists_every_open_task_soonest_due_first() {
+        let task = |text: &str, bucket: &str, due: Option<&str>, done: bool| {
+            let mut t = keel_core::tasks::parse_tasks(&format!("- [ ] {text}\n"))
+                .pop()
+                .unwrap();
+            t.bucket = bucket.into();
+            t.due = due.map(|d| d.parse().unwrap());
+            t.done = done;
+            t
+        };
+        let mut tasks: Vec<_> = (0..12)
+            .map(|i| task(&format!("n{i}"), "Work", None, false))
+            .collect();
+        tasks.push(task("late", "School/Math", Some("2026-12-20"), false));
+        tasks.push(task("done", "", Some("2026-01-01"), true));
+        tasks.push(task("today", "", Some("2026-12-22"), false));
+        let names = |bucket: Option<&str>, starred: &[String]| -> Vec<String> {
+            next_tasks(&tasks, bucket, starred)
+                .iter()
+                .map(|t| t.text.clone())
+                .collect()
+        };
+        let all = names(None, &[]);
+        assert_eq!(all.len(), 14);
+        assert_eq!(&all[..3], ["late", "today", "n0"]);
+        assert_eq!(names(Some("School"), &[]), ["late"]);
+        assert_eq!(names(Some(""), &[]), ["today"]);
+        assert_eq!(names(Some("Work"), &[]).len(), 12);
+        assert_eq!(names(None, &["School/Math".into()]), ["late"]);
+    }
+
+    #[test]
+    fn a_deleted_task_goes_back_exactly_or_to_the_end_of_a_changed_file() {
+        let before = "- [ ] a\n    - [ ] step\n\n## Later\n- [ ] b";
+        let d = Deleted {
+            path: PathBuf::new(),
+            raw_text: "a".into(),
+            before: before.into(),
+            after: edits::remove_task(before, 0).text,
+            entry: edits::task_entry(before, 0),
+        };
+        assert_eq!(d.restore(&d.after).text, before);
+        assert_eq!(
+            d.restore("- [ ] c\n").text,
+            "- [ ] c\n- [ ] a\n    - [ ] step\n"
+        );
     }
 
     #[test]
@@ -3685,6 +3893,7 @@ mod tests {
         assert_eq!(pos(&cards, "rhythm"), (0, 0, 12, 2, true));
         assert_eq!(pos(&cards, "goal"), (8, 1, 4, 3, false));
         assert_eq!(pos(&cards, "hero").1, 4);
+        assert_eq!(pos(&cards, "tasks").1, 9);
     }
 
     #[test]
