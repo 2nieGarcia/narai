@@ -54,6 +54,8 @@ function newBucket(): string | null {
 
 interface Parsed {
   task: string;
+  /** "/words" that name neither a bucket nor a day. */
+  unknown: string[];
   bucket: string;
   due: string | null;
   /** Buckets the "/word" matched, so Tab cycles only those. */
@@ -65,6 +67,7 @@ function parse(): Parsed {
   let due: string | null = null;
   let matches: string[] | null = null;
   const keep: string[] = [];
+  const unknown: string[] = [];
   for (const word of text.value.split(/\s+/)) {
     const cmd = word.startsWith("/") && word.length > 1 ? word.slice(1).toLowerCase() : null;
     const d = cmd ? dueFor(cmd) : null;
@@ -73,9 +76,12 @@ function parse(): Parsed {
     else if (found.length) {
       matches = found;
       bucket = found.includes(picked) ? picked : found[0]!;
-    } else keep.push(word);
+    } else {
+      keep.push(word);
+      if (cmd) unknown.push(word);
+    }
   }
-  return { task: keep.join(" ").trim(), bucket, due, matches };
+  return { unknown, task: keep.join(" ").trim(), bucket, due, matches };
 }
 
 function paint(): void {
@@ -93,10 +99,10 @@ function paint(): void {
   dueChip.textContent = p.due ?? "";
 }
 
-void invoke<{ last_bucket: string; buckets: string[]; today: string }>("quickadd_state").then((s) => {
+void invoke<{ current_bucket: string | null; buckets: string[]; today: string }>("quickadd_state").then((s) => {
   now = parseIso(s.today);
   buckets = ["", ...s.buckets];
-  picked = buckets.includes(s.last_bucket) ? s.last_bucket : "";
+  picked = buckets.includes(s.current_bucket ?? "") ? (s.current_bucket ?? "") : "";
   paint();
   text.focus();
 });
@@ -202,6 +208,18 @@ function complete(): void {
   refresh();
 }
 
+/** The text the "no such bucket" warning was shown for: Enter on the same text adds it as it is. */
+let warned = "";
+function warn(words: string[]): void {
+  warned = text.value;
+  const row = document.createElement("div");
+  row.className = "qa-opt qa-warn";
+  row.setAttribute("role", "alert");
+  row.textContent = `No bucket or day called ${words.join(" or ")}. Fix it, or press Enter again to keep it as text.`;
+  listEl.hidden = false;
+  listEl.replaceChildren(row);
+}
+
 let saving = false;
 text.addEventListener("input", () => {
   dismissed = false;
@@ -253,7 +271,7 @@ text.addEventListener("keydown", async (e) => {
     text.setCustomValidity("");
     try {
       await invoke("quickadd_bucket", { path: nb });
-      const s = await invoke<{ last_bucket: string; buckets: string[]; today: string }>("quickadd_state");
+      const s = await invoke<{ buckets: string[]; today: string }>("quickadd_state");
       now = parseIso(s.today);
       buckets = ["", ...s.buckets];
       picked = buckets.includes(nb) ? nb : picked;
@@ -270,11 +288,12 @@ text.addEventListener("keydown", async (e) => {
   }
   const p = parse();
   if (!p.task) return;
+  if (p.unknown.length && warned !== text.value) return warn(p.unknown);
   saving = true;
   text.setCustomValidity("");
   try {
     await invoke("add_task", { text: p.task, due: p.due, bucket: p.bucket || null });
-    await invoke("quickadd_done", { bucket: p.bucket });
+    await invoke("quickadd_done");
   } catch (err) {
     // Keep what was typed; show why it failed.
     text.setCustomValidity(String(err));

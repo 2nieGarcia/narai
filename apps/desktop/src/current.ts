@@ -3,12 +3,14 @@
 // it, Tab opens the bucket picker (works without a lock-in), Escape closes.
 import "./theme.js";
 import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
+import { fmtDue, parseIso } from "./ui/fmt.js";
 
 interface NextTask {
   text: string;
   bucket: string;
   line: number;
   raw_text: string;
+  due: string | null;
 }
 interface NowHabit {
   name: string;
@@ -38,15 +40,22 @@ let lastDone: Item | null = null;
 
 const items = (): Item[] => (view ? [...view.next.map((task) => ({ task })), ...view.habits.map((habit) => ({ habit }))] : []);
 
-function row(main: string, sub: string, selected: boolean): HTMLLIElement {
+function row(main: string, sub: string, selected: boolean, late = false): HTMLLIElement {
   const li = document.createElement("li");
   li.setAttribute("role", "option");
   li.setAttribute("aria-selected", String(selected));
   li.className = selected ? "sel" : "";
   const small = document.createElement("small");
   small.textContent = sub;
+  small.classList.toggle("late", late);
   li.append(main, small);
   return li;
+}
+
+/** "Overdue · School › Math": when it is due, and its bucket unless that is the one shown. */
+function taskSub(t: NextTask, v: CurrentView): string {
+  const due = !t.due ? "" : t.due < v.date ? "Overdue" : t.due === v.date ? "Today" : fmtDue.format(parseIso(t.due));
+  return [due, t.bucket === v.bucket ? "" : pretty(t.bucket)].filter(Boolean).join(" · ");
 }
 
 function paint(): void {
@@ -55,11 +64,12 @@ function paint(): void {
   const all = items();
   sel = Math.min(sel, Math.max(all.length - 1, 0));
   now.textContent = v.locked_in ? (v.current ?? bucketLabel(v.bucket)) : bucketLabel(v.bucket);
+  if (v.next.length) now.textContent += ` · ${v.next.length} open`;
   now.classList.remove("idle");
   keys.textContent = "↑↓ · Enter done · Tab bucket · Esc";
   if (all.length) {
     list.replaceChildren(...all.map((it, i) => "task" in it
-      ? row(`☐ ${it.task.text}`, it.task.bucket === v.bucket ? "" : pretty(it.task.bucket), i === sel)
+      ? row(`☐ ${it.task.text}`, taskSub(it.task, v), i === sel, !!it.task.due && it.task.due < v.date)
       : row(`○ ${it.habit.name}`, "habit", i === sel)));
   } else {
     list.replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing open here. Nice." }));
