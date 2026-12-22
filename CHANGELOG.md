@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Day starts at** (Settings → Tasks and calendar): pick an hour up to 11:00, and until then habits,
+  counters, focus time and due dates still count for the day before. The default stays midnight.
+  ([#73](https://github.com/2nieGarcia/narai/issues/73))
+- Counter cards have a reset button. It asks first and sets only today's count to 0.
+  ([#74](https://github.com/2nieGarcia/narai/issues/74))
+- Settings can make the close button quit Narai instead of keeping it in the tray, and has a **Quit**
+  button of its own. ([#72](https://github.com/2nieGarcia/narai/issues/72))
+
+### Changed
+
+- When counting up, the floating pill shows your total for today, the same number as the dashboard,
+  instead of only the current session. Counting down still shows the time left.
+  ([#71](https://github.com/2nieGarcia/narai/issues/71))
+
+### Fixed
+
+- The first time you close the window, Narai says that it is still running in the tray.
+  ([#72](https://github.com/2nieGarcia/narai/issues/72))
+
+### Docs
+
+- A [code signing policy](docs/CODE_SIGNING.md) and a [proposal for extensions](docs/EXTENSIONS.md).
+  The README now says that Smart App Control blocks Narai until it is signed.
+
 ## 0.6.1 beta — December 2026
 
 ### Changed
