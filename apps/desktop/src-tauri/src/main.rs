@@ -617,6 +617,8 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
         },
         Ok(s) => {
             let view = today_view(&s.vault, today);
+            // The pill follows every change the dashboard sees, edits and other devices included.
+            let _ = app.emit_to(PILL, "logged-today", ());
             // A bucket that was renamed or deleted since it was saved falls back to none.
             let saved = keel.settings.lock().unwrap().current_bucket.clone();
             if known_bucket(saved.clone(), &view.buckets) != saved {
@@ -1772,6 +1774,17 @@ fn with_session(app: &AppHandle, change: impl FnOnce(&mut Session, Instant)) -> 
 fn focus_status(keel: State<Keel>) -> Option<FocusStatus> {
     let session = keel.session.lock().unwrap();
     session.as_ref().map(|s| s.status(Instant::now()))
+}
+
+/// Minutes already logged today, so the pill can show the same total as the dashboard (#71).
+// Async: it reads the vault, and a sync command would do that on the main thread.
+#[tauri::command]
+async fn focus_logged_today(app: AppHandle) -> u32 {
+    let today = keel_fs::today();
+    app.state::<Keel>()
+        .vault()
+        .and_then(|v| keel_fs::load(&v, today).ok())
+        .map_or(0, |s| today_view(&s.vault, today).focus_minutes)
 }
 
 const TIMER: &str = "timer";
@@ -3292,6 +3305,7 @@ fn main() {
             current_done,
             focus_bucket,
             focus_status,
+            focus_logged_today,
             timer_open,
             timer_close,
             set_preference,
