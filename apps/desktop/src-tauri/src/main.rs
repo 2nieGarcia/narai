@@ -18,6 +18,7 @@ use focus::{Alert, FocusStatus, Limits, Session};
 
 use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::counters;
+use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
     NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
 };
@@ -148,6 +149,11 @@ struct Settings {
     counter_shortcuts: Vec<CounterKeys>,
     /// Sessions waiting for the folder to come back.
     waiting_sessions: Vec<WaitingSession>,
+    /// The running session as it would be logged now, saved as each minute passes. Still here at
+    /// startup only when Narai died mid-session (#81).
+    running_session: Option<WaitingSession>,
+    /// Sessions a crash cut off, until the user logs them or throws them away.
+    interrupted_sessions: Vec<WaitingSession>,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -454,6 +460,8 @@ impl Default for Settings {
             shortcut_now: "Ctrl+Alt+J".into(),
             counter_shortcuts: Vec::new(),
             waiting_sessions: Vec::new(),
+            running_session: None,
+            interrupted_sessions: Vec::new(),
             week_start: "mon".into(),
             day_start: 0,
             first_paint: false,
@@ -534,7 +542,11 @@ impl Keel {
             }
             Err(_) => Settings::default(),
         };
-        let settings = settings.migrated();
+        let mut settings = settings.migrated();
+        // Left over from a run that never finished it. The file keeps it until the next save.
+        if let Some(cut_off) = settings.running_session.take() {
+            settings.interrupted_sessions.push(cut_off);
+        }
         keel_fs::set_day_start(settings.day_start);
         Keel {
             settings_path,
@@ -616,6 +628,16 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             reason: e.to_string(),
         },
         Ok(s) => {
+            // Narai can die between writing the note and forgetting the session: nothing to ask then.
+            let in_note = |w: &WaitingSession| {
+                let day = parse_iso_date(&w.date);
+                let log = s.vault.days.iter().find(|d| Some(d.date) == day);
+                log.is_some_and(|d| already_logged(&d.focus, w))
+            };
+            let interrupted = keel.settings.lock().unwrap().interrupted_sessions.clone();
+            if interrupted.iter().any(in_note) {
+                let _ = keel.update(|set| set.interrupted_sessions.retain(|w| !in_note(w)));
+            }
             let mut view = today_view(&s.vault, today);
             in_order(&mut view.habits, &keel.settings.lock().unwrap().habit_order);
             // The pill follows every change the dashboard sees, edits and other devices included.
@@ -1782,8 +1804,13 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
 fn watch(app: &AppHandle, id: u64) {
     // The alert can fire on a tick that did not probe, so remember the last window title.
     let mut last_title = String::new();
+    let mut last_tick = Instant::now();
     for tick in 1u64.. {
         std::thread::sleep(Duration::from_secs(1));
+        // A gap this long between one-second ticks means the PC slept: that was not focus time.
+        let gap = last_tick.elapsed();
+        let slept = gap > Duration::from_secs(60);
+        last_tick = Instant::now();
         let keel = app.state::<Keel>();
         let (limits, distractions) = {
             let settings = keel.settings.lock().unwrap();
@@ -1818,6 +1845,9 @@ fn watch(app: &AppHandle, id: u64) {
         let Some(s) = guard.as_mut().filter(|s| s.id == id) else {
             return;
         };
+        if slept {
+            s.skip(gap);
+        }
         if s.is_done(now) {
             drop(guard);
             let _ = finish_focus(app, true);
@@ -1825,8 +1855,10 @@ fn watch(app: &AppHandle, id: u64) {
         }
         let before = (s.nudge.clone(), s.is_drift_paused());
         let alert = s.step(now, idle, drift, limits);
-        let changed = (s.nudge.clone(), s.is_drift_paused()) != before;
+        let changed = slept || (s.nudge.clone(), s.is_drift_paused()) != before;
         let toast = focus::toast(alert.as_ref(), s.nudge.as_ref());
+        // Under the session lock, so a session that just ended is never saved again.
+        remember_running(&keel, s, now);
         drop(guard);
         if let Some(text) = toast {
             let _ = app.notification().builder().title(text.clone()).show();
@@ -2610,24 +2642,12 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     let Some(session) = keel.session.lock().unwrap().take() else {
         return Ok(0);
     };
-    let minutes = if log {
-        session.logged_minutes(Instant::now())
-    } else {
-        0
-    };
-    let result = if minutes == 0 {
-        Ok(true)
-    } else {
-        log_or_keep(
-            &keel,
-            WaitingSession {
-                date: keel_fs::today().to_string(),
-                minutes,
-                label: session.label.clone(),
-                start: Some(session.started_at.clone()),
-            },
-        )
-    };
+    let record = to_log(&session, Instant::now()).filter(|_| log);
+    let minutes = record.as_ref().map_or(0, |r| r.minutes);
+    let result = record.map_or(Ok(true), |r| log_or_keep(&keel, r));
+    if result.is_ok() && keel.settings.lock().unwrap().running_session.is_some() {
+        let _ = keel.update(|s| s.running_session = None);
+    }
     close_card(app);
     close_timer(app);
     let error = result.as_ref().err().cloned();
@@ -2643,14 +2663,69 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     result.map(|_| minutes)
 }
 
-/// Written to the day the session ends, so a past day is never written (spec section 4).
+/// The session as it would be logged now, or None before its first whole minute. Written to the
+/// day it ends (spec section 4).
+fn to_log(session: &Session, now: Instant) -> Option<WaitingSession> {
+    let minutes = session.logged_minutes(now);
+    (minutes > 0).then(|| WaitingSession {
+        date: keel_fs::today().to_string(),
+        minutes,
+        label: session.label.clone(),
+        start: Some(session.started_at.clone()),
+    })
+}
+
+/// Save what a crash would otherwise lose. Writes only when it changed: once a minute.
+fn remember_running(keel: &Keel, session: &Session, now: Instant) {
+    let running = to_log(session, now);
+    let saved = keel.settings.lock().unwrap().running_session == running;
+    if !saved {
+        let _ = keel.update(|s| s.running_session = running);
+    }
+}
+
+/// Answer for a session a crash cut off: log it up to when Narai was last running, or drop it.
+fn settle_interrupted(keel: &Keel, session: &WaitingSession, log: bool) -> Result<(), String> {
+    if !keel
+        .settings
+        .lock()
+        .unwrap()
+        .interrupted_sessions
+        .contains(session)
+    {
+        return Ok(()); // Already answered.
+    }
+    let logged = log && log_focus(keel, session).is_ok();
+    keel.update(|s| {
+        s.interrupted_sessions.retain(|w| w != session);
+        if log && !logged {
+            s.waiting_sessions.push(session.clone());
+        }
+    })
+}
+
+#[tauri::command]
+async fn focus_interrupted(
+    app: AppHandle,
+    session: WaitingSession,
+    log: bool,
+) -> Result<Screen, String> {
+    let keel = app.state::<Keel>();
+    settle_interrupted(&keel, &session, log)?;
+    Ok(build_screen(&app, &keel))
+}
+
 /// Log a finished session, or keep it in the settings until its folder can be written again.
 /// True when it was logged.
 fn log_or_keep(keel: &Keel, session: WaitingSession) -> Result<bool, String> {
     if log_focus(keel, &session).is_ok() {
         return Ok(true);
     }
-    keel.update(|s| s.waiting_sessions.push(session))?;
+    // One save for both, so a crash here cannot leave it in two places.
+    keel.update(|s| {
+        s.running_session = None;
+        s.waiting_sessions.push(session);
+    })?;
     Ok(false)
 }
 
@@ -2671,11 +2746,26 @@ fn log_waiting(keel: &Keel) {
     }
 }
 
+/// True when the day's note already has this session. Two logged sessions never share a start: each
+/// lasts at least a minute.
+fn already_logged(focus: &[FocusEntry], session: &WaitingSession) -> bool {
+    session.start.is_some()
+        && focus
+            .iter()
+            .any(|f| f.start == session.start && f.label == session.label)
+}
+
 fn log_focus(keel: &Keel, session: &WaitingSession) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
     let day = parse_iso_date(&session.date).ok_or("That is not a date.")?;
     let path = vault.join("daily").join(format!("{day}.md"));
     keel_fs::edit(&path, Some(&edits::new_daily_file(day)), |t| {
+        if already_logged(&parse_daily(t, day).focus, session) {
+            return EditResult {
+                text: t.to_string(),
+                changed: false,
+            };
+        }
         edits::append_focus(
             t,
             session.minutes,
@@ -3493,6 +3583,7 @@ fn main() {
             focus_dismiss,
             focus_stop,
             focus_discard,
+            focus_interrupted,
             edit_focus,
             delete_focus,
             focus_relabel,
@@ -3669,6 +3760,66 @@ mod tests {
         );
         assert_eq!(read_settings(&fs::read(&path).unwrap()).0.toast_seconds, 7);
         assert!(!dir.join("settings.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_killed_session_is_asked_about_once_and_never_logged_twice() {
+        let dir = temp_root("killed");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        let settings = dir.join("settings.json");
+        let keel = Keel::load(settings.clone());
+        keel.set_vault(vault.clone()).unwrap();
+        let t0 = Instant::now();
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let mut live = Session::new(1, Some("Thesis".into()), None, t0);
+
+        // Nothing to save in the first minute, then the pause stays out of it.
+        remember_running(&keel, &live, t0 + Duration::from_secs(59));
+        assert!(!fs::read_to_string(&settings).unwrap().contains("Thesis"));
+        live.pause(t0 + min(12));
+        remember_running(&keel, &live, t0 + min(40));
+
+        // Killed here. The next start holds it as a question, not as a running session.
+        let keel = Keel::load(settings.clone());
+        let held = keel.settings.lock().unwrap().clone();
+        assert_eq!(held.running_session, None);
+        let [cut_off] = held.interrupted_sessions.as_slice() else {
+            panic!("{:?}", held.interrupted_sessions);
+        };
+        assert_eq!(cut_off.minutes, 12);
+
+        // Killed again after the note was written but before the question was forgotten.
+        log_focus(&keel, cut_off).unwrap();
+        let keel = Keel::load(settings.clone());
+        settle_interrupted(&keel, cut_off, true).unwrap();
+        settle_interrupted(&keel, cut_off, true).unwrap();
+        let note = vault.join("daily").join(format!("{}.md", cut_off.date));
+        let note = fs::read_to_string(note).unwrap();
+        assert_eq!(note.matches("Thesis").count(), 1, "{note}");
+        let after = Keel::load(settings).settings.lock().unwrap().clone();
+        assert!(after.interrupted_sessions.is_empty() && after.waiting_sessions.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_killed_session_can_be_thrown_away_or_wait_for_the_folder() {
+        let dir = temp_root("settle");
+        let keel = Keel::load(dir.join("settings.json"));
+        let one = |label: &str| WaitingSession {
+            date: "2026-12-22".into(),
+            minutes: 25,
+            label: Some(label.into()),
+            start: Some("21:46".into()),
+        };
+        keel.update(|s| s.interrupted_sessions = vec![one("A"), one("B")])
+            .unwrap();
+        settle_interrupted(&keel, &one("A"), false).unwrap();
+        settle_interrupted(&keel, &one("B"), true).unwrap(); // No folder yet.
+        let s = keel.settings.lock().unwrap().clone();
+        assert!(s.interrupted_sessions.is_empty());
+        assert_eq!(s.waiting_sessions, vec![one("B")]);
         let _ = fs::remove_dir_all(&dir);
     }
 

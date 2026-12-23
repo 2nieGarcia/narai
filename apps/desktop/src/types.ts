@@ -76,7 +76,16 @@ export interface Shelf extends Record<PanelId, Place> {
   fold: boolean;
 }
 
+/** A session a crash cut off, up to when Narai was last running. */
+export interface CutOff {
+  date: IsoDate;
+  minutes: number;
+  label: string | null;
+  start: string | null;
+}
+
 export interface Prefs {
+  interrupted_sessions: CutOff[];
   shelf: Shelf;
   /** Habit slugs in the user's order. */
   habit_order: string[];

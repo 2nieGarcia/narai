@@ -152,6 +152,13 @@ impl Session {
         }
     }
 
+    /// The PC slept for `gap`: that is not active time. A pause already leaves it out.
+    pub fn skip(&mut self, gap: Duration) {
+        if !self.is_paused() && !self.is_drift_paused() {
+            self.paused_total += gap;
+        }
+    }
+
     pub fn is_done(&self, now: Instant) -> bool {
         !self.is_paused() && self.planned.is_some_and(|p| self.active(now) >= p)
     }
@@ -514,6 +521,19 @@ mod tests {
             None,
             "pause limit off"
         );
+    }
+
+    #[test]
+    fn a_night_asleep_is_not_focus_time_and_a_pause_is_not_taken_out_twice() {
+        let t0 = Instant::now();
+        let mut s = Session::new(1, None, Some(min(25)), t0);
+        s.skip(min(480));
+        assert!(!s.is_done(t0 + min(490)));
+        assert_eq!(s.logged_minutes(t0 + min(490)), 10);
+        s.pause(t0 + min(490));
+        s.skip(min(60));
+        s.resume(t0 + min(550));
+        assert_eq!(s.logged_minutes(t0 + min(552)), 12);
     }
 
     #[test]

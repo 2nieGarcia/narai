@@ -3,7 +3,7 @@
 // into it (the cycle is fine as long as bindings are only used inside functions).
 import { keepTyping } from "./ui/typing.js";
 import { h, ic, type Child } from "./ui/dom.js";
-import { parseIso } from "./ui/fmt.js";
+import { fmtDue, hm, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepSideways, layoutSegs, requestSwap } from "./ui/motion.js";
 import { closePop, isPopOpen, menu, oncePopClosed } from "./ui/pop.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
@@ -148,6 +148,21 @@ function healthBanner(s: TodayScreen): HTMLElement | null {
     h("button", { class: "btn sm", onclick: () => void invoke("open_vault") }, "Open folder"));
 }
 
+/** Sessions a crash cut off, each with its question (#81). */
+function cutOffBanner(s: TodayScreen): HTMLElement[] {
+  return s.prefs.interrupted_sessions.map((c) => {
+    const answer = (log: boolean) => (): void => void once("cut-off", async () => {
+      if ((await act("focus_interrupted", { session: c, log })) && log) toast({ kind: "ok", title: `Logged ${hm(c.minutes)}`, body: c.label ?? "" });
+    });
+    const when = [c.date !== s.today.date && `on ${fmtDue.format(parseIso(c.date))}`, c.start && `from ${c.start}`].filter(Boolean).join(" ");
+    return h("aside", { class: "health", role: "group", "aria-label": "Unfinished session" },
+      h("p", {}, `Narai closed before this session was logged: ${hm(c.minutes)}${c.label ? ` on “${c.label}”` : ""}${when ? `, ${when}` : ""}.`),
+      h("span", { class: "health-acts" },
+        h("button", { class: "btn sm", onclick: answer(false) }, "Throw away"),
+        h("button", { class: "btn sm accent", onclick: answer(true) }, `Log ${hm(c.minutes)}`)));
+  });
+}
+
 // Esc closes Settings wherever the focus is. An open question or a box being typed in takes Esc first.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !view.drawer || view.dialog || isPopOpen()) return;
@@ -187,7 +202,7 @@ function page(s: TodayScreen): HTMLElement {
       h("button", { class: "btn icon", type: "button", "data-chip": "layout", "aria-expanded": String(view.panel === "layout"), "aria-label": "Layout", title: "Layout", onclick: () => openPanel("layout") }, ic("layout")),
       h("button", { class: "btn icon", type: "button", "aria-label": "Settings", title: "Settings", onclick: () => { view.panel = null; view.drawer = true; render(); } }, ic("gear"))),
     hero(s),
-    sheet(s, healthBanner(s), habitsTile(s), tasksTile(s), counterStrip(s)),
+    sheet(s, [cutOffBanner(s), healthBanner(s)], habitsTile(s), tasksTile(s), counterStrip(s)),
     panelView(s));
 }
 
