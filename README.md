@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/banner-grid.svg" alt="A habit grid whose lit days spell NARAI. What you repeat, you become." width="100%">
+  <img src="docs/readme/banner.png" alt="Narai. What you repeat, you become." width="100%">
 </p>
 
 <p align="center">
@@ -176,8 +176,11 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the
   painting (Snow night, Handscroll, Mist, or Range, whose ridges are your year of habits), the accent
   colour (the painting's own, any hex colour, or Mono), text
-  size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
-  down, default length, daily goal, the floating timer and keeping it on top.
+  size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely).
+  Small windows: one of six styles for the pop-out timer, the pill, the Now window, quick add, the drift
+  card and the count pop-up, a background for each (a painting, snow, glass, night sky, northern lights,
+  ink, paper or plain), and their size and place. On Linux the glass backgrounds are a plain ground.
+  Timer: count up or down, default length, daily goal and keeping Narai on top.
   Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
   pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you drift (on) and the
   distraction words. Tasks and calendar: the date a new task starts with (No date or Today), the
