@@ -145,8 +145,13 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   async commands build them.
 - **The lock-in session runs in Rust**, on a monotonic clock, so a closed or hidden window cannot
   lose it. Pauses are excluded from its time. It writes once, at the end, to the day it ended,
-  and never more minutes than planned (a laptop asleep through the end must not inflate the
-  record). A crash mid-session loses that session.
+  and never more minutes than planned. A gap of over a minute between the watcher's ticks means the
+  PC slept, and is taken out of the time.
+- **A crash loses at most a minute of a session.** As each minute passes, the watcher saves what would
+  be logged now to `running_session` in settings.json. If it is still there at startup, Narai died: it
+  moves to `interrupted_sessions` and the screen asks whether to log it or throw it away. Logging looks
+  for a session with the same start and label in that day's note first, so dying between writing the
+  note and clearing the setting never logs it twice.
 - **One watcher per session**, once a second: it ends the session on time and raises at most one
   inline nudge. Its rules (`Session::step`) are pure and unit-tested; the watcher only probes and
   acts. Idle is the whole PC's last input (`GetLastInputInfo`), because watching only Narai's own
@@ -194,6 +199,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   **Download** opens `releases/latest/download/Narai-Windows-Setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
+- **What's new ships inside the app** (`src/notes.ts`), so it works offline. settings.json keeps
+  `notes_seen`: the version first installed, or the last one whose page was closed. The page opens when
+  that is older than the version the notes are for. A settings file from before 0.7 has no such
+  value, so everyone who updates sees it, and a first install does not.
 - **Calendar feeds are the other network use.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.

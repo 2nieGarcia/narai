@@ -86,6 +86,8 @@ export interface CutOff {
 
 export interface Prefs {
   interrupted_sessions: CutOff[];
+  /** The version whose What's new page was closed last; "" before 0.7. */
+  notes_seen: string;
   shelf: Shelf;
   /** Habit slugs in the user's order. */
   habit_order: string[];

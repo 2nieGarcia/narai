@@ -368,3 +368,22 @@ body.main main.welcome.wel { position: absolute; inset: 3vh max(1.4rem, calc(50v
 
 /* Tasks out of view cost no layout or paint. */
 .main .bcol .tcard { content-visibility: auto; contain-intrinsic-size: auto 2.6rem; }
+
+/* ---------- What's new ---------- */
+.main .dialog.notes { width: min(46rem, calc(100vw - 1.5rem)); padding: 0 2.25rem 1.5rem; outline: none; line-height: 1.5; }
+.notes header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -2.25rem; padding: 1.5rem 1.4rem 0.6rem 2.25rem; background: var(--solid); }
+.main .notes h2 { font: 600 1.875rem/1.2 var(--display); }
+.notes p { margin: 0 0 0.6rem; }
+.notes .letter { max-width: 36rem; font-size: 1rem; }
+.notes .letter p:last-child { font-weight: 600; }
+.notes .notes-for { margin: 1.4rem 0 0; color: var(--muted); }
+.notes section { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0 1.5rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.notes h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.notes ul { margin: 0; padding-left: 1rem; }
+.notes li + li { margin-top: 0.45rem; }
+.notes footer { display: flex; justify-content: flex-end; margin-top: 1.5rem; }
+@media (max-width: 640px) {
+  .main .dialog.notes { padding: 0 1.25rem 1.25rem; }
+  .notes header { margin: 0 -1.25rem; padding: 1.1rem 0.8rem 0.5rem 1.25rem; }
+  .notes section { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+}

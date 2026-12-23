@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 beta — December 2026
 
-A new look, beta feedback, and the fixes from a full user test
+Merry Christmas, and thank you for using Narai. This is the biggest update so far: a new look
+([#84](https://github.com/2nieGarcia/narai/issues/84)), your feedback from the beta, and the fixes from a full user test
 ([#79](https://github.com/2nieGarcia/narai/pull/79)).
 
 ### New look
@@ -24,6 +25,10 @@ A new look, beta feedback, and the fixes from a full user test
 
 ### New
 
+- **What's new** opens once after an update and lists what changed. Settings can open it again.
+- If Narai is killed or the PC loses power during a session, the next start asks whether to log the time
+  up to then or throw it away. At most the last minute is lost.
+  ([#81](https://github.com/2nieGarcia/narai/issues/81))
 - **Day starts at** (Settings → Tasks and calendar): pick an hour up to 11:00, and until then habits,
   counters, focus time and due dates still count for the day before. The default stays midnight.
   ([#73](https://github.com/2nieGarcia/narai/issues/73))
@@ -39,6 +44,7 @@ A new look, beta feedback, and the fixes from a full user test
 
 ### Changed
 
+- Time the PC spends asleep no longer counts as focus time.
 - The welcome has four steps instead of eight, and offers an 8-hour goal.
 - In Tasks, the header and the add box stay put and each column scrolls by itself. The four
   views moved into one **View** menu.
@@ -60,14 +66,17 @@ A new look, beta feedback, and the fixes from a full user test
 - A focus session that ends while your folder can't be reached is kept and logged when the folder is back.
 - One bad value in the settings file no longer resets every setting. The damaged file is kept next to it.
 - OneDrive conflict copies named after a Windows PC, such as `tasks-DESKTOP-4F7K2QX.md`, are reported and no
-  longer read as extra tasks and habits.
+  longer read as extra tasks and habits. So are copies from a PC with a name of its own, such as
+  `Work-MYPC.md`, when the content matches the file beside it. A bucket like `Work-Home` stays a bucket.
+  ([#82](https://github.com/2nieGarcia/narai/issues/82))
 - An open task or session stays the same one when its file changes on another device.
 - A session that ends or pauses while you type no longer saves or clears the half-typed text.
 - A habit named like the start of another one ("Walk" and "Walk - 5km") can be ticked.
 - A date you pick replaces a date typed in the task's text.
 - Renaming or moving a bucket keeps its star and keeps it as the current bucket.
 - Two saves at the same moment no longer lose one of them.
-- Large task lists open and tick faster.
+- Large task lists open and tick faster. Above 500 tasks, each group shows its first 10 and a button for the
+  rest. ([#83](https://github.com/2nieGarcia/narai/issues/83))
 - The first time you close the window, Narai says that it is still running in the tray.
   ([#72](https://github.com/2nieGarcia/narai/issues/72))
 - A refresh no longer closes an open question, menu or date picker.

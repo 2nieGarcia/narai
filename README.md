@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe"><b>Download for Windows</b></a> ·
   <a href="#linux">Linux (.deb · .rpm · .AppImage)</a> ·
-  <a href="CHANGELOG.md">What's new in 0.6</a>
+  <a href="CHANGELOG.md">What's new in 0.7</a>
 </p>
 
 <table>
@@ -186,7 +186,7 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   folder, opening at sign-in, and what the close button does.
 - **Step suggestions are on hold.** Narai used to suggest first steps for a new task using a small
   model running on your PC. That is switched off for now while it is reworked; add steps by hand.
-- **Updates.** Settings shows the installed version. **Check for updates** sends one
+- **Updates.** Settings shows the installed version, and **What's new** lists what changed in it. **Check for updates** sends one
   `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with the header
   `User-Agent: Narai/<version>` and nothing else about you, your vault or your use. It runs only
   when you click it, never at startup or in the background. If a newer version exists,

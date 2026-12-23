@@ -2,6 +2,7 @@
 // from Rust becomes an error toast and the drawer shows the saved value again.
 import { act, invoke, render, saveUi, ui, view } from "./app.js";
 import { layoutChoices } from "./shelf.js";
+import { openNotes } from "./notes.js";
 import { PAINTINGS } from "./ui/paintings.js";
 import { h, ic } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
@@ -54,7 +55,8 @@ function updatesView(): HTMLElement {
     h("div", { class: "l" },
       h("span", {}, installed ? `Narai ${installed}` : "Narai"),
       h("small", {}, answer || "Only when you click: asks GitHub for the latest version number. Nothing about you or your vault is sent.")),
-    h("div", { style: "display:flex;gap:6px" },
+    h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" },
+      h("button", { class: "btn sm", onclick: openNotes }, "What's new"),
       h("button", { class: "btn sm", disabled: update === "checking", onclick: checkUpdates }, "Check for updates"),
       available && h("button", { class: "btn sm accent", onclick: () => void invoke("download_update") }, "Download")));
 }

@@ -41,6 +41,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TASKS_FILE: &str = "# Tasks\n";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
@@ -161,6 +162,9 @@ struct Settings {
     day_start: u32,
     /// Settings were read once by a version with paintings.
     first_paint: bool,
+    /// The version first installed here, or the last one whose What's new page was closed. Empty in
+    /// files from before 0.7.
+    notes_seen: String,
     /// How the main screen is arranged. Each bad field falls back on its own.
     #[serde(deserialize_with = "shelf_or_default")]
     shelf: Shelf,
@@ -465,6 +469,7 @@ impl Default for Settings {
             week_start: "mon".into(),
             day_start: 0,
             first_paint: false,
+            notes_seen: String::new(),
             shelf: Shelf::from_value(&serde_json::Value::Null),
             habit_order: Vec::new(),
             theme: None,
@@ -540,6 +545,11 @@ impl Keel {
                 }
                 settings
             }
+            // A first install has nothing to catch up on.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings {
+                notes_seen: VERSION.into(),
+                ..Settings::default()
+            },
             Err(_) => Settings::default(),
         };
         let mut settings = settings.migrated();
@@ -694,6 +704,12 @@ fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
         );
     }
     Ok((vault, snapshot))
+}
+
+/// The What's new page was closed.
+#[tauri::command]
+fn notes_read(keel: State<Keel>) -> Result<(), String> {
+    keel.update(|s| s.notes_seen = VERSION.into())
 }
 
 #[tauri::command]
@@ -3541,6 +3557,7 @@ fn main() {
         // up to ~1.5 s; make them async behind a write lock if that is ever felt.
         .invoke_handler(tauri::generate_handler![
             screen,
+            notes_read,
             appearance,
             ready,
             pick_folder,
@@ -3760,6 +3777,21 @@ mod tests {
         );
         assert_eq!(read_settings(&fs::read(&path).unwrap()).0.toast_seconds, 7);
         assert!(!dir.join("settings.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn whats_new_is_for_updates_not_first_installs() {
+        let dir = temp_root("notes");
+        let path = dir.join("settings.json");
+        let seen = |keel: &Keel| keel.settings.lock().unwrap().notes_seen.clone();
+        let first = Keel::load(path.clone());
+        assert_eq!(seen(&first), VERSION);
+        first.update(|s| s.toast_seconds = 7).unwrap();
+        assert_eq!(seen(&Keel::load(path.clone())), VERSION);
+        // 0.6.1 wrote no such setting.
+        fs::write(&path, r#"{"idle_minutes":7}"#).unwrap();
+        assert_eq!(seen(&Keel::load(path)), "");
         let _ = fs::remove_dir_all(&dir);
     }
 

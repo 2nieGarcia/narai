@@ -122,11 +122,11 @@ fn copies_from_a_pc_with_its_own_name_are_reported_and_look_alikes_stay() {
     let dir = TempDir::new();
     let habit = |name: &str| format!("---\ntype: habit\nname: {name}\n---\n");
     let counter = |name: &str| format!("---\ntype: counter\nname: {name}\n---\n");
-    dir.write("habits/read.md", &habit("Read"));
-    dir.write("habits/read-MYPC.md", &habit("Read"));
-    dir.write("habits/read-aloud.md", &habit("Read aloud"));
-    dir.write("counters/water.md", &counter("Water"));
-    dir.write("counters/water-Den-PC.md", &counter("Water"));
+    dir.write("habits/read.md", habit("Read"));
+    dir.write("habits/read-MYPC.md", habit("Read"));
+    dir.write("habits/read-aloud.md", habit("Read aloud"));
+    dir.write("counters/water.md", counter("Water"));
+    dir.write("counters/water-Den-PC.md", counter("Water"));
     dir.write("tasks.md", "# Tasks\n- [ ] A\n- [ ] B\n");
     dir.write("tasks-MYPC.md", "# Tasks\n- [x] A\n- [ ] B\n- [ ] C\n");
     dir.write("tasks-ideas.md", "# Tasks\nJust notes.\n");
