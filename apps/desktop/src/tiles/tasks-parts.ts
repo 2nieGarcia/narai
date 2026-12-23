@@ -9,7 +9,7 @@ import { toast } from "../ui/toast.js";
 import type { Task } from "../types.js";
 import {
   S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
-  goTo, groupByPath, groupName, hue, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, st,
+  goTo, groupByPath, groupName, hue, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, shownOf, st,
   taskId, tasksIn, type Group,
 } from "./tasks-core.js";
 
@@ -129,8 +129,15 @@ export function newRow(g: Group): HTMLElement | null {
   return h("button", { class: "newrow", "data-new": g.key, onclick: () => { st.newIn = g.key; render(); } }, ic("plus", 14), "New task");
 }
 
-export function taskList(g: Group, card: boolean): HTMLElement {
-  return h(card ? "div" : "ul", { class: `dnd-list ${card ? "cardlist" : ""}`, "data-kind": "task", "data-group": g.key, "data-accept": g.accept === false ? "false" : null, "aria-label": groupName(g) }, tasksIn(g).map((t) => taskRow(t, card)));
+/** "Show 23 more" under a group a very long list cut short. */
+export function moreRow(key: string, tasks: Task[]): Child {
+  const left = tasks.length - shownOf(key, tasks);
+  return left > 0 && h("button", { class: "newrow", type: "button", onclick: () => { st.whole.add(key); render(); } }, ic("chev", 14), `Show ${left} more`);
+}
+
+export function taskList(g: Group, card: boolean): Child[] {
+  const tasks = tasksIn(g);
+  return [h(card ? "div" : "ul", { class: `dnd-list ${card ? "cardlist" : ""}`, "data-kind": "task", "data-group": g.key, "data-accept": g.accept === false ? "false" : null, "aria-label": groupName(g) }, tasks.slice(0, shownOf(g.key, tasks)).map((t) => taskRow(t, card))), moreRow(g.key, tasks)];
 }
 
 // ---------- buckets ----------

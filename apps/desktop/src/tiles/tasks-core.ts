@@ -18,7 +18,9 @@ export const st: {
   addDue: string | undefined;
   addBucket: string;
   draft: string;
-} = { open: null, newIn: null, newBucketIn: null, renaming: null, focusStep: null, addDue: undefined, addBucket: "", draft: "" };
+  /** Groups shown whole although the list is very long. */
+  whole: Set<string>;
+} = { open: null, newIn: null, newBucketIn: null, renaming: null, focusStep: null, addDue: undefined, addBucket: "", draft: "", whole: new Set() };
 
 // ---------- task identity ----------
 // `id` (raw text + nth duplicate) survives moves and re-orders, so a dropped task can glide.
@@ -177,6 +179,14 @@ export const groupDefs = (): Group[] => (byDueNow() ? dueGroupDefs() : bucketGro
 export const groupByPath = (p: string): Group => bucketGroupDefs(true).find((g) => g.path === p) as Group;
 // Bucket groups list tasks as they sit in the file, so a drag-reorder shows where it landed; due groups keep due order.
 export const tasksIn = (g: Group): Task[] => { const xs = openTasks().filter(g.test); return g.path === undefined ? xs : xs.sort(byLine); };
+/** Above this many tasks, each group shows only its first few: drawing every card makes a tick slow (#83). */
+const MANY = 500;
+const FEW = 10;
+/** How many of a group's tasks to draw. The open one is always among them. */
+export function shownOf(key: string, tasks: Task[]): number {
+  if (S().today.tasks.length <= MANY || st.whole.has(key)) return tasks.length;
+  return Math.max(FEW, tasks.findIndex((t) => openKey(t) === st.open) + 1);
+}
 export function groupName(g: Group | "done"): string {
   if (g === "done") return "Done";
   return g.path === undefined ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label;
@@ -192,6 +202,7 @@ export async function setDone(t: Task, done: boolean): Promise<void> {
 
 export async function addTask(text: string, due: string | null, bucket: string): Promise<boolean> {
   openPath(bucket);
+  st.whole.add("b:" + bucket); // it goes to the end, which a long list leaves out
   const ok = await act("add_task", { text, due: due || null, bucket: bucket || null });
   if (ok) {
     const hidden = !inFilter(bucket);
@@ -298,6 +309,7 @@ export function keyMove(e: KeyboardEvent, t: Task): void {
     const list = tasksIn(cur);
     const j = list.indexOf(t) + (e.key === "ArrowUp" ? -1 : 1);
     if (j < 0 || j >= list.length) return announce(`${t.text} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
+    if (j >= FEW) st.whole.add(cur.key); // keep the moved task, and the focus on it, on screen
     void moveTo(t, cur, j).then((ok) => ok && said(cur));
     return;
   }
@@ -306,6 +318,7 @@ export function keyMove(e: KeyboardEvent, t: Task): void {
   k = k < 0 ? 0 : k + (e.key === "ArrowLeft" ? -1 : 1);
   const next = usable[k];
   if (!next) return;
+  st.whole.add(next.key);
   void moveTo(t, next, Infinity).then((ok) => ok && said(next));
 }
 

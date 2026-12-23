@@ -6,10 +6,10 @@ import { initDrag } from "../ui/drag.js";
 import { duePicker, listbox, type ListOption } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
 import {
-  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, st, tasksIn,
+  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, shownOf, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
-import { bucketFilter, bucketLabel, bucketTools, dueCtx, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
+import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
 import { columnsView, foldersView, projectsView } from "./tasks-views.js";
 
 let dragReady = false;
@@ -70,7 +70,8 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       boardCols(cols, mk, byBucket, nest, w),
       h("div", { class: "bcol done-col" },
         h("div", { class: "bcol-head", "data-drop-group": w ? "done" : null }, ic("check", 14), "Done", h("span", { class: "count" }, String(done.length))),
-        h("div", { class: "dnd-list", "data-kind": "task", "data-group": "done", "aria-label": "Done" }, done.map((t) => taskRow(t, true)))));
+        h("div", { class: "dnd-list", "data-kind": "task", "data-group": "done", "aria-label": "Done" }, done.slice(0, shownOf("done", done)).map((t) => taskRow(t, true))),
+        moreRow("done", done)));
   }
 
   const showAll = (): void => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); };
