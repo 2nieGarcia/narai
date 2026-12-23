@@ -1,19 +1,23 @@
 // The Settings drawer. Every change goes through `set_preference` (or `set_autostart`); a refusal
 // from Rust becomes an error toast and the drawer shows the saved value again.
-import { act, cardDef, cardsOf, invoke, render, saveUi, ui, view } from "./app.js";
+import { act, invoke, render, saveUi, ui, view } from "./app.js";
+import { layoutChoices } from "./shelf.js";
+import { PAINTINGS } from "./ui/paintings.js";
 import { h, ic } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
 import { fmtAmt } from "./tiles/counter.js";
 import type { TodayScreen } from "./types.js";
 
-export const ACCENTS: [string, string][] = [["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
-// value, dark name, light name, dark page, dark card, light page, light card
-const BGS: [string, string, string, string, string, string, string][] = [
-  ["charcoal", "Charcoal", "Paper", "#141414", "#1c1c1c", "#efeeea", "#fff"],
-  ["black", "Black", "White", "#000", "#0d0d0d", "#f7f7f7", "#fff"],
-  ["graphite", "Graphite", "Sand", "#161412", "#1f1c19", "#eee3d2", "#fffdf9"],
-  ["navy", "Navy", "Mist", "#0c1016", "#131a22", "#dde6f1", "#fff"],
-];
+export const ACCENTS: [string, string][] = [["painting", "From the painting"], ["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
+/** The colour of an accent's button. */
+export const swatchOf = (accent: string, painting: string): string => {
+  const light = document.documentElement.dataset.mode === "light";
+  return accent === "painting" ? PAINTINGS[painting as keyof typeof PAINTINGS].accent[light ? 0 : 1] : accent === "mono" ? (light ? "#1a1a19" : "#f2f1ec") : accent;
+};
+/** The four pictures to choose from, also shown by the welcome. */
+export const paintingPicker = (current: string, pick: (id: string) => void): HTMLElement =>
+  h("div", { class: "paintings", role: "radiogroup", "aria-label": "Painting" }, Object.entries(PAINTINGS).map(([id, p]) =>
+    h("button", { type: "button", role: "radio", "aria-checked": String(current === id), class: `painting-${id}`, onclick: () => pick(id) }, h("i", { "aria-hidden": "true" }), p.label)));
 
 type Update = { status: "current" } | { status: "available"; version: string } | { status: "failed" };
 let installed = "";
@@ -127,7 +131,7 @@ export function settingsDrawer(s: TodayScreen): Node[] {
       class: "input num", type: "number", min, max, value: String(cur), "aria-label": label,
       onchange: (e) => {
         const v = Number(e.target.value);
-        if (Number.isInteger(v) && v >= min && v <= max) set(key, v);
+        if (e.target.value.trim() !== "" && Number.isInteger(v) && v >= min && v <= max) set(key, v);
         else {
           toast({ kind: "err", title: `${label}: use ${min} to ${max}.` });
           e.target.value = String(cur);
@@ -141,10 +145,9 @@ export function settingsDrawer(s: TodayScreen): Node[] {
   const spot = (key: string, cur: string, label: string) =>
     h("select", { class: "input", "aria-label": label, onchange: (e) => set(key, e.target.value) }, SPOTS.map(([v, l]) => h("option", { value: v, selected: cur === v }, l)));
   const unit = (n: Node, u: string) => h("span", { style: "display:flex;gap:6px;align-items:center" }, n, h("span", { class: "faint" }, u));
-  const isLight = document.documentElement.dataset.mode === "light";
   const customAccent = !ACCENTS.some(([v]) => v === p.accent);
   const distractionInput = h("input", {
-    class: "input", placeholder: "Add a word, press Enter", style: "flex:1;height:28px", "aria-label": "Add a distraction word",
+    class: "input", placeholder: "Add a word, press Enter", maxlength: "80", style: "flex:1;height:28px", "aria-label": "Add a distraction word",
     onkeydown: (e) => {
       if (e.key === "Enter" && e.target.value.trim()) set("distractions", [...p.distractions, e.target.value.trim()].join(", "));
     },
@@ -164,19 +167,12 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
-              ACCENTS.map(([v, l]) => h("button", { class: "sw", role: "radio", "aria-checked": String(p.accent === v), "aria-label": l, title: l, style: `background:${v === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : v}`, onclick: () => set("accent", v) })),
+              ACCENTS.map(([v, l]) => h("button", { class: "sw", role: "radio", "aria-checked": String(p.accent === v), "aria-label": l, title: l, style: `background:${swatchOf(v, p.painting)}`, onclick: () => set("accent", v) })),
               h("label", { class: "sw custom", title: "Custom colour", "aria-checked": String(customAccent) },
                 h("input", { type: "color", "aria-label": "Custom accent colour", value: p.accent.startsWith("#") ? p.accent : "#f2602b", onchange: (e) => set("accent", e.target.value.toLowerCase()) })))),
-          h("div", { class: "set stackd" }, h("span", {}, "Background"),
-            h("div", { class: "bgs", role: "radiogroup", "aria-label": "Background" }, BGS.map(([v, dark, light, db, dc, lb, lc]) => h("button", { class: "bgt", role: "radio", "aria-checked": String(p.background === v), onclick: () => set("background", v) },
-              h("span", { class: "pv", style: `background:${isLight ? lb : db};--pv-card:${isLight ? lc : dc};border:1px solid var(--line)` }), isLight ? light : dark))))),
+          h("div", { class: "set stackd" }, h("span", {}, "Painting"), paintingPicker(p.painting, (v) => set("painting", v)))),
         h("div", { class: "sec" }, h("h3", {}, "Layout"),
-          cardsOf(s).map((c, i, cards) => {
-            const name = cardDef(s, c.id)?.title ?? c.id;
-            return row(name, null, h("button", { class: "btn icon", "aria-pressed": String(c.visible), "aria-label": `Show ${name}`, onclick: () => set("cards", cards.map((x, j) => (j === i ? { ...x, visible: !x.visible, ...(!x.visible ? { y: 500 } : {}) } : x))) }, ic(c.visible ? "eye" : "eye-off", 16)));
-          }),
-          h("div", { class: "set" },
-            h("button", { class: "btn sm", onclick: () => set("cards", []) }, "Reset layout"))),
+          layoutChoices(s)),
         h("div", { class: "sec" }, h("h3", {}, "Timer"),
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),

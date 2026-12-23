@@ -4,7 +4,30 @@ import { addDays, fmtDue, iso, parseIso } from "../ui/fmt.js";
 import { h } from "../ui/dom.js";
 import { listbox } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
-import { dayHabits, ensureHistory, habitNames, historyError, historyReady, historySlugs } from "./history.js";
+import { dayHabits, ensureHistory, habitNames, historyError, historyReady, historySlugs, redrawn } from "./history.js";
+
+/** Percent of scheduled habits done in the last 30 days. */
+export function monthRate(s: TodayScreen): number {
+  let of = 0;
+  let done = 0;
+  for (let i = 0; i < 30; i++) {
+    const day = dayHabits(s, iso(addDays(parseIso(s.today.date), -i))) ?? [];
+    of += day.length;
+    done += day.filter((x) => x.done).length;
+  }
+  return of ? Math.round((done / of) * 100) : 0;
+}
+
+/** The last 15 weeks as small boxes: the pinned year. */
+export function miniYear(s: TodayScreen): HTMLElement {
+  const now = parseIso(s.today.date);
+  const start = addDays(now, -14 * 7 - ((now.getDay() - (s.prefs.week_start === "mon" ? 1 : 0) + 7) % 7));
+  return h("div", { class: "mini-year", role: "img", "aria-label": `Last 15 weeks, ${monthRate(s)}% of habits done this month` }, Array.from({ length: 105 }, (_, i) => {
+    const k = iso(addDays(start, i));
+    const day = dayHabits(s, k) ?? [];
+    return h("i", { class: `c${k > s.today.date ? " future" : level(day.filter((x) => x.done).length, day.length)}` });
+  }));
+}
 
 const level = (done: number, of: number): string => (of === 0 || done === 0 ? "" : ` l${Math.min(4, Math.ceil((done / of) * 4))}`);
 
@@ -96,7 +119,7 @@ export function consistencyTile(s: TodayScreen): HTMLElement {
       ]
     : [h("p", { class: historyError ? "" : "faint", style: historyError ? "color:var(--bad)" : "" }, historyError ?? "Counting…")];
 
-  return h("section", { class: "tile col-cons", "aria-label": "Consistency" },
+  return redrawn(h("section", { class: "tile col-cons", "aria-label": "Consistency" },
     h("div", { class: "tile-head" },
       h("span", { class: "tile-title" }, "Consistency"),
       h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
@@ -115,5 +138,5 @@ export function consistencyTile(s: TodayScreen): HTMLElement {
     h("div", { class: "cons-body" }, body),
     h("div", { class: "cons-foot" },
       h("span", {}, one ? "Filled: done. Outline: scheduled, not done. Blank: not scheduled." : "Share of that day's scheduled habits done. No streaks, on purpose."),
-      h("span", { class: "legend" }, "Less ", ["", "l1", "l2", "l3", "l4"].map((l) => h("span", { class: `c ${l}`, style: "display:inline-block;width:11px;height:11px" })), " More")));
+      h("span", { class: "legend" }, "Less ", ["", "l1", "l2", "l3", "l4"].map((l) => h("span", { class: `c ${l}`, style: "display:inline-block;width:11px;height:11px" })), " More"))), () => consistencyTile(s));
 }

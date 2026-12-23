@@ -62,6 +62,23 @@ fn append_focus_writes_nothing_for_zero_minutes() {
 }
 
 #[test]
+fn today_view_totals_each_of_the_last_seven_days() {
+    let vault = Vault {
+        days: vec![
+            parse_daily("## Focus\n- 25m\n- 50m\n", date("2026-11-10")),
+            parse_daily("## Focus\n- 90m\n", date("2026-11-08")),
+            parse_daily("## Focus\n- 10m\n", date("2026-11-04")),
+            parse_daily("## Focus\n- 99m\n", date("2026-11-03")),
+        ],
+        ..Vault::default()
+    };
+    assert_eq!(
+        today_view(&vault, date("2026-11-10")).focus_week,
+        [10, 0, 0, 0, 90, 0, 75]
+    );
+}
+
+#[test]
 fn today_view_totals_todays_focus_minutes() {
     let vault = Vault {
         days: vec![
@@ -226,4 +243,14 @@ fn append_focus_writes_the_start_and_set_focus_keeps_it() {
         set_focus(&a.text, 1, 30, None).text,
         "## Focus\n- 30m — 07:05\n"
     );
+}
+
+#[test]
+fn a_label_that_would_read_as_a_start_time_is_spotted() {
+    use keel_core::edits::label_reads_back;
+    assert!(label_reads_back(Some("Thesis at 10:30"), None));
+    assert!(label_reads_back(Some("10:30"), Some("09:00")));
+    assert!(label_reads_back(None, None));
+    assert!(!label_reads_back(Some("10:30"), None));
+    assert!(!label_reads_back(Some("10:30 · call"), None));
 }

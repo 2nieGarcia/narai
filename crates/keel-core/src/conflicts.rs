@@ -45,9 +45,13 @@ static PATTERNS: LazyLock<[(ConflictSource, Regex); 3]> = LazyLock::new(|| {
 });
 
 /// OneDrive appends `-DEVICENAME` before the extension, which is indistinguishable from a filename
-/// a user chose. We therefore only flag it inside `daily/`, where names are strictly dates.
+/// a user chose. Any device name is flagged inside `daily/`, where names are strictly dates.
 static ONEDRIVE_DAILY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)(\.md)$").unwrap());
+
+/// Elsewhere only Windows' own default PC names count ("DESKTOP-4F7K2QX"): nobody names a bucket that.
+static ONEDRIVE_PC_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+)-(?:DESKTOP|LAPTOP|WIN)-[A-Z0-9]{7,}(\.md)$").unwrap());
 
 pub fn detect_conflict(file_name: &str, in_daily_dir: bool) -> Option<ConflictFile> {
     let found = |source, original_name| {
@@ -68,6 +72,12 @@ pub fn detect_conflict(file_name: &str, in_daily_dir: bool) -> Option<ConflictFi
         return found(
             ConflictSource::OneDrive,
             Some(format!("{}{}", &m[1], &m[3])),
+        );
+    }
+    if let Some(m) = ONEDRIVE_PC_RE.captures(file_name) {
+        return found(
+            ConflictSource::OneDrive,
+            Some(format!("{}{}", &m[1], &m[2])),
         );
     }
     None

@@ -51,7 +51,7 @@ async function load(): Promise<void> {
   const where = focus.bucket === null ? null : focus.bucket ? focus.bucket.replaceAll("/", " › ") : "Tasks";
   b.textContent = focus.label ?? where ?? "Locked in";
   task.append(b);
-  if (focus.label && where) task.append(` · ${where}`);
+  if (focus.label && where) task.append(`, ${where}`);
   $("time").textContent = shown(focus);
 }
 

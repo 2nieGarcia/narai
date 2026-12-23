@@ -206,6 +206,8 @@ per counter:
   no exponent, no thousands separator. Text after the number is display only: readers ignore it.
 - Writers emit the counter's current `name`, the number with at most three decimals and no
   trailing zeros (`1.5`, not `1.50`; `2`, not `2.0`), then ` <unit>` when the counter has one.
+- Writers **must** refuse a counter name that would itself read as a count line, such as
+  `Water: 2 litres`.
 - A count is never below zero. A count of zero is written as `0`; the line stays.
 - When two lines match the same counter, the first one counts; the others are preserved and ignored.
   Any other line in the section, including a count for a counter that no longer exists, is
@@ -395,6 +397,9 @@ and **never delete them automatically**:
 | Dropbox | `<name> (conflicted copy <user> <date>).md` |
 | OneDrive | `<name>-<DEVICE>.md` |
 | Nextcloud | `<name> (conflicted copy <date>).md` |
+
+A OneDrive copy looks like a name a user could choose. In `daily/` any `<DEVICE>` is a copy; elsewhere
+only a default Windows computer name is, such as `tasks-DESKTOP-4F7K2QX.md`.
 
 Conflict copies are never parsed as vault content.
 

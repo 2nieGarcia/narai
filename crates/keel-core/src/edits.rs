@@ -13,7 +13,7 @@ use crate::counters::{Counter, counts_in, format_amount, matches, parse_counter}
 use crate::daily::{Section, SectionName, entries_in, find_section, focus_in, split_note};
 use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
-use crate::habit::normalise_key;
+use crate::habit::{Habit, habit_keys, normalise_key};
 use crate::habit::{Schedule, parse_habit};
 use crate::tasks::{DueFormat, extract_due, format_due, format_task_line};
 use crate::text::{
@@ -63,13 +63,27 @@ pub use self::set_line_done as set_task_done;
 /// Unticking a habit that was never recorded is a no-op rather than a write: there is nothing to
 /// undo, and creating a line to represent "not done" would be noise.
 pub fn set_habit_done(text: &str, habit_name: &str, done: bool) -> EditResult {
+    set_habit_done_among(text, habit_name, done, &[])
+}
+
+/// The same, knowing the other habits: a line that is another habit's full name ("Walk - 5km") is
+/// never taken for this habit's line with a note (spec section 7).
+pub fn set_habit_done_among(
+    text: &str,
+    habit_name: &str,
+    done: bool,
+    habits: &[Habit],
+) -> EditResult {
     let mut doc = split_lines(text);
     let key = normalise_key(habit_name);
     let section = find_section(&doc, SectionName::Habits);
 
-    let existing = entries_in(&doc, section.as_ref())
-        .into_iter()
-        .find(|e| matches_key(&e.raw_text, &key));
+    let existing = entries_in(&doc, section.as_ref()).into_iter().find(|e| {
+        let full = normalise_key(&e.raw_text);
+        full == key
+            || (normalise_key(&split_note(&e.raw_text).0) == key
+                && !habits.iter().any(|h| habit_keys(h).any(|k| k == full)))
+    });
     if let Some(entry) = existing {
         return set_line_done(text, entry.line_index, done);
     }
@@ -88,8 +102,22 @@ pub fn set_habit_done(text: &str, habit_name: &str, done: bool) -> EditResult {
     changed(&doc)
 }
 
-fn matches_key(raw_text: &str, key: &str) -> bool {
-    normalise_key(raw_text) == key || normalise_key(&split_note(raw_text).0) == key
+/// The text with every due marker taken out.
+fn strip_dues(text: &str) -> String {
+    let mut text = text.to_string();
+    while let (rest, Some(_)) = extract_due(&text) {
+        text = rest;
+    }
+    text
+}
+
+/// A date that was chosen replaces any date typed in the text; the first marker would win otherwise.
+fn without_due(text: &str, chosen: Option<NaiveDate>) -> String {
+    if chosen.is_some() {
+        strip_dues(text)
+    } else {
+        text.to_string()
+    }
 }
 
 /// Append a task to tasks.md, after the last existing task line.
@@ -106,7 +134,11 @@ pub fn append_task(
     let mut doc = split_lines(text);
     let len = doc.lines.len();
     let at = last_top_level_checkbox(&doc, 0, len).map_or(len, |i| end_of_entry(&doc, i, len));
-    insert_lines(&mut doc, at, &[format_task_line(trimmed, due, format)]);
+    insert_lines(
+        &mut doc,
+        at,
+        &[format_task_line(&without_due(trimmed, due), due, format)],
+    );
     changed(&doc)
 }
 
@@ -437,6 +469,8 @@ pub fn habit_slug(name: &str, taken: &[String]) -> String {
             slug.push('-');
         }
     }
+    // Windows and Linux both stop at 255 bytes or characters for a name.
+    let slug: String = slug.chars().take(80).collect();
     let mut slug = slug.trim_end_matches('-').to_string();
     const RESERVED: [&str; 22] = [
         "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
@@ -623,6 +657,15 @@ fn focus_line(minutes: u32, label: Option<&str>, start: Option<&str>) -> String 
         (None, Some(l)) => format!("- {minutes}m — {l}"),
         (None, None) => format!("- {minutes}m"),
     }
+}
+
+/// False when a session line with this label and start would be read back with another one: with no
+/// start, a label that begins with a time takes the start's place.
+pub fn label_reads_back(label: Option<&str>, start: Option<&str>) -> bool {
+    let day = format!("## Focus\n{}\n", focus_line(1, label, start));
+    let doc = split_lines(&day);
+    let read = focus_in(&doc, find_section(&doc, SectionName::Focus).as_ref());
+    read.first().is_some_and(|e| e.start.as_deref() == start)
 }
 
 /// Log a finished lock-in session under `## Focus` (see `focus_line`), after the last session
@@ -837,6 +880,7 @@ pub fn set_task_due(
     if old == due {
         return unchanged(text);
     }
+    let body = strip_dues(&body);
     let pad = if b.pad.is_empty() { " " } else { b.pad };
     let mut next = format!("{}{}{}[{}]{pad}{body}", b.indent, b.marker, b.gap, b.status);
     if let Some(due) = due {

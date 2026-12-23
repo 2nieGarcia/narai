@@ -124,7 +124,7 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   file has not changed since. If it has, it adds the task and its steps at the end instead of
   overwriting the newer version.
 - **One window, one screen.** Tasks, habits, the timer and the history all live in the main window,
-  on one grid of tiles with no page switching. Habit history loads with a second `habit_history`
+  on one page with no page switching. Habit history loads with a second `habit_history`
   call after the screen paints, so first paint stays fast. A few small windows are the exceptions:
   - the **drift card** (`ui/drift.html`), always on top, built by the watcher thread and
     destroyed when the drift is answered;
@@ -209,20 +209,31 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   picker is open: rebuilding the page would close it under the user's hand.
 - `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
   due picker), `confirm` (delete, stop and reset questions), `bucket-tree` (the shared bucket
-  picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`
-  (the pointer drag engine, which calls back to commit).
-- `tiles/` has one file per tile (`hero`, `habits`, `tasks*`, `calendar`, `eventsTile`, `counter`,
-  `rhythm`, `sessions`, `consistency`); `history.ts` caches `habit_history` for the calendar and the grid.
+  picker), `toast`, `motion` (FLIP moves, press feedback, `swapRender`) `drag`
+  (the pointer drag engine, which calls back to commit), `paintings` (the four pictures' colours) and
+  `glass` (see below).
+- `shelf.ts` arranges the main screen: how the height is shared, the handle, the header buttons,
+  pinned and open panels, and the layout choices.
+- `tiles/` has one file per part (`hero`, `habits`, `tasks*`, `calendar`, `eventsTile`, `counter`,
+  `rhythm`, `sessions`, `consistency`); `history.ts` caches `habit_history` and redraws the parts that
+  show it (`redrawn`) when it arrives.
 - `settings.ts` is the drawer and `welcome.ts` the first-run and missing-folder screens.
-- `theme.ts` applies mode, background, accent and motion to every window, including the pop-out
+- `theme.ts` applies mode, painting, accent and motion to every window, including the pop-out
   timer and the drift card. The accent can be any colour, so text never uses it directly:
   `--accent-text` is the accent moved toward black or white until it reads at 4.5:1.
 - Styles in markup strings do nothing: the page's CSP drops inline `style` attributes. Set them from
   script (`h(..., { style })`).
 
-The cards sit on a Gridstack grid, saved as `cards` in settings.json. `DEFAULT_CARDS` in `main.rs` is
-the starting layout. When it changes, only a layout that still equals the old default moves to the
-new one; one the user arranged is never touched.
+The arrangement is saved as `shelf` in settings.json (`Shelf` in `main.rs`; a bad field falls back
+alone). `fit()` turns it and the window size into a sheet height, a digit size and one of three modes
+for the clock's row. While the handle is dragged only CSS variables change; the page is rendered once,
+when the choice is saved.
+
+The painting and the glass are one WebGL canvas behind the page. It draws the painting into a texture,
+then a refracting pane under every element with `data-glass`, whose box and corner radius it reads each
+frame. It draws at 30 frames a second while Narai is the window in use, at full rate for a moment after
+input, and not at all otherwise or with motion set to Subtle or Off. A lost graphics context is rebuilt;
+with no WebGL the panes are plain translucent boxes.
 
 The clock never re-renders the page: `show()` anchors the end time when a fresh screen arrives and
 only the clock text updates every 250 ms. Motion level comes from `html[data-motion]`.

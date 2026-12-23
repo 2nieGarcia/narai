@@ -4,6 +4,7 @@ import "./theme.js";
 import { fetchScreen, invoke, refreshScreen, show, view } from "./app.js";
 import { onFocusFinished, onTimerClosed } from "./tiles/hero.js";
 import { initHistory } from "./tiles/history.js";
+import { startGlass } from "./ui/glass.js";
 import { toast } from "./ui/toast.js";
 import { welcomeActive } from "./welcome.js";
 import type { Screen } from "./types.js";
@@ -18,10 +19,11 @@ function refresh(): void {
   refreshScreen();
 }
 
+startGlass();
 initHistory();
 window.addEventListener("focus", refresh);
 const listen = <T>(name: string, fn: (e: { payload: T }) => void) => window.__TAURI__.event.listen<T>(name, fn);
-void listen<{ minutes: number; discarded: boolean; error: string | null }>("focus-finished", (e) => onFocusFinished(e.payload));
+void listen<{ minutes: number; discarded: boolean; waiting: boolean; error: string | null }>("focus-finished", (e) => onFocusFinished(e.payload));
 // A shortcut pressed during the welcome (step 6 teaches them) must not swap it for Today.
 void listen<unknown>("focus-changed", () => void (welcomeActive() || refreshScreen()));
 void listen<unknown>("timer-closed", () => onTimerClosed());

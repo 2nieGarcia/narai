@@ -1,4 +1,6 @@
 // The shapes Rust sends. Mirrors `Screen` in src-tauri/src/main.rs and `TodayView` in keel-core.
+import type { PaintingId } from "./ui/paintings.js";
+
 export type IsoDate = string;
 
 export interface HabitToday {
@@ -42,6 +44,8 @@ export interface TodayView {
   orphans: { date: IsoDate; text: string }[];
   buckets: string[];
   focus_minutes: number;
+  /** Lock-in minutes of the last 7 days, oldest first, today last. */
+  focus_week: number[];
   focus_log: FocusEntry[];
   duplicate_names: string[];
   counters: CounterToday[];
@@ -59,10 +63,23 @@ export interface CounterToday {
   week: number[];
 }
 
-export type CardId = "hero" | "session" | "goal" | "habits" | "calendar" | "events" | "tasks" | "rhythm" | "sessions" | "consistency";
+export type PanelId = "calendar" | "time" | "year" | "counters";
+/** Beside the clock (counters: at the foot of the sheet), a button in the header, or hidden. */
+export type Place = "pin" | "chip" | "off";
+/** How the main screen is arranged. */
+export interface Shelf extends Record<PanelId, Place> {
+  clock: "left" | "center" | "right";
+  /** Height of the sheet in percent, 42-88. */
+  sheet: number;
+  side: "left" | "right";
+  wide: boolean;
+  fold: boolean;
+}
 
 export interface Prefs {
-  cards: { id: CardId | `counter:${string}`; visible: boolean; x: number; y: number; w: number; h: number }[];
+  shelf: Shelf;
+  /** Habit slugs in the user's order. */
+  habit_order: string[];
   counter_shortcuts: { counter: string; add: string; remove: string }[];
   distractions: string[];
   idle_minutes: number;
@@ -75,7 +92,7 @@ export interface Prefs {
   daily_goal_hours: number;
   default_due: "none" | "today";
   mode: "system" | "light" | "dark";
-  background: string;
+  painting: PaintingId;
   accent: string;
   motion: "system" | "full" | "subtle" | "off";
   toasts: "stack" | "pill" | "top";

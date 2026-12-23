@@ -9,7 +9,7 @@ import { toast } from "../ui/toast.js";
 import type { Task } from "../types.js";
 import {
   S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
-  goTo, groupByPath, groupName, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, st,
+  goTo, groupByPath, groupName, hue, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, st,
   taskId, tasksIn, type Group,
 } from "./tasks-core.js";
 
@@ -24,7 +24,7 @@ export const dueCtx = (disabled = false) => ({
 function dueTag(due: string | null): HTMLElement | null {
   if (!due) return null;
   const now = S().today.date;
-  if (due < now) return h("span", { class: "tag bad" }, `Overdue · ${fmtDue.format(parseIso(due))}`);
+  if (due < now) return h("span", { class: "tag bad" }, `Overdue, ${fmtDue.format(parseIso(due))}`);
   if (due === now) return h("span", { class: "tag accent" }, "Today");
   return h("span", { class: "tag" }, fmtDue.format(parseIso(due)));
 }
@@ -42,11 +42,11 @@ export function taskRow(t: Task, card: boolean): HTMLElement {
   const open = st.open === key;
   const byDue = byDueNow();
   const w = isWritable();
-  return h(card ? "div" : "li", { class: `${card ? "tcard" : "trow"} ${t.done ? "done" : ""} ${open ? "open" : ""}`, "data-drag": t.done ? null : dragAttr("task"), "data-id": taskId(t) },
-    !t.done && w && h("button", { class: "grip", "aria-label": `Move ${t.text}. Alt and the arrow keys move it.`, title: "Drag to move · Alt + arrows", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
+  return h(card ? "div" : "li", { class: `${card ? "tcard" : "trow"} ${hue(t.bucket)} ${t.done ? "done" : ""} ${open ? "open" : ""}`, "data-drag": t.done ? null : dragAttr("task"), "data-id": taskId(t) },
+    !t.done && w && h("button", { class: "grip", "aria-label": `Move ${t.text}. Alt and the arrow keys move it.`, title: "Drag to move, or Alt and the arrow keys", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
     chk(t.done, t.text, (v) => void setDone(t, v), "", !w),
     h("div", { class: "body" },
-      open && w && !t.done ? nameEdit(t) : h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = open ? null : key; render(); } }, t.text),
+      open && w && !t.done ? nameEdit(t) : h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = openKey(t) === st.open ? null : openKey(t); render(); } }, t.text),
       h("span", { class: "sub" },
         !t.done && (!byDue || card) && dueTag(t.due),
         (byDue || t.done) && t.bucket && h("span", { class: "tag" }, pretty(t.bucket)),

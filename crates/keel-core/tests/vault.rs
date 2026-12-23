@@ -209,3 +209,19 @@ fn conflicts_leave_ordinary_vault_files_alone() {
         assert!(!is_conflict_file(name, true), "{name}");
     }
 }
+
+#[test]
+fn onedrive_copies_with_a_windows_pc_name_are_conflicts_anywhere() {
+    use keel_core::conflicts::detect_conflict;
+    for (copy, original) in [
+        ("tasks-DESKTOP-4F7K2QX.md", "tasks.md"),
+        ("read-LAPTOP-AB12CD3.md", "read.md"),
+    ] {
+        let found = detect_conflict(copy, false).expect(copy);
+        assert_eq!(found.original_name.as_deref(), Some(original));
+    }
+    // Names a person would choose stay theirs.
+    for own in ["Work-Home.md", "Work-DESKTOP.md", "desktop-setup.md"] {
+        assert!(detect_conflict(own, false).is_none(), "{own}");
+    }
+}

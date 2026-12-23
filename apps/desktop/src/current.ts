@@ -52,10 +52,10 @@ function row(main: string, sub: string, selected: boolean, late = false): HTMLLI
   return li;
 }
 
-/** "Overdue · School › Math": when it is due, and its bucket unless that is the one shown. */
+/** "Overdue, School › Math": when it is due, and its bucket unless that is the one shown. */
 function taskSub(t: NextTask, v: CurrentView): string {
   const due = !t.due ? "" : t.due < v.date ? "Overdue" : t.due === v.date ? "Today" : fmtDue.format(parseIso(t.due));
-  return [due, t.bucket === v.bucket ? "" : pretty(t.bucket)].filter(Boolean).join(" · ");
+  return [due, t.bucket === v.bucket ? "" : pretty(t.bucket)].filter(Boolean).join(", ");
 }
 
 function paint(): void {
@@ -64,9 +64,9 @@ function paint(): void {
   const all = items();
   sel = Math.min(sel, Math.max(all.length - 1, 0));
   now.textContent = v.locked_in ? (v.current ?? bucketLabel(v.bucket)) : bucketLabel(v.bucket);
-  if (v.next.length) now.textContent += ` · ${v.next.length} open`;
+  if (v.next.length) now.textContent += `, ${v.next.length} open`;
   now.classList.remove("idle");
-  keys.textContent = "↑↓ · Enter done · Tab bucket · Esc";
+  keys.textContent = "↑↓ Enter: done, Tab: bucket";
   if (all.length) {
     list.replaceChildren(...all.map((it, i) => "task" in it
       ? row(`☐ ${it.task.text}`, taskSub(it.task, v), i === sel, !!it.task.due && it.task.due < v.date)

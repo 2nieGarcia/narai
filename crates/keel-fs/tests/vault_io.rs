@@ -409,3 +409,24 @@ fn delete_file_removes_it_and_tolerates_one_already_gone() {
     assert!(!dir.path("habits/read.md").exists());
     delete_file(&dir.path("habits/read.md")).unwrap();
 }
+
+#[test]
+fn edits_from_many_threads_all_land() {
+    let dir = TempDir::new();
+    let path = dir.path("tasks.md");
+    std::thread::scope(|s| {
+        for t in 0..6 {
+            let path = &path;
+            s.spawn(move || {
+                for i in 0..15 {
+                    edit(path, Some(""), |text| {
+                        append_task(text, &format!("task {t}-{i}"), None, DueFormat::Plain)
+                    })
+                    .unwrap();
+                }
+            });
+        }
+    });
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("- [ ] task ").count(), 90);
+}

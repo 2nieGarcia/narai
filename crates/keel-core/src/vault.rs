@@ -111,6 +111,8 @@ pub struct TodayView {
     pub date: NaiveDate,
     /// Minutes of lock-in logged today.
     pub focus_minutes: u32,
+    /// Lock-in minutes of the last 7 days, oldest first, today last.
+    pub focus_week: Vec<u32>,
     /// Today's sessions in file order, so the screen can edit or delete one.
     pub focus_log: Vec<FocusEntry>,
     pub habits: Vec<HabitToday>,
@@ -256,15 +258,18 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
         })
         .collect();
 
+    let focus_week: Vec<u32> = dates
+        .iter()
+        .map(|date| {
+            let logs = vault.days.iter().filter(|d| d.date == *date);
+            logs.flat_map(|d| &d.focus).map(|f| f.minutes).sum()
+        })
+        .collect();
+
     TodayView {
         date: today,
-        focus_minutes: vault
-            .days
-            .iter()
-            .filter(|d| d.date == today)
-            .flat_map(|d| &d.focus)
-            .map(|f| f.minutes)
-            .sum(),
+        focus_minutes: focus_week[6],
+        focus_week,
         focus_log: vault
             .days
             .iter()

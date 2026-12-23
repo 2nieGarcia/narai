@@ -6,7 +6,7 @@ import { initDrag } from "../ui/drag.js";
 import { duePicker, listbox, type ListOption } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
 import {
-  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, st, tasksIn,
+  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
 import { bucketFilter, bucketLabel, bucketTools, dueCtx, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
@@ -57,13 +57,12 @@ export function tasksTile(s: TodayScreen): HTMLElement {
     const mk = (g: Group): HTMLElement => {
       const p = g.path ?? "";
       const named = byBucket && !!p;
-      return h("div", { class: `bcol ${nest ? "nested" : ""}`, "data-flip": "col:" + g.key },
-        h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null },
+      return h("div", { class: `bcol ${byBucket ? hue(p) : ""} ${nest ? "nested" : ""}`, "data-flip": "col:" + g.key },
+        h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null, tabindex: named && w ? "0" : null, onkeydown: (e: KeyboardEvent) => { if (named && w) bucketKey(e, p); } },
           named && st.renaming === p
             ? bucketLabel(p)
-            : [h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
-          named && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(p)),
-          byBucket && !p && w && h("button", { class: "btn icon", style: "margin-left:auto", title: "New bucket", "aria-label": "New bucket", onclick: () => { st.newBucketIn = ""; render(); } }, ic("folderPlus", 15))),
+            : [byBucket && h("i", { class: "swatch" }), h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
+          named && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(p)),),
         (!nest || inFilter(p)) && [taskList(g, true), newRow(g)],
         nest && p && [kidsOf(p).filter(showBucket).map(section), newBucketRow(p)]);
     };
@@ -81,9 +80,9 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { ui.bucketFilter = ui.bucketFilter.filter((x) => x !== p); saveUi(); swapRender(".col-tasks"); } }, ic("x", 10)))),
     h("button", { class: "btn ghost sm", onclick: showAll }, "Show all"));
 
-  return h("section", { class: `tile col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
+  return h("section", { class: `col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
     h("div", { class: "tile-head" },
-      h("span", { class: "tile-title" }, "Tasks ", h("span", { class: "mono faint" }, `${open.length} open`)),
+      h("h2", {}, "Tasks ", h("small", {}, `${open.length} open`)),
       h("div", { class: "task-tools" },
         bucketFilter(),
         listbox(VIEWS.map(([value, label]) => ({ value, label })), { label: "View", prefix: "View", value: ui.taskView, onChange: (v) => { ui.taskView = v; saveUi(); swapRender(".col-tasks"); } }),
@@ -123,13 +122,12 @@ function quickAdd(): HTMLElement {
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
 }
 
-/** Board columns plus, for buckets, the new-bucket column: after its parent's columns, or a "+ New bucket" at the end. */
+/** Board columns plus, for buckets, the new-bucket column: after its parent's columns, or at the end. */
 function boardCols(cols: Group[], mk: (g: Group) => HTMLElement, byBucket: boolean, nest: boolean, writable: boolean): HTMLElement[] {
   const out = cols.map(mk);
   if (!byBucket || !writable) return out;
   const p = st.newBucketIn;
   if (p === null || (nest && p !== "")) {
-    out.push(h("button", { class: "bcol addcol", "data-flip": "col:add", onclick: () => { st.newBucketIn = ""; render(); } }, ic("folderPlus", 15), "New bucket"));
     return out;
   }
   let at = out.length;

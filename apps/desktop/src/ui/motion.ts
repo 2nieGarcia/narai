@@ -1,4 +1,4 @@
-// Motion: FLIP moves, scroll reveals, ripples, digit rolls, fold animation, scroll effects.
+// Motion: FLIP moves, ripples, digit rolls, fold animation.
 // Web Animations, no library. The level comes from <html data-motion> (set by theme.ts).
 import { h } from "./dom.js";
 
@@ -87,6 +87,7 @@ function flipPlay(snap: Map<string, Snap>): void {
     if (!rect || !node) continue;
     const c = node.cloneNode(true) as HTMLElement;
     c.classList.add("exit-ghost");
+    c.inert = true; // it must not take the keyboard with it
     c.removeAttribute("data-flip");
     Object.assign(c.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
     document.body.append(c);
@@ -117,82 +118,17 @@ export function layoutSegs(): void {
 /** Clock text where only the characters that changed roll in. */
 export function setDigits(el: HTMLElement | null, text: string): void {
   if (!el) return;
-  if (motion() !== "full") {
-    if (el.textContent !== text) el.textContent = text;
-    return;
-  }
   if (el.childElementCount !== text.length || !el.firstElementChild?.classList.contains("dg")) {
-    el.replaceChildren(...[...text].map((c) => h("span", { class: "dg" }, c)));
+    el.replaceChildren(...[...text].map((c) => h("span", { class: c === ":" ? "dg colon" : "dg" }, c)));
     return;
   }
   [...text].forEach((c, i) => {
     const d = el.children[i];
     if (!d || d.textContent === c) return;
     d.textContent = c;
+    if (motion() !== "full") return;
     d.animate([{ transform: "translateY(-40%)", opacity: 0.1, filter: "blur(2px)" }, { transform: "none", opacity: 1, filter: "blur(0)" }], { duration: 280, easing: EASE });
   });
-}
-
-// Tiles reveal once, as they scroll into view; their numbers, chart and grid play in with them.
-const revealed = new Set<string>();
-let revealIO: IntersectionObserver | null = null;
-function setupReveal(): void {
-  const tiles = [...document.querySelectorAll<HTMLElement>("#board .tile")];
-  revealIO?.disconnect();
-  if (motion() !== "full") {
-    tiles.forEach((t) => revealed.add(t.getAttribute("aria-label") ?? ""));
-    return;
-  }
-  let batch = 0;
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      const t = e.target as HTMLElement;
-      io.unobserve(t);
-      const key = t.getAttribute("aria-label") ?? "";
-      if (revealed.has(key)) continue;
-      revealed.add(key);
-      revealTile(t, batch++ * 90);
-    }
-    setTimeout(() => (batch = 0), 250);
-  }, { threshold: 0.12 });
-  revealIO = io;
-  tiles.forEach((t) => {
-    if (!revealed.has(t.getAttribute("aria-label") ?? "")) {
-      t.classList.add("pre");
-      io.observe(t);
-    }
-  });
-}
-function revealTile(t: HTMLElement, delay: number): void {
-  t.classList.remove("pre");
-  t.animate([{ opacity: 0, transform: "translateY(32px) scale(.985)", filter: "blur(8px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 820, delay, easing: EASE, fill: "backwards" });
-  t.querySelectorAll<HTMLElement>("[data-count]").forEach((n) => countUp(n, delay + 200));
-  t.querySelector("path.line")?.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1500, delay: delay + 250, easing: "cubic-bezier(.65,0,.35,1)", fill: "backwards" });
-  t.querySelector("path.area")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: delay + 1300, fill: "backwards" });
-  t.querySelectorAll(".gh > *").forEach((c, i) => {
-    if (c.classList.contains("c")) c.animate([{ opacity: 0, transform: "scale(.2)" }, { opacity: 1, transform: "none" }], { duration: 460, delay: delay + 150 + Math.floor(i / 8) * 16 + (i % 8) * 12, easing: SPRING, fill: "backwards" });
-  });
-  t.querySelectorAll(".hb > i").forEach((b, i) => b.animate([{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 900, delay: delay + 250 + i * 70, easing: EASE, fill: "backwards" }));
-  t.querySelectorAll(".dots i").forEach((d, i) => d.animate([{ transform: "scale(0)" }, { transform: "none" }], { duration: 380, delay: delay + 200 + i * 14, easing: SPRING, fill: "backwards" }));
-  t.querySelectorAll(".row, .trow, .sess").forEach((r, i) => {
-    if (i < 14) r.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: delay + 160 + i * 45, easing: EASE, fill: "backwards" });
-  });
-}
-function countUp(n: HTMLElement, delay: number): void {
-  const final = n.textContent ?? "";
-  const nums = final.match(/\d+/g);
-  if (!nums) return;
-  const start = performance.now() + delay;
-  n.textContent = final.replace(/\d+/g, "0");
-  const step = (now: number): void => {
-    const p = Math.min(1, Math.max(0, (now - start) / 1100));
-    const e = 1 - Math.pow(1 - p, 4);
-    let i = 0;
-    n.textContent = final.replace(/\d+/g, () => String(Math.round(Number(nums[i++]) * e)));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
 }
 
 // Press feedback: a ripple from the pointer, and a spring pop on the button the next paint draws.
@@ -200,7 +136,7 @@ let lastPress: { key: string; x: number; y: number; at: number } | null = null;
 const pressKey = (b: HTMLElement): string => b.getAttribute("aria-label") || (b.textContent ?? "").trim();
 document.addEventListener("pointerdown", (e) => {
   if (motion() !== "full" || e.button !== 0) return;
-  const b = (e.target as Element).closest<HTMLButtonElement>(".btn, .seg button, .pb, .quick button, .newrow, .menu-item, .addcol, .sw, .bgt, .tname");
+  const b = (e.target as Element).closest<HTMLButtonElement>(".btn, .seg button, .pb, .quick button, .newrow, .menu-item, .addcol, .sw, .tname");
   if (!b || b.disabled) return;
   const r = b.getBoundingClientRect();
   lastPress = { key: pressKey(b), x: r.left + r.width / 2, y: r.top + r.height / 2, at: performance.now() };
@@ -228,7 +164,7 @@ function popPressed(): void {
   if (best && bestD < 160) (best as HTMLElement).animate([{ transform: "scale(.93)" }, { transform: "none" }], { duration: 520, easing: SPRING });
 }
 
-/** A ticked habit: the box pops, a ring bursts, the strike-through draws across. */
+/** A ticked habit: the box pops, a ring bursts, today's square fills. */
 function pulse(row: HTMLElement): void {
   row.querySelector(".check i")?.animate([{ transform: "scale(.5)" }, { transform: "scale(1.2)" }, { transform: "none" }], { duration: 460, easing: EASE });
   if (motion() === "full") {
@@ -236,7 +172,7 @@ function pulse(row: HTMLElement): void {
     row.querySelector(".check")?.append(ring);
     ring.animate([{ transform: "scale(.5)", opacity: 0.7 }, { transform: "scale(2.4)", opacity: 0 }], { duration: 620, easing: EASE }).onfinish = () => ring.remove();
   }
-  if (row.classList.contains("done")) row.querySelector(".name")?.animate([{ backgroundSize: "0% 1.5px" }, { backgroundSize: "100% 1.5px" }], { duration: 480, delay: 120, easing: EASE, fill: "backwards" });
+  if (row.classList.contains("done")) row.querySelector(".box.today")?.animate([{ transform: "scale(.3)" }, { transform: "none" }], { duration: 460, easing: SPRING });
 }
 let pendingPulse: string | null = null;
 /** The `data-flip` key of the row to pulse on the next paint. */
@@ -280,52 +216,6 @@ document.addEventListener("click", (e) => {
   }
 });
 
-// Scroll: the header turns to glass with a mini clock, and the big clock eases back as it leaves.
-let scrollQueued = false;
-addEventListener("scroll", () => {
-  if (!scrollQueued) {
-    scrollQueued = true;
-    requestAnimationFrame(onScroll);
-  }
-}, { passive: true });
-export function onScroll(): void {
-  scrollQueued = false;
-  document.querySelector(".top")?.classList.toggle("stuck", scrollY > 8);
-  const hero = document.querySelector<HTMLElement>(".hero");
-  const clock = document.getElementById("big-clock");
-  if (!hero || !clock) return;
-  const r = hero.getBoundingClientRect();
-  document.body.classList.toggle("hero-out", r.bottom < 80);
-  if (motion() !== "full") {
-    clock.style.transform = "";
-    clock.style.opacity = "";
-    return;
-  }
-  const p = Math.min(1, Math.max(0, -r.top / (r.height * 0.85)));
-  clock.style.transform = `translateY(${p * 28}px) scale(${1 - p * 0.12})`;
-  clock.style.opacity = String(1 - p * 0.6);
-}
-
-/** The tile the user is working in: the one holding focus or the last press, else the top one on screen. */
-let lastTarget: EventTarget | null = null;
-document.addEventListener("pointerdown", (e) => (lastTarget = e.target), true);
-document.addEventListener("keydown", (e) => (lastTarget = e.target), true);
-export interface Anchor {
-  key: string;
-  top: number;
-}
-export function pickAnchor(): Anchor | null {
-  const near = (n: unknown): HTMLElement | null => (n instanceof Element && n.isConnected ? n.closest<HTMLElement>("#board .tile") : null);
-  const t = near(document.activeElement) ?? near(lastTarget) ?? [...document.querySelectorAll<HTMLElement>("#board .tile")].find((x) => x.getBoundingClientRect().bottom > 90);
-  return t ? { key: t.getAttribute("aria-label") ?? "", top: t.getBoundingClientRect().top } : null;
-}
-export function keepAnchor(a: Anchor | null): void {
-  if (!a) return;
-  const t = document.querySelector(`#board .tile[aria-label="${CSS.escape(a.key)}"]`);
-  const d = t ? t.getBoundingClientRect().top - a.top : 0;
-  if (Math.abs(d) > 1) scrollBy(0, d);
-}
-
 /** Remember the sideways scroll of every board and column view; the returned function puts it back. */
 export function keepSideways(): (opts?: { millerEnd?: boolean }) => void {
   const left = [...document.querySelectorAll<HTMLElement>(".board, .miller")].map((n) => n.scrollLeft);
@@ -354,6 +244,4 @@ export function afterRender(snap: Map<string, Snap>): void {
     pendingCalDir = 0;
   }
   popPressed();
-  setupReveal();
-  onScroll();
 }

@@ -16,6 +16,7 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
@@ -84,6 +85,11 @@ impl fmt::Display for Error {
             ),
             Error::Exists(p) => write!(f, "{} already exists", p.display()),
             Error::NotEmpty(p) => write!(f, "{} holds more than tasks", p.display()),
+            Error::Io(p, e) if e.kind() == io::ErrorKind::NotFound => write!(
+                f,
+                "{} is no longer in your folder",
+                p.file_name().unwrap_or(p.as_os_str()).to_string_lossy()
+            ),
             Error::Io(p, e) => write!(f, "{}: {e}", p.display()),
         }
     }
@@ -328,6 +334,10 @@ pub fn edit(
     initial: Option<&str>,
     mut intent: impl FnMut(&str) -> EditResult,
 ) -> Result<bool, Error> {
+    // A shortcut, the timer and the screen can save at the same moment: one at a time, or the check
+    // below and the rename could straddle another thread's write.
+    static ONE_WRITER: Mutex<()> = Mutex::new(());
+    let _guard = ONE_WRITER.lock().unwrap_or_else(|e| e.into_inner());
     for _ in 0..MAX_ATTEMPTS {
         let before = read_bytes(path)?;
         let text = match &before {

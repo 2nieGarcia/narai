@@ -25,7 +25,10 @@ export const st: {
 // `okey` (bucket + position in its file) survives renames and re-dating, so an open peek stays open.
 const byId = new Map<string, Task>();
 const ids = new Map<Task, { id: string; okey: string }>();
+/** The bucket and text of the open task, to find it again when its file changed somewhere else. */
+let opened: { bucket: string; raw: string } | null = null;
 export function indexTasks(): void {
+  const before = new Set([...ids.keys()].map((t) => `${t.bucket}\u0001${t.raw_text}`));
   byId.clear();
   ids.clear();
   const dup = new Map<string, number>();
@@ -39,6 +42,21 @@ export function indexTasks(): void {
     byId.set(id, t);
     ids.set(t, { id, okey: `${t.bucket}\u0001${p}` });
   }
+  followOpen(before);
+}
+/** Lines added or removed elsewhere shift positions: keep the same task open, not the same place. */
+function followOpen(before: Set<string>): void {
+  const at = (): Task | undefined => S().today.tasks.find((t) => openKey(t) === st.open);
+  const now = at();
+  if (st.open && opened && now?.raw_text !== opened.raw) {
+    const was = opened;
+    const same = S().today.tasks.find((t) => t.bucket === was.bucket && t.raw_text === was.raw);
+    // The text is gone: renamed or re-dated in place, unless another known task stands there now.
+    if (same) st.open = openKey(same);
+    else if (!now || before.has(`${now.bucket}\u0001${now.raw_text}`)) st.open = null;
+  }
+  const t = at();
+  opened = t ? { bucket: t.bucket, raw: t.raw_text } : null;
 }
 export const taskId = (t: Task): string => ids.get(t)?.id ?? "";
 export const openKey = (t: Task): string => ids.get(t)?.okey ?? "";
@@ -49,6 +67,8 @@ export const args = (t: Task) => ({ line: t.line_index, rawText: t.raw_text, buc
 // ---------- buckets ----------
 export const pretty = (p: string): string => (p ? p.replaceAll("/", " › ") : "Tasks");
 export const parentOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+/** The colour class of a bucket: everything inside a top-level bucket shares its colour. */
+export const hue = (p: string): string => (p ? `hue${1 + (S().today.buckets.filter((b) => !b.includes("/")).indexOf(p.split("/")[0] ?? "") % 5)}` : "hue0");
 export const leaf = (p: string): string => p.split("/").pop() ?? p;
 export const kidsOf = (p: string): string[] => S().today.buckets.filter((b) => b.startsWith(p + "/") && !b.slice(p.length + 1).includes("/"));
 export const topBuckets = (): string[] => S().today.buckets.filter((b) => !b.includes("/") && showBucket(b));
@@ -178,7 +198,7 @@ export async function addTask(text: string, due: string | null, bucket: string):
     toast({
       kind: "ok",
       title: "Task added",
-      body: hidden ? `${text} · in ${pretty(bucket)}, hidden by the bucket filter` : text,
+      body: hidden ? `${text} is in ${pretty(bucket)}, hidden by the bucket filter` : text,
       action: hidden ? { label: "Show all", run: () => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); } } : undefined,
     });
   }

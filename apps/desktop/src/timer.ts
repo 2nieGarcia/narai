@@ -136,7 +136,7 @@ function render(): void {
   root.className = tone;
   const subject = f.nudge !== null
     ? "Narai is asking something in the main window."
-    : [f.label, f.bucket !== null ? bucketLabel(f.bucket) : null].filter(Boolean).join(" · ");
+    : [f.label, f.bucket !== null ? bucketLabel(f.bucket) : null].filter(Boolean).join(", ");
   const pick: HTMLButtonElement = btn(`Bucket: ${bucketLabel(f.bucket)}`, "folder", () =>
     openBucketTree({ anchor: pick, buckets: buckets ?? [], current: f.bucket, allowNone: true, onPick: (b) => void invoke("focus_bucket", { bucket: b }) }));
   const ring = h("div", { class: "tring", "aria-hidden": "true" });

@@ -5,6 +5,7 @@ import { askAt } from "../ui/confirm.js";
 import { closePop, menu, popover } from "../ui/pop.js";
 import { toast } from "../ui/toast.js";
 import { shortcutInput } from "../settings.js";
+import { openPanel } from "../shelf.js";
 import type { CounterToday, TodayScreen } from "../types.js";
 
 /** The two boxes that bind this counter's add and remove shortcuts. */
@@ -41,8 +42,9 @@ export function counterTile(s: TodayScreen, c: CounterToday): HTMLElement {
   const typed = h("input", { class: "input counter-in", type: "text", inputmode: "decimal", placeholder: "Add…", disabled: !ok, "aria-label": `Add to ${c.name}`,
     onkeydown: (e: KeyboardEvent) => {
       if (e.key !== "Enter") return;
-      const n = Number((e.currentTarget as HTMLInputElement).value.replace(",", "."));
-      if (!Number.isFinite(n)) return toast({ kind: "err", title: "Type a number to add, like 2.5." });
+      const v = (e.currentTarget as HTMLInputElement).value.trim().replace(",", ".").replace("−", "-");
+      const n = Number(v);
+      if (v && !/^[+-]?\d*\.?\d+$/.test(v)) return toast({ kind: "err", title: "Type a number to add, like 2.5." });
       if (n === 0) return;
       bump(Math.round(n * 1000));
     } });
@@ -63,6 +65,29 @@ export function counterTile(s: TodayScreen, c: CounterToday): HTMLElement {
     h("div", { class: "counter-week", "aria-hidden": "true" }, c.week.map((v, i) =>
       h("i", { class: i === c.week.length - 1 ? "today" : "", style: `height:${Math.max(2, (Math.max(0, v) / max) * 100)}%` }))));
 }
+
+const bar = (c: CounterToday): HTMLElement | null =>
+  c.target ? h("span", { class: "track" }, h("i", { style: `width:${Math.min(100, (c.count / c.target) * 100)}%` })) : null;
+
+/** Counters as one row at the foot of the sheet: it scrolls sideways, however many there are. */
+export function counterStrip(s: TodayScreen): HTMLElement | null {
+  if (s.prefs.shelf.counters !== "pin" || !s.today.counters.length) return null;
+  const ok = isWritable();
+  return h("section", { class: "strip", "aria-label": "Counters" },
+    h("button", { class: "strip-title", type: "button", "data-opens": "counters", title: "Open Counters", onclick: () => openPanel("counters") }, "Counters"),
+    h("div", { class: "strip-row", "data-keep": "strip" }, s.today.counters.map((c) => h("div", { class: "strip-one", "data-flip": "ct:" + c.slug },
+      h("button", { class: "strip-name", type: "button", "data-opens": "counter:" + c.slug, title: `Open ${c.name}`, onclick: () => openPanel(`counter:${c.slug}`) }, c.name),
+      h("span", { class: "strip-n" }, h("b", {}, fmtAmt(c.count)), c.target !== null && h("small", {}, `/${fmtAmt(c.target)}`)),
+      h("button", { class: "btn icon round", type: "button", disabled: !ok, "aria-label": `Add ${fmtAmt(c.step)} to ${c.name}`, title: `Add ${fmtAmt(c.step)}${c.unit ? " " + c.unit : ""}`,
+        onclick: () => void act("counter_bump", { date: s.today.date, slug: c.slug, delta: c.step }) }, ic("plus", 14)),
+      bar(c)))),
+    ok && h("button", { class: "btn icon round", type: "button", "aria-label": "New counter", title: "New counter", onclick: () => openCounterDialog(null) }, ic("plus", 14)));
+}
+/** Every counter with all its buttons: the Counters panel. */
+export const counterBoard = (s: TodayScreen): HTMLElement[] => [
+  h("div", { class: "counter-board" }, s.today.counters.length ? s.today.counters.map((c) => counterTile(s, c)) : h("p", { class: "muted" }, "No counters yet. Count water, pages, coffee, anything.")),
+  ...(isWritable() ? [h("button", { class: "btn sm", type: "button", onclick: () => openCounterDialog(null) }, ic("plus", 14), "New counter")] : []),
+];
 
 /** The new-counter / edit-counter dialog. Built once and kept in `view.dialog`, so re-renders don't wipe typing. */
 export function openCounterDialog(c: CounterToday | null): void {
