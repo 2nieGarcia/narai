@@ -1,13 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="skin" data-win="timer">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Narai timer</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="windows.css" />
     <script type="module" src="js/timer.js"></script>
   </head>
-  <body class="timer" data-tauri-drag-region="deep">
-    <main id="timer"></main>
+  <body data-tauri-drag-region="deep">
+    <main id="timer" class="w w-timer">
+      <canvas class="w-bg" aria-hidden="true"></canvas>
+      <div id="face" class="w-face"></div>
+    </main>
   </body>
 </html>

@@ -1,7 +1,8 @@
 // "Now" notepad: the saved current bucket (or the running lock-in's label), its open tasks, then
-// today's habits left to do. Keyboard only: arrows move, Enter checks the item off, Ctrl+Z undoes
-// it, Tab opens the bucket picker (works without a lock-in), Escape closes.
-import "./theme.js";
+// today's habits left to do. Arrows move, Enter or a click checks the item off, Ctrl+Z undoes it,
+// Tab opens the bucket picker (works without a lock-in), Escape closes.
+import "./ui/small.js";
+import { h, ic } from "./ui/dom.js";
 import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
 import { fmtDue, parseIso } from "./ui/fmt.js";
 
@@ -29,7 +30,7 @@ type Item = { task: NextTask } | { habit: NowHabit };
 
 const now = document.getElementById("now")!;
 const list = document.getElementById("list")!;
-const keys = document.querySelector(".note-keys")!;
+const open = document.getElementById("open")!;
 const invoke = <T>(cmd: string, args?: Record<string, unknown>) => window.__TAURI__.core.invoke<T>(cmd, args);
 const pretty = (b: string): string => (b ? b.replaceAll("/", " › ") : "Tasks");
 
@@ -40,16 +41,11 @@ let lastDone: Item | null = null;
 
 const items = (): Item[] => (view ? [...view.next.map((task) => ({ task })), ...view.habits.map((habit) => ({ habit }))] : []);
 
-function row(main: string, sub: string, selected: boolean, late = false): HTMLLIElement {
-  const li = document.createElement("li");
-  li.setAttribute("role", "option");
-  li.setAttribute("aria-selected", String(selected));
-  li.className = selected ? "sel" : "";
-  const small = document.createElement("small");
-  small.textContent = sub;
-  small.classList.toggle("late", late);
-  li.append(main, small);
-  return li;
+function row(i: number, name: string, sub: string, late: boolean, habit = false): HTMLLIElement {
+  return h("li", { role: "option", "aria-selected": String(i === sel), class: i === sel ? "sel" : "", onclick: () => { sel = i; void finish(i); } },
+    h("i", { class: `w-box ${habit ? "round" : ""}` }, ic("check", 12)),
+    h("span", {}, name),
+    sub && h("small", { class: late ? "late" : "" }, sub));
 }
 
 /** "Overdue, School › Math": when it is due, and its bucket unless that is the one shown. */
@@ -64,13 +60,11 @@ function paint(): void {
   const all = items();
   sel = Math.min(sel, Math.max(all.length - 1, 0));
   now.textContent = v.locked_in ? (v.current ?? bucketLabel(v.bucket)) : bucketLabel(v.bucket);
-  if (v.next.length) now.textContent += `, ${v.next.length} open`;
-  now.classList.remove("idle");
-  keys.textContent = "↑↓ Enter: done, Tab: bucket";
+  open.textContent = v.next.length ? `${v.next.length} open` : "";
   if (all.length) {
     list.replaceChildren(...all.map((it, i) => "task" in it
-      ? row(`☐ ${it.task.text}`, taskSub(it.task, v), i === sel, !!it.task.due && it.task.due < v.date)
-      : row(`○ ${it.habit.name}`, "habit", i === sel)));
+      ? row(i, it.task.text, taskSub(it.task, v), !!it.task.due && it.task.due < v.date)
+      : row(i, it.habit.name, "Habit", false, true)));
   } else {
     list.replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing open here. Nice." }));
   }
@@ -82,6 +76,7 @@ async function load(): Promise<void> {
     view = await invoke<CurrentView>("current_view");
   } catch (err) {
     now.textContent = String(err);
+    open.textContent = "";
     view = null;
     list.replaceChildren();
     return;
@@ -92,22 +87,34 @@ async function load(): Promise<void> {
 async function check(it: Item, done: boolean): Promise<void> {
   try {
     if ("task" in it) {
-      // The window reloads on the focus-changed event the command sends.
       await invoke("current_done", { line: it.task.line, rawText: it.task.raw_text, bucket: it.task.bucket || null, done });
     } else {
       await invoke("set_habit", { date: view!.date, name: it.habit.name, done });
-      await load();
     }
+    await load();
   } catch (err) {
+    paint();
     now.textContent = String(err);
   }
+}
+
+/** Check off the item at `i`, once: a second click while the first is saving would hit the next one. */
+let saving = false;
+async function finish(i: number): Promise<void> {
+  const it = items()[i];
+  if (!it || saving) return;
+  saving = true;
+  lastDone = it;
+  list.children[i]?.classList.add("did");
+  await check(it, true);
+  saving = false;
 }
 
 function pickBucket(): void {
   if (!view) return;
   picking = true;
   openBucketTree({
-    anchor: document.querySelector(".note-head")!,
+    anchor: document.querySelector(".w-top")!,
     buckets: view.buckets,
     current: view.bucket,
     allowNone: true,
@@ -136,11 +143,7 @@ document.addEventListener("keydown", async (e) => {
     return check(it, false);
   }
   if (e.key !== "Enter") return;
-  const it = all[sel];
-  if (it) {
-    lastDone = it;
-    await check(it, true);
-  }
+  await finish(sel);
 });
 
 window.__TAURI__.event.listen("focus-changed", () => void load());

@@ -138,6 +138,12 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   - the **count pop-up** (`ui/countpop.html`), which shows a counter's new value after its shortcut and
     lets clicks through.
 
+  All six share one look: a style (`window_style`) and a background per window
+  (`window_backgrounds`, only the ones the user picked; the rest follow the style). Their windows are
+  transparent and the page draws the rounded shape. With a glass background, Windows also blurs what is
+  behind the timer, the Now window and the drift card (`blur_behind`). The other three are smaller than
+  their windows, so they are tinted more instead. Linux has no blur, so glass is a plain ground there.
+
   The dashboard, the pill and the pop-out timer all show today's total when counting up (issue #71).
   The minutes already logged come from Rust; `logged-today` tells the small windows when they change.
 
@@ -200,9 +206,12 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
 - **What's new ships inside the app** (`src/notes.ts`), so it works offline. settings.json keeps
-  `notes_seen`: the version first installed, or the last one whose page was closed. The page opens when
-  that is older than the version the notes are for. A settings file from before 0.7 has no such
-  value, so everyone who updates sees it, and a first install does not.
+  `notes_seen`, and the page opens when that differs from `NOTES` in `main.rs`. A first install starts
+  with it, so only people who update see the page. Change `NOTES` whenever there are new notes. Only the
+  page's own buttons mark it read: a click beside it does nothing and Esc puts it away until the next
+  start (issue #86).
+- **The logo follows the date.** From December 1 to January 7 the taskbar button and the tray icon wear
+  snow (`set_logo`, checked every hour). The exe, the installer and shortcuts keep the everyday one.
 - **Calendar feeds are the other network use.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
@@ -219,14 +228,15 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
   due picker), `confirm` (delete, stop and reset questions), `bucket-tree` (the shared bucket
   picker), `toast`, `motion` (FLIP moves, press feedback, `swapRender`) `drag`
-  (the pointer drag engine, which calls back to commit), `paintings` (the four pictures' colours) and
-  `glass` (see below).
+  (the pointer drag engine, which calls back to commit), `paintings` (the four pictures' colours),
+  `glass` (see below), and for the small windows `backgrounds` (styles, backgrounds and their colours),
+  `sky` (draws them), `dress` (puts the colours on an element) and `small` (runs one window's look).
 - `shelf.ts` arranges the main screen: how the height is shared, the handle, the header buttons,
   pinned and open panels, and the layout choices.
 - `tiles/` has one file per part (`hero`, `habits`, `tasks*`, `calendar`, `eventsTile`, `counter`,
   `rhythm`, `sessions`, `consistency`); `history.ts` caches `habit_history` and redraws the parts that
   show it (`redrawn`) when it arrives.
-- `settings.ts` is the drawer and `welcome.ts` the first-run and missing-folder screens.
+- `settings.ts` is the Settings pane, one group at a time, and `welcome.ts` the first-run and missing-folder screens.
 - `theme.ts` applies mode, painting, accent and motion to every window, including the pop-out
   timer and the drift card. The accent can be any colour, so text never uses it directly:
   `--accent-text` is the accent moved toward black or white until it reads at 4.5:1.
@@ -243,6 +253,9 @@ then a refracting pane under every element with `data-glass`, whose box and corn
 frame. It draws at 30 frames a second while Narai is the window in use, at full rate for a moment after
 input, and not at all otherwise or with motion set to Subtle or Off. A lost graphics context is rebuilt;
 with no WebGL the panes are plain translucent boxes.
+
+The small windows draw their background only when something changes, and move it only while the window is
+in use or under the mouse: the pill and the timer are on screen all day.
 
 The clock never re-renders the page: `show()` anchors the end time when a fresh screen arrives and
 only the clock text updates every 250 ms. Motion level comes from `html[data-motion]`.

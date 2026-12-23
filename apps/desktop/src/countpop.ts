@@ -1,6 +1,6 @@
 // The count pop-up: a counter's new count after a shortcut press, shown for a few seconds in a
 // click-through window. Rust sends one payload per press; each restarts the fade in place.
-import "./theme.js";
+import "./ui/small.js";
 
 interface Count {
   name: string;
@@ -25,7 +25,7 @@ function show(c: Count): void {
   box.classList.toggle("err", !!c.error);
   name.textContent = c.error ? (c.name ? `${c.name}: ${c.error}` : c.error) : c.name;
   num.textContent = c.error ? "" : (c.count ?? "");
-  of.textContent = c.error ? "" : [c.target ? `/ ${c.target}` : "", c.unit ?? ""].filter(Boolean).join(" ");
+  of.textContent = c.error ? "" : [c.target ? `of ${c.target}` : "", c.unit ?? ""].filter(Boolean).join(" ");
   // Remove, force a reflow, add: the only way to restart a CSS animation on a rapid press.
   for (const el of [box, num]) el.classList.remove(el === box ? "show" : "pulse");
   void box.offsetWidth;

@@ -1,4 +1,5 @@
 // The shapes Rust sends. Mirrors `Screen` in src-tauri/src/main.rs and `TodayView` in keel-core.
+import type { StyleId, WinId } from "./ui/backgrounds.js";
 import type { PaintingId } from "./ui/paintings.js";
 
 export type IsoDate = string;
@@ -86,8 +87,6 @@ export interface CutOff {
 
 export interface Prefs {
   interrupted_sessions: CutOff[];
-  /** The version whose What's new page was closed last; "" before 0.7. */
-  notes_seen: string;
   shelf: Shelf;
   /** Habit slugs in the user's order. */
   habit_order: string[];
@@ -104,6 +103,7 @@ export interface Prefs {
   default_due: "none" | "today";
   mode: "system" | "light" | "dark";
   painting: PaintingId;
+  window_style: StyleId;
   accent: string;
   motion: "system" | "full" | "subtle" | "off";
   toasts: "stack" | "pill" | "top";
@@ -160,6 +160,10 @@ export interface TodayScreen {
   focus: Focus | null;
   prefs: Prefs;
   drift_available: boolean;
+  /** The What's new page has not been read yet. */
+  notes_new: boolean;
+  /** The background of each small window. */
+  backgrounds: Record<WinId, string>;
 }
 
 export type Screen =

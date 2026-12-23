@@ -1,18 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="skin" data-win="now">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Narai now</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="windows.css" />
     <script type="module" src="js/current.js"></script>
   </head>
-  <body class="note">
-    <header class="note-head" data-tauri-drag-region>
-      <span data-tauri-drag-region>Now</span>
-      <span class="note-keys" data-tauri-drag-region>↑↓ · Enter done · Esc</span>
-    </header>
-    <p id="now" class="note-now"></p>
-    <ul id="list" class="note-list" role="listbox" aria-label="Next tasks"></ul>
+  <body>
+    <main class="w w-now">
+      <canvas class="w-bg" aria-hidden="true"></canvas>
+      <div class="w-in">
+        <header class="w-top" data-tauri-drag-region>
+          <h1 id="now" data-tauri-drag-region></h1>
+          <span id="open" data-tauri-drag-region></span>
+        </header>
+        <div class="w-low">
+          <ul id="list" role="listbox" aria-label="Next tasks"></ul>
+          <p id="keys" class="w-keys">Up and down to move, Enter when done, Tab for the bucket</p>
+        </div>
+      </div>
+    </main>
   </body>
 </html>

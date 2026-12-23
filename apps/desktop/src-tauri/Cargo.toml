@@ -28,7 +28,7 @@ ureq = { version = "=3.4.3", default-features = false, features = ["rustls"] }
 
 # Read-only probes for lock-ins: whole-PC idle time and the front window's title.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 # The same probes on Linux: idle time over D-Bus (zbus is already in the tree via the
 # notification and single-instance plugins), the front window's title over X11.

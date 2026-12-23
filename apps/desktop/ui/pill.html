@@ -1,19 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="skin" data-win="pill">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Narai pill</title>
     <link rel="stylesheet" href="style.css" />
-    <link rel="stylesheet" href="pill.css" />
+    <link rel="stylesheet" href="windows.css" />
     <script type="module" src="js/pill.js"></script>
   </head>
-  <body class="pill-page" data-tauri-drag-region="deep">
-    <main id="pill">
-      <div class="body">
-        <span id="pill-time" role="timer">--:--</span>
-        <span id="pill-bucket" hidden></span>
-        <button id="pill-btn" aria-label="Pause" hidden></button>
+  <body data-tauri-drag-region="deep">
+    <main id="pill" class="w w-pill">
+      <canvas class="w-bg" aria-hidden="true"></canvas>
+      <div class="w-in">
+        <span id="pill-time" class="w-top" role="timer">--:--</span>
+        <span id="pill-low" class="w-low" hidden>
+          <span id="pill-bucket" hidden></span>
+          <button id="pill-btn" class="w-ib" type="button" aria-label="Pause"></button>
+        </span>
       </div>
       <i id="pill-bar" hidden></i>
     </main>

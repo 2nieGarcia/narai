@@ -1,9 +1,10 @@
 // The What's new page: opens once after an update, and again from Settings. It ships with the app,
-// so it needs no internet. `notes_seen` in the settings says which version's page was closed last.
+// so it needs no internet. Rust knows whether it was read (`NOTES` in main.rs): only its own buttons
+// mark it read, a click beside it does nothing, and Esc puts it away until the next start (#86).
 import { invoke, onFreshScreen, render, view } from "./app.js";
 import { h, ic } from "./ui/dom.js";
 
-/** The version these notes are for. Change it together with NOTES; a release without notes leaves both. */
+/** The version these notes are for. New notes also need a new `NOTES` in main.rs, or nobody sees them. */
 const NOTES_FOR = "0.7.0";
 
 const LETTER = [
@@ -18,6 +19,10 @@ const NOTES: [string, string[]][] = [
     "Habits show this week as boxes. Press Habits to see the whole month. From ten habits on, finished ones fold away, and Edit puts them in the order you want.",
     "Every bucket has its own colour on the task board.",
     "Counters sit in one row that scrolls sideways.",
+    "Settings is now one pane of glass in the middle of the screen, with a list of its groups on the left.",
+    "The pop-out timer, the pill, the Now window, quick add, the drift card and the count pop-up have a new look too. Choose one of six styles in Settings, under Small windows.",
+    "Each small window can have its own background: a painting, falling snow, clear or frosted glass, a night sky, northern lights, ink in water, paper or a plain colour.",
+    "Narai has a new logo, an N written with one brush. It wears snow from December 1 to January 7.",
     "Calendar, Time and Year open from the header. Pin one beside the clock, or hide it. Time has a new chart of your last seven days.",
     "Layout moves the clock, the sheet and the habits, and has four arrangements to start from. It replaces the old card grid, so your screen starts fresh this once.",
     "The painting stands still while you work in another window.",
@@ -38,7 +43,7 @@ const NOTES: [string, string[]][] = [
     "Time while your PC is asleep no longer counts as focus time.",
     "The first setup has four steps instead of eight, and offers an 8-hour goal.",
     "Each task column scrolls by itself, and the four task views are in one View menu.",
-    "The Now window lists every open task, overdue and soonest first.",
+    "The Now window lists every open task, overdue and soonest first, and a click checks one off.",
     "Quick add tells you when a /word is not a bucket or a day.",
     "Counters always show the box for typing an amount, and have a menu for shortcuts and editing.",
     "Today in the calendar brings you back to this month.",
@@ -62,12 +67,15 @@ const NOTES: [string, string[]][] = [
 ];
 
 export function openNotes(): void {
-  const close = (): void => {
+  const later = (): void => {
     view.dialog = null;
     render();
+  };
+  const close = (): void => {
+    later();
     void invoke("notes_read").catch(() => undefined); // not saved: the page opens once more, nothing lost
   };
-  const box = h("div", { class: "dialog notes", role: "dialog", "aria-modal": "true", "aria-labelledby": "notes-title", tabindex: "-1", "data-keep": "notes", onkeydown: (e) => e.key === "Escape" && close() },
+  const box = h("div", { class: "dialog notes", role: "dialog", "aria-modal": "true", "aria-labelledby": "notes-title", tabindex: "-1", "data-keep": "notes", onkeydown: (e) => e.key === "Escape" && later() },
     h("header", {},
       h("h2", { id: "notes-title" }, "Merry Christmas"),
       h("button", { class: "btn icon", type: "button", "aria-label": "Close", onclick: close }, ic("x"))),
@@ -76,17 +84,17 @@ export function openNotes(): void {
     NOTES.map(([title, items]) => h("section", {}, h("h3", {}, title), h("ul", {}, items.map((i) => h("li", {}, i))))),
     h("footer", {}, h("button", { class: "btn accent", type: "button", onclick: close }, "Done")));
   view.drawer = false;
-  view.dialog = [h("div", { class: "scrim", onclick: close }), box];
+  view.dialog = [h("div", { class: "scrim" }), box];
   render();
   queueMicrotask(() => box.focus()); // the page itself, so the arrow keys scroll it
 }
 
-/** Show the page once to someone who last read an older one. A first install starts with nothing to read. */
+/** Show the page to someone who has not read it. A first install starts with nothing to read. */
 export function initNotes(): void {
   let asked = false;
   onFreshScreen((s) => {
     if (asked) return;
     asked = true;
-    if (s.prefs.notes_seen.localeCompare(NOTES_FOR, "en", { numeric: true }) < 0) openNotes();
+    if (s.notes_new) openNotes();
   });
 }

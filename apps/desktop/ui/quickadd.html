@@ -1,23 +1,28 @@
 <!doctype html>
-<html lang="en" class="qa">
+<html lang="en" class="skin" data-win="quick">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Quick add</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="windows.css" />
     <script type="module" src="js/quickadd.js"></script>
   </head>
-  <body class="qa">
+  <body>
     <div id="list" class="qa-list" role="listbox" hidden></div>
-    <main class="qa-pill">
-      <span class="qa-plus" aria-hidden="true">+</span>
-      <span class="qa-field">
-        <span id="ghost" class="qa-ghost" aria-hidden="true"></span>
-        <input id="text" type="text" autocomplete="off" spellcheck="false" aria-label="New task"
-          placeholder="Add a task   type / for commands" />
-      </span>
-      <span id="due" class="qa-chip qa-due" hidden></span>
-      <span id="bucket" class="qa-chip" aria-live="polite"></span>
+    <main class="w w-quick">
+      <canvas class="w-bg" aria-hidden="true"></canvas>
+      <div class="w-in">
+        <div class="w-top qa-field">
+          <span id="ghost" class="qa-ghost" aria-hidden="true"></span>
+          <input id="text" type="text" autocomplete="off" spellcheck="false" aria-label="New task"
+            placeholder="Add a task, or type / for commands" />
+        </div>
+        <div class="w-low">
+          <p class="qa-goes"><b id="bucket" aria-live="polite"></b><span id="due" hidden></span></p>
+          <p class="w-keys">Enter to add, Tab for the bucket, Esc to close</p>
+        </div>
+      </div>
     </main>
   </body>
 </html>

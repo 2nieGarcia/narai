@@ -1,6 +1,7 @@
 // The floating pill: the lock-in clock in a small always-on-top window, with play and pause.
 // The session lives in Rust; this page shows it and follows `focus-changed` like the pop-out timer.
-import "./theme.js";
+import { ic } from "./ui/dom.js";
+import "./ui/small.js";
 
 interface Focus {
   bucket: string | null;
@@ -14,6 +15,7 @@ interface Focus {
 const time = document.getElementById("pill-time")!;
 const btn = document.getElementById("pill-btn") as HTMLButtonElement;
 const bar = document.getElementById("pill-bar")!;
+const low = document.getElementById("pill-low")!;
 let focus: Focus | null = null;
 /** When the clock hits zero, in this page's clock; reset on every answer from Rust. */
 let endsAt = 0;
@@ -47,9 +49,9 @@ function paint(): void {
   bucketEl.textContent = f && f.bucket !== null ? (f.bucket ? f.bucket.replaceAll("/", " › ") : "Tasks") : "";
   if (!f) {
     time.textContent = "--:--";
-    time.className = "idle";
+    time.classList.remove("paused");
     time.title = "";
-    btn.hidden = true;
+    low.hidden = true;
     bar.hidden = true;
     return;
   }
@@ -60,12 +62,14 @@ function paint(): void {
   // Count-down rounds up; count-up rounds down, as the dashboard does.
   time.textContent = down ? clock(left, Math.ceil) : clock(logged * 60000 + elapsed, Math.floor);
   time.title = down ? "Time left" : "Total today";
-  time.className = pausedNow ? "paused" : "";
-  btn.hidden = false;
-  btn.textContent = pausedNow ? "▶" : "❚❚";
-  btn.ariaLabel = pausedNow ? "Resume" : "Pause";
+  time.classList.toggle("paused", pausedNow);
+  low.hidden = false;
+  const does = pausedNow ? "Resume" : "Pause";
+  // Swapped only when it changes: a new icon under the mouse would lose the click.
+  if (btn.ariaLabel !== does || !btn.firstChild) btn.replaceChildren(ic(pausedNow ? "play" : "pause", 14));
+  btn.ariaLabel = does;
+  btn.title = does;
   bar.hidden = !down;
-  bar.className = pausedNow ? "paused" : "";
   if (down) bar.style.width = `${Math.min(100, (elapsed / (f.planned_minutes! * 60000)) * 100)}%`;
 }
 
