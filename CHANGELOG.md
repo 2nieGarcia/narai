@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Falling snow is smooth. It used to move about 15 times a second on the main screen and 25 in the small windows.
+
 ## 0.7.0 beta — December 2026
 
 Merry Christmas, and thank you for using Narai. This is the biggest update so far: a new look

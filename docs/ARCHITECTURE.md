@@ -250,7 +250,7 @@ when the choice is saved.
 
 The painting and the glass are one WebGL canvas behind the page. It draws the painting into a texture,
 then a refracting pane under every element with `data-glass`, whose box and corner radius it reads each
-frame. It draws at 30 frames a second while Narai is the window in use, at full rate for a moment after
+frame. It draws at 30 frames a second (55 to 80 while it snows, or 30 on a PC that cannot keep up) while Narai is the window in use, at full rate for a moment after
 input, and not at all otherwise or with motion set to Subtle or Off. A lost graphics context is rebuilt;
 with no WebGL the panes are plain translucent boxes.
 

@@ -1,10 +1,15 @@
-// The painting behind the main screen and the glass over it, drawn by WebGL in two passes: the
-// painting into a texture, then every [data-glass] element as a thick pane that bends the painting
-// at its edge and frosts it in the middle. Without WebGL the panes are plain translucent boxes.
+// The painting behind the main screen and the glass over it, drawn by WebGL in three passes: the
+// hills into a texture, the snow over them into a second one, then every [data-glass] element as a
+// thick pane that bends the painting at its edge and frosts it in the middle. The hills are the
+// costly pass and barely move, so they repaint seldom while the snow falls smoothly. Without WebGL
+// the panes are plain translucent boxes.
 import { motion } from "./motion.js";
 import { paintingOf } from "./paintings.js";
 
 const MAX_PANES = 6;
+/** Least ms between frames: snow at 55 to 80 a second on any screen, mist alone (or a slow PC) at 30. */
+const SMOOTH = 11.5;
+const CALM = 31;
 const NOISE = `
 float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -16,7 +21,7 @@ in vec2 p;out vec2 u;void main(){u=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
 
 const PAINTING = `#version 300 es
 precision highp float;in vec2 u;out vec4 o;
-uniform vec2 r;uniform float t,range,hz,amp,snow;uniform vec3 c[5];uniform sampler2D yr;${NOISE}
+uniform vec2 r;uniform float t,range,hz,amp;uniform vec3 c[4];uniform sampler2D yr;${NOISE}
 void main(){
   float as=r.x/r.y;vec2 p=vec2((u.x-.5)*as,u.y);
   float m=fb(vec2(p.x*1.3+t*.012,p.y*2.6-t*.006));
@@ -34,10 +39,17 @@ void main(){
       a=mix(a,mix(c[2],c[3],f),e*mix(1.,mix(.2,.75,f),smoothstep(0.,.2,y-u.y)));}
     a=mix(a,c[1],smoothstep(.5,.8,fb(vec2(p.x*.9-t*.02,p.y*4.+2.)))*.35*smoothstep(0.,.25,hz+.1-abs(u.y-hz*.6)*1.6));
   }
+  o=vec4(a,1.);}`;
+
+const SNOW = `#version 300 es
+precision highp float;in vec2 u;out vec4 o;
+uniform vec2 r;uniform float t,snow;uniform vec3 white;uniform sampler2D s;${NOISE}
+void main(){
+  vec2 p=vec2((u.x-.5)*r.x/r.y,u.y);vec3 a=texture(s,u).rgb;
   if(snow>0.)for(int i=0;i<3;i++){float k=9.+float(i)*7.;
     vec2 g=vec2(p.x*k+sin(t*.3+float(i))*.6,u.y*k+t*(.35+.12*float(i))),id=floor(g);float q=h(id+float(i)*17.);
     vec2 z=fract(g)-.5-(vec2(q,h(id+3.))-.5)*.7;
-    a=mix(a,c[4],smoothstep(.075,.02,length(z))*step(.72,q)*snow*.85);}
+    a=mix(a,white,smoothstep(.075,.02,length(z))*step(.72,q)*snow*.85);}
   o=vec4(a,1.);}`;
 
 const GLASS = `#version 300 es
@@ -106,7 +118,8 @@ export function startGlass(): void {
     gl.linkProgram(pr);
     return [pr, Object.fromEntries(names.map((k) => [k, gl.getUniformLocation(pr, k)]))];
   };
-  const [paintP, A] = program(PAINTING, ["r", "t", "range", "hz", "amp", "snow", "c", "yr"]);
+  const [paintP, A] = program(PAINTING, ["r", "t", "range", "hz", "amp", "c", "yr"]);
+  const [snowP, C] = program(SNOW, ["r", "t", "snow", "white", "s"]);
   const [glassP, B] = program(GLASS, ["r", "bx", "tint", "rd", "s"]);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -119,7 +132,9 @@ export function startGlass(): void {
     return x;
   };
   const yearTex = texture(gl.LINEAR);
+  const hills = texture(gl.LINEAR);
   const pic = texture(gl.LINEAR_MIPMAP_LINEAR);
+  const hillsTarget = gl.createFramebuffer();
   const target = gl.createFramebuffer();
 
   let W = 0;
@@ -127,6 +142,11 @@ export function startGlass(): void {
   let time = 20;
   let last = 0;
   let tick = 0;
+  /** When the hills were last painted. */
+  let painted = -Infinity;
+  /** Average time between frames, and the shortest one allowed while it snows. */
+  let pace = 0;
+  let gap = SMOOTH;
   let busy = 0;
   let running = false;
   let dead = false;
@@ -152,11 +172,13 @@ export function startGlass(): void {
     if (w === W && h === H) return;
     W = cv.width = w;
     H = cv.height = h;
-    gl.bindTexture(gl.TEXTURE_2D, pic);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pic, 0);
-    tick = 0;
+    for (const [tex, fb] of [[hills, hillsTarget], [pic, target]] as const) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    }
+    painted = -Infinity;
   };
   const paint = (v: number[], range: boolean): void => {
     if (year !== sky.year && sky.year) {
@@ -165,16 +187,27 @@ export function startGlass(): void {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 52, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, year);
     }
     gl.useProgram(paintP);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, hillsTarget);
     gl.viewport(0, 0, W, H);
     gl.uniform2f(A.r ?? null, W, H);
     gl.uniform1f(A.t ?? null, time);
     gl.uniform1f(A.range ?? null, range && year ? 1 : 0);
     gl.uniform1f(A.hz ?? null, v[15] ?? 0);
     gl.uniform1f(A.amp ?? null, v[16] ?? 0);
-    gl.uniform1f(A.snow ?? null, v[17] ?? 0);
-    gl.uniform3fv(A.c ?? null, v.slice(0, 15));
+    gl.uniform3fv(A.c ?? null, v.slice(0, 12));
     gl.bindTexture(gl.TEXTURE_2D, yearTex);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  /** The hills with the snow over them, as the glass will see them. */
+  const letItSnow = (v: number[]): void => {
+    gl.useProgram(snowP);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.viewport(0, 0, W, H);
+    gl.uniform2f(C.r ?? null, W, H);
+    gl.uniform1f(C.t ?? null, time);
+    gl.uniform1f(C.snow ?? null, v[17] ?? 0);
+    gl.uniform3fv(C.white ?? null, v.slice(12, 15));
+    gl.bindTexture(gl.TEXTURE_2D, hills);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindTexture(gl.TEXTURE_2D, pic);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -209,7 +242,12 @@ export function startGlass(): void {
       return;
     }
     requestAnimationFrame(loop);
-    if (!live && ts - last < 31) return; // 30 frames a second is plenty for falling snow
+    const snowing = (now?.[17] ?? 0) > 0.01;
+    if (!live && ts - last < (snowing ? gap : CALM)) return;
+    if (!live && snowing && gap === SMOOTH && ts - last < 200) {
+      pace += (ts - last - pace) * 0.03;
+      if (pace > 24) gap = CALM; // this PC cannot keep up: an even 30 looks better than a ragged 40
+    }
     const dt = Math.min(0.05, (ts - last) / 1000 || 0);
     last = ts;
     const g = goal();
@@ -219,7 +257,12 @@ export function startGlass(): void {
       now = now.map((v, i) => v + ((g.v[i] ?? 0) - v) * Math.min(1, dt * 3));
     }
     size();
-    if (tick++ % 2 === 0) paint(now, g.range);
+    const due = painted < 0 || (live ? tick++ % 2 === 0 : ts - painted > 60);
+    if (due) {
+      paint(now, g.range);
+      painted = ts;
+    }
+    if (due || snowing) letItSnow(now);
     panes(g.tint);
   };
   kick = () => {
