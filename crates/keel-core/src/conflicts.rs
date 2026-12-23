@@ -8,6 +8,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::tasks::parse_tasks;
+use crate::text::split_lines;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConflictSource {
     Syncthing,
@@ -85,4 +88,44 @@ pub fn detect_conflict(file_name: &str, in_daily_dir: bool) -> Option<ConflictFi
 
 pub fn is_conflict_file(file_name: &str, in_daily_dir: bool) -> bool {
     detect_conflict(file_name, in_daily_dir).is_some()
+}
+
+/// A Windows computer name: 1 to 15 letters, digits and hyphens, and never digits alone.
+fn is_device_name(s: &str) -> bool {
+    (1..=15).contains(&s.len())
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The names `stem` could be a copy of if the rest of it is a computer's name: "Work-MY-PC" gives
+/// "Work" and "Work-MY". The name proves nothing ("Work-Home" is a fine bucket), so the caller also
+/// compares what is inside.
+pub fn possible_originals(stem: &str) -> impl Iterator<Item = &str> {
+    stem.match_indices('-')
+        .map(|(i, _)| (&stem[..i], &stem[i + 1..]))
+        .filter(|(name, device)| !name.is_empty() && is_device_name(device))
+        .map(|(name, _)| name)
+}
+
+/// Whether a task file is a copy of `original`: the same first heading, which Narai sets to the
+/// bucket's own name, and more than half of its tasks.
+pub fn is_task_copy(text: &str, original: &str) -> bool {
+    let heading = |t: &str| {
+        let doc = split_lines(t);
+        let line = doc.lines.iter().find(|l| !l.text.trim().is_empty())?;
+        line.text.strip_prefix("# ").map(|h| h.trim().to_string())
+    };
+    let Some(title) = heading(text) else {
+        return false;
+    };
+    if heading(original) != Some(title) {
+        return false;
+    }
+    let theirs = parse_tasks(original);
+    let mine = parse_tasks(text);
+    let shared = mine
+        .iter()
+        .filter(|t| theirs.iter().any(|o| o.raw_text == t.raw_text))
+        .count();
+    shared * 2 > mine.len()
 }

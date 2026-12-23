@@ -185,7 +185,9 @@ An optional `Focus` section logs lock-in sessions, one list item per session:
   label). Lines with no start remain valid. Any other line in the section
   is preserved and not counted.
 - The start is a display-only hint, never used for matching and never an instant (section 6). A session is written once, when it
-  ends, to the file for the day it ended, so a past day is never written.
+  ends, to the file for the day it ended, so a past day is never written. The one exception is a session
+  that could not be written then (the folder was away, or the app was killed): it is added later to the
+  day it ended, unless that day already has a session with the same start and label.
 
 ### Counters
 
@@ -398,8 +400,15 @@ and **never delete them automatically**:
 | OneDrive | `<name>-<DEVICE>.md` |
 | Nextcloud | `<name> (conflicted copy <date>).md` |
 
-A OneDrive copy looks like a name a user could choose. In `daily/` any `<DEVICE>` is a copy; elsewhere
-only a default Windows computer name is, such as `tasks-DESKTOP-4F7K2QX.md`.
+A OneDrive copy looks like a name a user could choose. In `daily/` any `<DEVICE>` is a copy, and
+everywhere a default Windows computer name is, such as `tasks-DESKTOP-4F7K2QX.md`. Any other
+`<DEVICE>` (1 to 15 letters, digits and hyphens, not digits alone) is a copy only when `<name>.md` is
+beside it and the content agrees:
+
+- a habit or counter file: both have the same `name`;
+- a task file: both start with the same `# ` heading, and more than half of the copy's tasks are also
+  in `<name>.md`. A bucket's file starts with its own name (section 5.1), so a `Work-Home` bucket is
+  not a copy of `Work`, whatever tasks they share.
 
 Conflict copies are never parsed as vault content.
 

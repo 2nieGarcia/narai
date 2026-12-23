@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use chrono::{NaiveDateTime, Timelike};
 
-use keel_core::conflicts::detect_conflict;
+use keel_core::conflicts::{detect_conflict, is_task_copy, possible_originals};
 use keel_core::counters::parse_counter;
 use keel_core::daily::parse_daily;
 use keel_core::dates::{NaiveDate, parse_iso_date};
@@ -179,6 +179,17 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
         }
     }
 
+    let known: Vec<_> = (s.vault.habits.iter())
+        .map(|h| (h.slug.clone(), h.name.clone()))
+        .collect();
+    s.vault.habits.retain(|h| {
+        let copy = is_named_copy(&h.slug, &h.name, &known);
+        if copy {
+            s.conflicts.push(format!("habits/{}.md", h.slug));
+        }
+        !copy
+    });
+
     // A missing counters/ folder is fine: it simply means no counters yet (spec section 3.1).
     for (name, path) in md_files(&root.join("counters"))? {
         let rel = format!("counters/{name}");
@@ -203,6 +214,17 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
         }
     }
 
+    let known: Vec<_> = (s.vault.counters.iter())
+        .map(|c| (c.slug.clone(), c.name.clone()))
+        .collect();
+    s.vault.counters.retain(|c| {
+        let copy = is_named_copy(&c.slug, &c.name, &known);
+        if copy {
+            s.conflicts.push(format!("counters/{}.md", c.slug));
+        }
+        !copy
+    });
+
     for (name, path) in md_files(&root.join("daily"))? {
         let rel = format!("daily/{name}");
         if detect_conflict(&name, true).is_some() {
@@ -224,9 +246,12 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
     }
 
     // The root may be a whole Obsidian vault: only conflict copies of our own files concern us.
-    for (name, _) in md_files(root)? {
+    for (name, path) in md_files(root)? {
         let original = detect_conflict(&name, false).and_then(|c| c.original_name);
-        if matches!(original.as_deref(), Some("tasks.md" | "habits.config.md")) {
+        if matches!(original.as_deref(), Some("tasks.md" | "habits.config.md"))
+            || (name.starts_with("tasks-")
+                && matches!(read_text(&path), Read::Text(text) if copies_a_task_file(root, &name, &text)))
+        {
             s.conflicts.push(name);
         }
     }
@@ -265,6 +290,19 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
     }
 
     Ok(s)
+}
+
+/// A habit or counter with the name of the one its file would be a copy of (spec section 10).
+fn is_named_copy(slug: &str, name: &str, known: &[(String, String)]) -> bool {
+    possible_originals(slug).any(|o| known.iter().any(|(s, n)| s == o && n == name))
+}
+
+/// `text`, read from `dir`/`name`, is another device's copy of a task file beside it.
+fn copies_a_task_file(dir: &Path, name: &str, text: &str) -> bool {
+    let stem = name.strip_suffix(".md").unwrap_or(name);
+    possible_originals(stem).any(|o| {
+        matches!(read_text(&dir.join(format!("{o}.md"))), Read::Text(original) if is_task_copy(text, &original))
+    })
 }
 
 const MAX_BUCKET_DEPTH: usize = 32;
@@ -310,6 +348,9 @@ fn walk_buckets(
             match read_text(&entry.path()) {
                 Read::Missing => {}
                 Read::Unreadable => s.unreadable.push(file_rel),
+                Read::Text(text) if copies_a_task_file(dir, &name, &text) => {
+                    s.conflicts.push(file_rel);
+                }
                 Read::Text(text) => {
                     let bucket = path_rel.strip_suffix(".md").unwrap_or(&path_rel);
                     buckets.insert(bucket.to_string());
