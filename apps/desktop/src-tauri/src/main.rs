@@ -9,6 +9,7 @@ mod focus;
 mod popout;
 mod update;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,7 +21,7 @@ use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::counters;
 use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
-    NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
+    Datelike, NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
@@ -41,7 +42,9 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Names the What's new page (src/notes.ts). Change it whenever the page should open again; it is not
+/// the version, because 0.7.0 went out twice and the first one lost its page to a stray click (#86).
+const NOTES: &str = "0.7.0.1";
 const TASKS_FILE: &str = "# Tasks\n";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
@@ -101,6 +104,12 @@ struct Settings {
     /// The picture behind the glass: one of `PAINTINGS`.
     #[serde(deserialize_with = "painting_or_default")]
     painting: String,
+    /// How the small windows look: a name in `STYLES`.
+    #[serde(deserialize_with = "style_or_default")]
+    window_style: String,
+    /// Backgrounds picked for single small windows, `WINDOWS` name to `BACKGROUNDS` name. A window
+    /// missing here takes the one of its style.
+    window_backgrounds: BTreeMap<String, String>,
     /// "#rrggbb" (lowercase), "mono", or "painting" to take the painting's own colour.
     #[serde(deserialize_with = "accent_or_default")]
     accent: String,
@@ -162,8 +171,8 @@ struct Settings {
     day_start: u32,
     /// Settings were read once by a version with paintings.
     first_paint: bool,
-    /// The version first installed here, or the last one whose What's new page was closed. Empty in
-    /// files from before 0.7.
+    /// The `NOTES` of the last What's new page that was read, or of the version first installed here.
+    /// Empty in files from before 0.7.
     notes_seen: String,
     /// How the main screen is arranged. Each bad field falls back on its own.
     #[serde(deserialize_with = "shelf_or_default")]
@@ -226,6 +235,35 @@ fn one_of(value: &serde_json::Value, allowed: &[&str], what: &str) -> Result<Str
 
 const MODES: [&str; 3] = ["system", "light", "dark"];
 const PAINTINGS: [&str; 4] = ["snow", "ink", "mist", "range"];
+/// The small windows a background can be picked for.
+const WINDOWS: [&str; 6] = ["timer", "pill", "now", "quick", "drift", "count"];
+/// The looks of the small windows, each with the background it was drawn for.
+const STYLES: [(&str, &str); 6] = [
+    ("sheet", "follow"),
+    ("pane", "snowglass"),
+    ("horizon", "follow"),
+    ("studio", "lights"),
+    ("fall", "snow"),
+    ("ink", "inkw"),
+];
+/// The desktop shows through these.
+const GLASS: [&str; 3] = ["glass", "snowglass", "frost"];
+/// "follow" is the painting of the main screen. src/ui/backgrounds.ts draws them all.
+const BACKGROUNDS: [&str; 13] = [
+    "follow",
+    "snow",
+    "ink",
+    "mist",
+    "range",
+    "glass",
+    "snowglass",
+    "frost",
+    "stars",
+    "lights",
+    "inkw",
+    "paper",
+    "plain",
+];
 const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
 const TOASTS: [&str; 3] = ["stack", "pill", "top"];
 const SPOTS: [&str; 7] = [
@@ -329,6 +367,12 @@ fn mode_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::
 fn painting_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     stored(d, |v| one_of(v, &PAINTINGS, "painting"), "snow")
 }
+fn parse_style(value: &serde_json::Value) -> Result<String, String> {
+    one_of(value, &STYLES.map(|(name, _)| name), "window style")
+}
+fn style_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, parse_style, STYLES[0].0)
+}
 fn shelf_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Shelf, D::Error> {
     Ok(Shelf::from_value(&serde_json::Value::deserialize(d)?))
 }
@@ -355,6 +399,38 @@ fn in_order(habits: &mut [keel_core::vault::HabitToday], order: &[String]) {
 }
 
 impl Settings {
+    fn style_background(&self) -> &'static str {
+        STYLES
+            .iter()
+            .find(|(name, _)| *name == self.window_style)
+            .map_or(STYLES[0].1, |(_, background)| background)
+    }
+
+    /// The background of one small window: the picked one, or its style's.
+    fn background_of(&self, window: &str) -> &str {
+        self.window_backgrounds
+            .get(window)
+            .map(String::as_str)
+            .filter(|b| BACKGROUNDS.contains(b))
+            .unwrap_or(self.style_background())
+    }
+
+    fn backgrounds(&self) -> BTreeMap<&'static str, String> {
+        WINDOWS
+            .iter()
+            .map(|w| (*w, self.background_of(w).to_string()))
+            .collect()
+    }
+
+    /// Pick a background for one window. The style's own one is not kept, so it changes with the style.
+    fn pick_background(&mut self, window: &str, background: String) {
+        if background == self.style_background() {
+            self.window_backgrounds.remove(window);
+        } else {
+            self.window_backgrounds.insert(window.into(), background);
+        }
+    }
+
     /// Turn a retired `theme` into a `mode`, once.
     fn migrated(mut self) -> Self {
         // `first_paint` is absent only in files from before the paintings (0.6), so a later pick of
@@ -387,6 +463,10 @@ struct Appearance {
     painting: String,
     accent: String,
     motion: String,
+    window_style: String,
+    backgrounds: BTreeMap<&'static str, String>,
+    /// Only Windows blurs what is behind a window; elsewhere glass is a plain ground.
+    see_through: bool,
 }
 
 impl Appearance {
@@ -396,6 +476,9 @@ impl Appearance {
             painting: s.painting.clone(),
             accent: s.accent.clone(),
             motion: s.motion.clone(),
+            window_style: s.window_style.clone(),
+            backgrounds: s.backgrounds(),
+            see_through: cfg!(windows),
         }
     }
 }
@@ -442,6 +525,8 @@ impl Default for Settings {
             calendars: Vec::new(),
             mode: "system".into(),
             painting: "snow".into(),
+            window_style: STYLES[0].0.into(),
+            window_backgrounds: BTreeMap::new(),
             accent: DEFAULT_ACCENT.into(),
             motion: "system".into(),
             toasts: "stack".into(),
@@ -547,7 +632,7 @@ impl Keel {
             }
             // A first install has nothing to catch up on.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings {
-                notes_seen: VERSION.into(),
+                notes_seen: NOTES.into(),
                 ..Settings::default()
             },
             Err(_) => Settings::default(),
@@ -613,6 +698,10 @@ enum Screen {
         prefs: Box<Settings>,
         /// False on Wayland, which never shows Narai the window in front.
         drift_available: bool,
+        /// The What's new page has not been read yet.
+        notes_new: bool,
+        /// The background of each small window, by `WINDOWS` name.
+        backgrounds: BTreeMap<&'static str, String>,
     },
 }
 
@@ -658,7 +747,10 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             if known_bucket(saved.clone(), &view.buckets) != saved {
                 let _ = keel.update(|s| s.current_bucket = None);
             }
+            let prefs = keel.settings.lock().unwrap().clone();
             Screen::Today {
+                notes_new: prefs.notes_seen != NOTES,
+                backgrounds: prefs.backgrounds(),
                 vault: shown(&vault),
                 today: Box::new(view),
                 conflicts: s.conflicts,
@@ -671,7 +763,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                     .unwrap()
                     .as_ref()
                     .map(|s| s.status(Instant::now())),
-                prefs: Box::new(keel.settings.lock().unwrap().clone()),
+                prefs: Box::new(prefs),
                 drift_available: focus::drift_available(),
             }
         }
@@ -706,10 +798,10 @@ fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
     Ok((vault, snapshot))
 }
 
-/// The What's new page was closed.
+/// The What's new page was closed with one of its own buttons.
 #[tauri::command]
 fn notes_read(keel: State<Keel>) -> Result<(), String> {
-    keel.update(|s| s.notes_seen = VERSION.into())
+    keel.update(|s| s.notes_seen = NOTES.into())
 }
 
 #[tauri::command]
@@ -2181,6 +2273,49 @@ fn snap_after_drop(window: &tauri::Window) {
     });
 }
 
+/// Blur the desktop behind a see-through timer, Now window or drift card, and round the blur to the
+/// 8 px corners the page draws. The pill, quick add and the count pop-up are smaller than their
+/// windows, so a blur would show around them; the page tints them more instead.
+fn blur_behind(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use tauri::window::{Effect, EffectsBuilder};
+        use windows_sys::Win32::Graphics::Dwm::{
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
+        };
+        let key = match window.label() {
+            TIMER => "timer",
+            CURRENT => "now",
+            _ => "drift",
+        };
+        let glass = {
+            let keel = window.state::<Keel>();
+            let s = keel.settings.lock().unwrap();
+            GLASS.contains(&s.background_of(key))
+        };
+        let blur = glass.then(|| EffectsBuilder::new().effect(Effect::Blur).build());
+        let _ = window.set_effects(blur);
+        if let Ok(hwnd) = window.hwnd() {
+            let corners = if glass {
+                DWMWCP_ROUND
+            } else {
+                DWMWCP_DONOTROUND
+            };
+            // SAFETY: a live window of this process, and a pointer to a 4-byte value on this stack.
+            unsafe {
+                DwmSetWindowAttribute(
+                    hwnd.0,
+                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    (&raw const corners).cast(),
+                    4,
+                );
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 /// Labels whose window is being built right now. Two fast presses can both pass the
 /// `get_webview_window` check before either build lands; the window Tauri then loses track of
 /// can never be closed (#48). Holding a slot makes the second call a no-op.
@@ -2229,13 +2364,16 @@ async fn current_open(app: AppHandle) -> Result<(), String> {
         .always_on_top(true)
         .decorations(false)
         .skip_taskbar(true)
-        .inner_size(300.0 * scale, 260.0 * scale)
+        .transparent(true)
+        .shadow(false)
+        .inner_size(320.0 * scale, 340.0 * scale)
         .min_inner_size(220.0 * scale, 140.0 * scale)
         .center()
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
     let _ = window.set_zoom(scale);
+    blur_behind(&window);
     if let Some(saved) = saved {
         let at = popout::place(saved, &work_areas(&window));
         let _ = window.set_position(PhysicalPosition::new(at.x, at.y));
@@ -2285,12 +2423,15 @@ async fn timer_open(app: AppHandle) -> Result<(), String> {
         .title("Narai timer")
         .always_on_top(on_top)
         .decorations(false)
+        .transparent(true)
+        .shadow(false)
         .inner_size(340.0, 220.0)
         .min_inner_size(220.0, 140.0)
         .center()
         .visible(false) // `ready` shows it once painted
         .build()
         .map_err(|e| e.to_string())?;
+    blur_behind(&window);
     let saved = app.state::<Keel>().settings.lock().unwrap().timer_window;
     if let Some(saved) = saved {
         let at = popout::place(saved, &work_areas(&window));
@@ -2400,9 +2541,10 @@ async fn pill_close(app: AppHandle) {
 }
 
 const QUICKADD: &str = "quickadd";
+const DRIFT: &str = "drift";
 
-/// Quick-add pill size in logical pixels; the page draws the pill inside a transparent window.
-const QUICKADD_SIZE: (f64, f64) = (560.0, 240.0);
+/// Quick-add window size in logical pixels: the card at the bottom, and room above it for the suggestions.
+const QUICKADD_SIZE: (f64, f64) = (440.0, 420.0);
 
 /// Open the quick-add pill at the bottom of the monitor the mouse is on, above the taskbar.
 /// Async on purpose: a sync window build deadlocks on Windows.
@@ -2874,6 +3016,25 @@ fn set_preference(
                 Appearance::of(&keel.settings.lock().unwrap()),
             );
         }
+        "window_style" | "window_background" => {
+            if key == "window_style" {
+                let v = parse_style(&value)?;
+                keel.update(|s| s.window_style = v)?
+            } else {
+                let window = one_of(&value["window"], &WINDOWS, "window")?;
+                let v = one_of(&value["background"], &BACKGROUNDS, "background")?;
+                keel.update(|s| s.pick_background(&window, v))?
+            }
+            for label in [TIMER, CURRENT, DRIFT] {
+                if let Some(window) = app.get_webview_window(label) {
+                    blur_behind(&window);
+                }
+            }
+            let _ = app.emit(
+                "appearance-changed",
+                Appearance::of(&keel.settings.lock().unwrap()),
+            );
+        }
         "toasts" => {
             let v = one_of(&value, &TOASTS, "toast style")?;
             keel.update(|s| s.toasts = v)?
@@ -3021,8 +3182,8 @@ fn warn(app: &AppHandle) {
 /// A small card on top of the distraction until "Back to work". Built from the watcher thread,
 /// never from a sync command (that deadlocks on Windows).
 fn show_card(app: &AppHandle, text: &str, window_title: &str) {
-    const CARD: (f64, f64) = (420.0, 210.0);
-    if let Some(card) = app.get_webview_window("drift") {
+    const CARD: (f64, f64) = (420.0, 250.0);
+    if let Some(card) = app.get_webview_window(DRIFT) {
         let _ = card.show();
         return;
     }
@@ -3031,10 +3192,12 @@ fn show_card(app: &AppHandle, text: &str, window_title: &str) {
         serde_json::json!({ "text": text, "window": window_title })
     );
     let Ok(card) =
-        tauri::WebviewWindowBuilder::new(app, "drift", tauri::WebviewUrl::App("drift.html".into()))
+        tauri::WebviewWindowBuilder::new(app, DRIFT, tauri::WebviewUrl::App("drift.html".into()))
             .title("Narai")
             .inner_size(CARD.0, CARD.1)
             .decorations(false)
+            .transparent(true)
+            .shadow(false)
             .resizable(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -3044,6 +3207,7 @@ fn show_card(app: &AppHandle, text: &str, window_title: &str) {
     else {
         return;
     };
+    blur_behind(&card);
     // shortcut: the monitor under the mouse stands in for the distraction's monitor; switch to
     // MonitorFromWindow(GetForegroundWindow()) if the card ever lands on the wrong screen.
     let monitor = app
@@ -3064,7 +3228,7 @@ fn show_card(app: &AppHandle, text: &str, window_title: &str) {
 }
 
 fn close_card(app: &AppHandle) {
-    if let Some(card) = app.get_webview_window("drift") {
+    if let Some(card) = app.get_webview_window(DRIFT) {
         let _ = card.destroy();
     }
 }
@@ -3194,14 +3358,42 @@ fn close_hint(app: &AppHandle) {
     }
 }
 
+/// The snow-covered logo is up for Christmas and New Year, December 1 to January 7.
+fn festive(day: NaiveDate) -> bool {
+    day.month() == 12 || (day.month() == 1 && day.day() <= 7)
+}
+
+/// Put today's logo on the taskbar button and the tray icon. The installer, the shortcut and a pinned
+/// taskbar button always use the everyday one from the exe.
+fn set_logo(app: &AppHandle) {
+    let snow = festive(keel_fs::today());
+    let (large, small) = if snow {
+        (
+            tauri::include_image!("icons/festive.png"),
+            tauri::include_image!("icons/festive-tray.png"),
+        )
+    } else {
+        (
+            tauri::include_image!("icons/128x128@2x.png"),
+            tauri::include_image!("icons/tray.png"),
+        )
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_icon(large);
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_icon(Some(small));
+    }
+}
+
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Narai", true, None::<&str>)?;
     let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quickadd", "Quick add task", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Narai", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &lock_in, &quick, &quit])?;
-    TrayIconBuilder::new()
-        .icon(app.default_window_icon().cloned().expect("bundle icon"))
+    TrayIconBuilder::with_id("main")
+        .icon(tauri::include_image!("icons/tray.png"))
         .tooltip("Narai")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -3501,6 +3693,14 @@ fn main() {
                 let _ = toggle_autostart(app.handle(), true);
             }
             tray(app.handle())?;
+            let handle = app.handle().clone();
+            // Narai runs for weeks in the tray, so the date is looked at again every hour.
+            std::thread::spawn(move || {
+                loop {
+                    set_logo(&handle);
+                    std::thread::sleep(Duration::from_secs(3600));
+                }
+            });
             let failed = register_shortcuts(app.handle());
             report_shortcut_failures(app.handle(), failed);
             if app.state::<Keel>().settings.lock().unwrap().floating_timer {
@@ -3786,13 +3986,53 @@ mod tests {
         let path = dir.join("settings.json");
         let seen = |keel: &Keel| keel.settings.lock().unwrap().notes_seen.clone();
         let first = Keel::load(path.clone());
-        assert_eq!(seen(&first), VERSION);
+        assert_eq!(seen(&first), NOTES);
         first.update(|s| s.toast_seconds = 7).unwrap();
-        assert_eq!(seen(&Keel::load(path.clone())), VERSION);
+        assert_eq!(seen(&Keel::load(path.clone())), NOTES);
         // 0.6.1 wrote no such setting.
         fs::write(&path, r#"{"idle_minutes":7}"#).unwrap();
-        assert_eq!(seen(&Keel::load(path)), "");
+        assert_ne!(seen(&Keel::load(path.clone())), NOTES);
+        // The first 0.7.0 marked its page read after one stray click (#86).
+        fs::write(&path, r#"{"notes_seen":"0.7.0"}"#).unwrap();
+        assert_ne!(seen(&Keel::load(path)), NOTES);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_window_takes_its_styles_background_until_one_is_picked() {
+        let mut s = Settings::default();
+        assert_eq!(s.background_of("timer"), "follow");
+        s.window_style = "pane".into();
+        assert_eq!(s.background_of("timer"), "snowglass");
+        s.pick_background("timer", "stars".into());
+        assert_eq!(s.background_of("timer"), "stars");
+        assert_eq!(s.background_of("pill"), "snowglass");
+        s.window_style = "fall".into();
+        assert_eq!(s.background_of("timer"), "stars");
+        // Picking the style's own background follows the style again.
+        s.pick_background("timer", "snow".into());
+        s.window_style = "studio".into();
+        assert_eq!(s.background_of("timer"), "lights");
+    }
+
+    #[test]
+    fn bad_window_looks_fall_back_alone() {
+        let (s, _) = read_settings(
+            br#"{"window_style":"rain","window_backgrounds":{"timer":"pond","now":"paper"},"idle_minutes":7}"#,
+        );
+        assert_eq!(s.window_style, "sheet");
+        assert_eq!(s.background_of("timer"), "follow");
+        assert_eq!(s.background_of("now"), "paper");
+        let (s, _) = read_settings(br#"{"window_backgrounds":7,"idle_minutes":7}"#);
+        assert_eq!((s.background_of("now"), s.idle_minutes), ("follow", 7));
+    }
+
+    #[test]
+    fn the_festive_logo_is_up_from_december_to_january_7() {
+        let on = |m, d| festive(NaiveDate::from_ymd_opt(2026, m, d).unwrap());
+        assert!(!on(11, 30));
+        assert!(on(12, 1) && on(12, 25) && on(1, 1) && on(1, 7));
+        assert!(!on(1, 8) && !on(7, 1));
     }
 
     #[test]

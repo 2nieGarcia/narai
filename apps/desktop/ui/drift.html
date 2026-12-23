@@ -1,23 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="skin" data-win="drift">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Narai</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="windows.css" />
     <script type="module" src="js/drift.js"></script>
   </head>
-  <body class="drift-card" data-tauri-drag-region>
-    <div class="eyebrow" data-tauri-drag-region><i class="dot"></i>Lock-in</div>
-    <p id="text" class="q" data-tauri-drag-region></p>
-    <div id="where" class="where" data-tauri-drag-region></div>
-    <div id="ctx" class="ctx" data-tauri-drag-region hidden>
-      <span id="task" data-tauri-drag-region></span>
-      <span id="time" class="mono" data-tauri-drag-region></span>
-    </div>
-    <div class="acts">
-      <button id="back" class="btn accent" type="button">Back to work</button>
-      <button id="stop" class="btn quiet" type="button">Stop</button>
-    </div>
+  <body>
+    <main class="w w-drift" data-tauri-drag-region="deep">
+      <canvas class="w-bg" aria-hidden="true"></canvas>
+      <div class="w-in">
+        <header class="w-top">
+          <h1 id="text"></h1>
+          <p id="where"></p>
+        </header>
+        <div class="w-low">
+          <div id="ctx" hidden>
+            <p id="task"></p>
+            <p id="time"></p>
+          </div>
+          <div class="w-acts">
+            <button id="back" class="w-btn main" type="button">Back to work</button>
+            <button id="stop" class="w-btn" type="button">Stop</button>
+          </div>
+        </div>
+      </div>
+    </main>
   </body>
 </html>

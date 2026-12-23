@@ -12,7 +12,7 @@ import { anchorFocus, hero, paintClocks } from "./tiles/hero.js";
 import { habitsTile, openHabitDialog, refreshList } from "./tiles/habits.js";
 import { counterStrip, openCounterDialog } from "./tiles/counter.js";
 import { tasksTile } from "./tiles/tasks.js";
-import { settingsDrawer } from "./settings.js";
+import { settingsPane } from "./settings.js";
 import { applyFit, chips, closePanel, glide, isRaised, openPanel, panelView, placePanel, raise, sheet, shelfSnapshot } from "./shelf.js";
 import { missingView, setupView } from "./welcome.js";
 
@@ -247,9 +247,8 @@ export function render(unasked = false): void {
   const panelWas = document.querySelector(".panel")?.className;
   const restoreSideways = keepSideways();
   const focus = markFocus();
-  const drawerScroll = document.querySelector(".drawer-body")?.scrollTop ?? 0;
   const scrolled = new Map(scrollKeys().map(([k, n]) => [k, [n.scrollLeft, n.scrollTop] as const]));
-  const wasOpen = !!document.querySelector(".drawer, .dialog");
+  const wasOpen = !!document.querySelector(".prefs, .dialog");
 
   const kids: Child[] =
     s.screen === "setup" ? [setupView(s.suggested)]
@@ -258,17 +257,15 @@ export function render(unasked = false): void {
         page(s),
         h("div", { id: "live", class: "sr", "aria-live": "polite" }),
         h("div", { class: "root-drop", "data-bucket-drop": "" }, ic("folder", 15), "Drop here to move it to the top level"),
-        view.drawer && settingsDrawer(s),
+        view.drawer && settingsPane(s),
         view.dialog,
       ];
   root.replaceChildren(...(kids.flat(Infinity as 1) as (Node | string | false | null | undefined)[]).filter((k): k is Node | string => !!k));
   applyFit();
   restorePillToast();
 
-  // A settings change re-renders the drawer: keep its scroll and don't replay the slide-in.
-  const body = document.querySelector(".drawer-body");
-  if (body) body.scrollTop = drawerScroll;
-  if (wasOpen) document.querySelectorAll<HTMLElement>(".drawer, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));
+  // A settings change redraws the pane: don't replay its entrance.
+  if (wasOpen) document.querySelectorAll<HTMLElement>(".prefs, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));
   const panel = document.querySelector<HTMLElement>(".panel");
   if (panel && panel.className === panelWas) panel.style.animation = "none"; // the same panel, redrawn
   scrollKeys().forEach(([k, n]) => {
@@ -281,7 +278,7 @@ export function render(unasked = false): void {
   layoutSegs();
   placePanel(); // now that it has its final size
   glide(was);
-  const overlay = [...document.querySelectorAll<HTMLElement>(".drawer, .dialog")].pop(); // before afterRender adds a fading copy of a closed one
+  const overlay = [...document.querySelectorAll<HTMLElement>(".prefs, .dialog")].pop(); // before afterRender adds a fading copy of a closed one
   afterRender(snap);
   if (overlay && !wasOpen) {
     opener = focus;

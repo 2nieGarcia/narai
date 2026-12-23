@@ -1,10 +1,14 @@
-// The Settings drawer. Every change goes through `set_preference` (or `set_autostart`); a refusal
-// from Rust becomes an error toast and the drawer shows the saved value again.
+// Settings: one pane of glass, its groups on the left and the open one on the right. Every change goes through `set_preference` (or `set_autostart`); a refusal
+// from Rust becomes an error toast and the pane shows the saved value again.
 import { act, invoke, render, saveUi, ui, view } from "./app.js";
 import { layoutChoices } from "./shelf.js";
 import { openNotes } from "./notes.js";
 import { PAINTINGS } from "./ui/paintings.js";
-import { h, ic } from "./ui/dom.js";
+import { BACKGROUNDS, lookOf, progressMarks, shapeOf, STYLES, WINDOWS, type StyleId, type WinId } from "./ui/backgrounds.js";
+import { h, ic, type Child } from "./ui/dom.js";
+import { drawSky } from "./ui/sky.js";
+import { dress } from "./ui/dress.js";
+import { appearance } from "./theme.js";
 import { toast } from "./ui/toast.js";
 import { fmtAmt } from "./tiles/counter.js";
 import type { TodayScreen } from "./types.js";
@@ -115,9 +119,38 @@ export function shortcutInput(action: string, cur: string, label: string, onSet?
   return input;
 }
 
-const SECTIONS = ["Appearance", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Folder and updates"];
+const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Folder and updates"] as const;
+type Section = (typeof SECTIONS)[number];
+let section: Section = "Appearance";
 
-export function settingsDrawer(s: TodayScreen): Node[] {
+/** A window's background as it will be drawn, `w` x `h` px. Glass gets the painting behind it, or it would show nothing. */
+function thumb(s: TodayScreen, win: WinId, background: string, style: StyleId, w: number, h_: number): HTMLElement {
+  const light = document.documentElement.dataset.mode === "light";
+  const look = lookOf(background, s.prefs.painting, light, appearance()?.see_through ?? false);
+  const cv = h("canvas", { class: "w-bg", "aria-hidden": "true" });
+  drawSky(cv, look, shapeOf(style, win, look, 0.4, h_), 30, w, h_);
+  return h("span", { class: `thumb painting-${s.prefs.painting}`, style: `width:${w}px;height:${h_}px` }, look.clear && h("i"), cv);
+}
+
+/** One style as a small pop-out timer. */
+function stylePreview(s: TodayScreen, id: StyleId, background: string): HTMLElement {
+  const [w, tall] = [212, 118];
+  const light = document.documentElement.dataset.mode === "light";
+  const look = lookOf(background, s.prefs.painting, light, appearance()?.see_through ?? false);
+  const cv = h("canvas", { class: "w-bg" });
+  drawSky(cv, look, shapeOf(id, "timer", look, 0.4, tall), 30, w, tall);
+  const box = h("span", { class: `style-box painting-${s.prefs.painting}`, "aria-hidden": "true" },
+    look.clear && h("i"),
+    h("span", { class: "w w-timer" }, cv, h("span", { class: "w-in" }, progressMarks(),
+      h("span", { class: "w-top" }, h("span", { class: "w-clock" }, ["00", "31", "26"].map((n) => h("span", {}, n)))),
+      h("span", { class: "w-low" }, h("span", { class: "w-task" }, "Problem set 4")))));
+  dress(box, look, id, s.prefs.accent);
+  box.style.setProperty("--p", "0.4");
+  box.querySelectorAll(".w-marks i").forEach((m, i) => m.classList.toggle("on", i < 24));
+  return box;
+}
+
+export function settingsPane(s: TodayScreen): Node[] {
   const p = s.prefs;
   const close = (): void => {
     view.drawer = false;
@@ -155,15 +188,10 @@ export function settingsDrawer(s: TodayScreen): Node[] {
     },
   });
 
-  return [
-    h("div", { class: "scrim", onclick: close }),
-    h("aside", { class: "drawer", "data-flip": "drawer", "data-exit": "slide", "data-noenter": "1", role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
-      h("div", { class: "drawer-head" }, h("h2", { style: "font-size:18px" }, "Settings"), h("button", { class: "btn icon", "aria-label": "Close settings", onclick: close }, ic("x"))),
-      h("nav", { class: "drawer-nav", "aria-label": "Settings sections" }, SECTIONS.map((name) => h("button", { type: "button", onclick: () => {
-        [...document.querySelectorAll(".drawer-body h3")].find((x) => x.textContent === name)?.scrollIntoView({ block: "start" });
-      } }, name))),
-      h("div", { class: "drawer-body" },
-        h("div", { class: "sec" }, h("h3", {}, "Appearance"),
+  // A picked background stays through a change of style; otherwise each style brings its own.
+  const timerPicked = !STYLES.some(([id, , own]) => id === p.window_style && own === s.backgrounds.timer);
+  const open: Record<Section, () => Child[]> = {
+    Appearance: () => [
           row("Mode", "Applies at once to every Narai window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
           row("Text size", "Makes everything in this window larger.", seg(p.text_size, [[100, "100%"], [110, "110%"], [125, "125%"], [150, "150%"]], "Text size", (v) => set("text_size", v))),
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
@@ -172,28 +200,44 @@ export function settingsDrawer(s: TodayScreen): Node[] {
               ACCENTS.map(([v, l]) => h("button", { class: "sw", role: "radio", "aria-checked": String(p.accent === v), "aria-label": l, title: l, style: `background:${swatchOf(v, p.painting)}`, onclick: () => set("accent", v) })),
               h("label", { class: "sw custom", title: "Custom colour", "aria-checked": String(customAccent) },
                 h("input", { type: "color", "aria-label": "Custom accent colour", value: p.accent.startsWith("#") ? p.accent : "#f2602b", onchange: (e) => set("accent", e.target.value.toLowerCase()) })))),
-          h("div", { class: "set stackd" }, h("span", {}, "Painting"), paintingPicker(p.painting, (v) => set("painting", v)))),
-        h("div", { class: "sec" }, h("h3", {}, "Layout"),
-          layoutChoices(s)),
-        h("div", { class: "sec" }, h("h3", {}, "Timer"),
-          row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
-          row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
-          row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
+          h("div", { class: "set stackd" }, h("span", {}, "Painting"), paintingPicker(p.painting, (v) => set("painting", v))),
+    ],
+    "Small windows": () => [
+          h("div", { class: "set stackd" }, h("span", {}, "Style"),
+            h("div", { class: "styles", role: "radiogroup", "aria-label": "Style of the small windows" }, STYLES.map(([id, name, own]) =>
+              h("button", { type: "button", role: "radio", "aria-checked": String(p.window_style === id), "aria-label": name, onclick: () => set("window_style", id) },
+                stylePreview(s, id, timerPicked ? s.backgrounds.timer : own), name)))),
+          h("h4", {}, "Backgrounds"),
+          ...WINDOWS.map(([win, name]) => row(name, null, h("span", { class: "bg-pick" },
+            thumb(s, win, s.backgrounds[win], p.window_style, 72, 36),
+            h("select", { class: "input", "aria-label": `${name} background`, onchange: (e) => set("window_background", { window: win, background: e.target.value }) },
+              BACKGROUNDS.map(([v, l]) => h("option", { value: v, selected: s.backgrounds[win] === v }, l)))))),
+          h("h4", {}, "Size and place"),
           row("Floating timer pill", `A small clock that stays above other windows.${p.shortcut_timer ? ` ${p.shortcut_timer} shows or hides it.` : ""}`, sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
           row("Pill position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Pill position")),
           row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
           row("Now window position", `The small window with your next tasks and habits.${p.shortcut_now ? ` ${p.shortcut_now} opens it.` : ""}`, spot("now_spot", p.now_spot, "Now window position")),
           row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
+          row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v))),
+    ],
+    Layout: () => [
+          layoutChoices(s),
+    ],
+    Timer: () => [
+          row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
+          row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
+          row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
           row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
-          row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v)))),
-        h("div", { class: "sec" }, h("h3", {}, "Notifications"),
+    ],
+    Notifications: () => [
           row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
           row("Hide after", "Errors stay until you close them", unit(num("toast_seconds", p.toast_seconds, 2, 15, "Seconds"), "s")),
           h("div", { class: "set" }, h("span", {}, "Test"), h("div", { style: "display:flex;gap:6px" },
             h("button", { class: "btn sm", onclick: () => toast({ kind: "ok", title: "Moved to School › Math", body: "Buy printer ink", undo: () => undefined }) }, "Success"),
             h("button", { class: "btn sm", onclick: () => toast({ kind: "info", title: "Sync conflict copy found", body: "tasks (DESKTOP-7Q2).md" }) }, "Info"),
-            h("button", { class: "btn sm", onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => void invoke("open_vault") } }) }, "Error")))),
-        h("div", { class: "sec" }, h("h3", {}, "Staying locked in"),
+            h("button", { class: "btn sm", onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => void invoke("open_vault") } }) }, "Error"))),
+    ],
+    "Staying locked in": () => [
           row("Ask “still working?” after", "Idle minutes, anywhere on the PC. 0 is off.", num("idle_minutes", p.idle_minutes, 0, 240, "Idle minutes")),
           row("Ask to resume after a pause of", "Minutes. 0 is off.", num("pause_minutes", p.pause_minutes, 0, 120, "Pause minutes")),
           row("Pull me back after", "Seconds in a distraction. 0 is at once.", num("drift_seconds", p.drift_seconds, 0, 600, "Drift seconds")),
@@ -205,17 +249,21 @@ export function settingsDrawer(s: TodayScreen): Node[] {
                 : "Drift detection isn't available on Wayland: it doesn't let apps read other windows' titles.")),
             h("div", { class: "chips" },
               p.distractions.map((w, i) => h("span", { class: "chip" }, w, h("button", { "aria-label": `Remove ${w}`, onclick: () => set("distractions", p.distractions.filter((_, j) => j !== i).join(", ")) }, "×"))),
-              distractionInput))),
-        h("div", { class: "sec" }, h("h3", {}, "Tasks and calendar"),
+              distractionInput)),
+    ],
+    "Tasks and calendar": () => [
           row("New tasks are due", "The date picker on a task changes it for one task.", seg(p.default_due, [["none", "No date"], ["today", "Today"]], "Default due", (v) => set("default_due", v))),
           row("Weeks start on", "Calendar and consistency grid", seg(p.week_start, [["mon", "Monday"], ["sun", "Sunday"]], "Week start", (v) => set("week_start", v))),
           row("Day starts at", "Work past midnight? Until this hour, habits, counters and focus time still count for the day before.",
             h("select", { class: "input", "aria-label": "Day starts at", onchange: (e) => set("day_start", Number(e.target.value)) },
               Array.from({ length: 12 }, (_, i) => h("option", { value: String(i), selected: p.day_start === i }, `${String(i).padStart(2, "0")}:00`)))),
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
-          row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); }))),
-        h("div", { class: "sec" }, h("h3", {}, "Calendars"), calendarsView(p.calendars)),
-        h("div", { class: "sec" }, h("h3", {}, "Shortcuts"),
+          row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); })),
+    ],
+    Calendars: () => [
+          calendarsView(p.calendars),
+    ],
+    Shortcuts: () => [
           row("Show or hide the pill", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Pill")),
           row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
           row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
@@ -227,8 +275,9 @@ export function settingsDrawer(s: TodayScreen): Node[] {
               row(`${c.name}: add ${st}`, null, shortcutInput("counter+:" + c.slug, keys?.add ?? "", c.name + " add")),
               row(`${c.name}: remove ${st}`, null, shortcutInput("counter-:" + c.slug, keys?.remove ?? "", c.name + " remove")),
             ];
-          })),
-        h("div", { class: "sec" }, h("h3", {}, "Folder and updates"),
+          }),
+    ],
+    "Folder and updates": () => [
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },
               h("button", { class: "btn sm", onclick: () => void invoke("open_vault") }, ic("folder", 14), "Open folder"),
@@ -239,6 +288,22 @@ export function settingsDrawer(s: TodayScreen): Node[] {
           row("Open Narai when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
           row("Close button", "In the tray, shortcuts and the pill keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
           row("Quit Narai now", "A running lock-in is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
-          updatesView()))),
+          updatesView(),
+    ],
+  };
+  const go = (name: Section): void => {
+    section = name;
+    document.querySelector(".prefs-body")?.scrollTo(0, 0);
+    render();
+  };
+
+  return [
+    h("div", { class: "scrim", onclick: close }),
+    h("section", { class: "prefs", role: "dialog", "aria-modal": "true", "aria-labelledby": "prefs-title" },
+      h("aside", {},
+        h("header", {}, h("h2", { id: "prefs-title" }, "Settings"), h("button", { class: "btn icon", type: "button", "aria-label": "Close settings", onclick: close }, ic("x"))),
+        h("nav", { "aria-label": "Settings groups" }, SECTIONS.map((name) =>
+          h("button", { type: "button", "aria-current": String(name === section), onclick: () => go(name) }, name)))),
+      h("div", { class: "prefs-body", "data-keep": "prefs", tabindex: "-1" }, h("h3", {}, section), ...open[section]())),
   ];
 }

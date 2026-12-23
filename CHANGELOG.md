@@ -21,6 +21,13 @@ Merry Christmas, and thank you for using Narai. This is the biggest update so fa
 - **Layout**: clock left, centred or right, sheet height, habit side and columns, what is pinned, and
   four arrangements to start from. It replaces the card grid and **Edit layout**, so a layout you
   arranged before starts fresh.
+- **Settings** is one pane of glass in the middle of the window, with its groups on the left.
+  ([#87](https://github.com/2nieGarcia/narai/issues/87))
+- The pop-out timer, the pill, the Now window, quick add, the drift card and the count pop-up match the new
+  look. Settings → Small windows has six styles (Sheet, Pane, Horizon, Studio, Snowfall and Brush) and
+  thirteen backgrounds, one for each window. ([#87](https://github.com/2nieGarcia/narai/issues/87))
+- New logo: an N written with one brush. From December 1 to January 7 it wears snow in the taskbar and the
+  tray. ([#88](https://github.com/2nieGarcia/narai/issues/88))
 - The painting stands still while you work in another window, and with motion set to Subtle or Off.
 
 ### New
@@ -50,7 +57,7 @@ Merry Christmas, and thank you for using Narai. This is the biggest update so fa
   views moved into one **View** menu.
 - A counter keeps the box for typing an amount in view, and has a labelled menu for shortcuts and
   editing.
-- The Now window lists every open task, overdue and soonest first, with its date.
+- The Now window lists every open task, overdue and soonest first, with its date, and a click checks one off.
 - Quick add points out a `/word` that is neither a bucket nor a day before saving it as text.
 - The pop-out timer shows your total for today when counting up, like the dashboard and the pill.
 - **Today** in the calendar comes back to this month.
@@ -63,6 +70,8 @@ Merry Christmas, and thank you for using Narai. This is the biggest update so fa
 
 ### Fixed
 
+- The What's new page no longer closes for good after one stray click. Only its own buttons mark it as read.
+  ([#86](https://github.com/2nieGarcia/narai/issues/86))
 - A focus session that ends while your folder can't be reached is kept and logged when the folder is back.
 - One bad value in the settings file no longer resets every setting. The damaged file is kept next to it.
 - OneDrive conflict copies named after a Windows PC, such as `tasks-DESKTOP-4F7K2QX.md`, are reported and no

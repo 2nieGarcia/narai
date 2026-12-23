@@ -1,10 +1,11 @@
 // The pop-out lock-in timer (#58): the clock first, sized to the window, then what the lock-in is
 // for and two real buttons. The session lives in Rust; this page only shows it, and follows
 // `focus-changed` so it matches the main window. The finish chime plays in the main window only.
-import "./theme.js";
 import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
 import { askPanel, type Ask } from "./ui/confirm.js";
 import { h, ic, type IconName } from "./ui/dom.js";
+import { progress } from "./ui/small.js";
+import { progressMarks } from "./ui/backgrounds.js";
 
 interface Focus {
   label: string | null;
@@ -19,6 +20,7 @@ interface Focus {
 }
 
 const root = document.getElementById("timer")!;
+const face = document.getElementById("face")!;
 let focus: Focus | null = null;
 /** When the clock hits zero, in this page's clock; reset on every answer from Rust. */
 let endsAt = 0;
@@ -50,10 +52,7 @@ function shown(f: Focus): string[] {
 
 const hm = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`);
 
-/** Circumference of the ring (r = 46 in a 100 box). */
-const RING = 2 * Math.PI * 46;
-
-/** Paint the clock and the progress (bar or ring); runs every 250 ms. */
+/** Paint the clock and the progress (bar, ring, marks or the picture itself, by style); runs every 250 ms. */
 function tick(): void {
   const f = focus;
   const clock = document.getElementById("clock");
@@ -63,7 +62,8 @@ function tick(): void {
   const e = elapsed(f);
   const p = f.planned_minutes === null ? (e % 3600000) / 3600000 : Math.min(1, e / (f.planned_minutes * 60000));
   root.style.setProperty("--p", p.toFixed(4));
-  document.getElementById("tarc")?.setAttribute("stroke-dashoffset", (RING * (1 - p)).toFixed(2));
+  document.querySelectorAll(".w-marks i").forEach((m, i, all) => m.classList.toggle("on", i < Math.round(p * all.length)));
+  progress(p);
 }
 
 async function load(): Promise<void> {
@@ -94,12 +94,6 @@ function act(cmd: string): void {
   invoke(cmd).catch(() => undefined).finally(load);
 }
 
-function status(f: Focus): [string, string] {
-  if (f.drift_paused) return ["Paused while you drifted", "pause"];
-  if (f.paused) return ["Paused", "pause"];
-  return [f.planned_minutes === null ? "Counting up" : "Locked in", "run"];
-}
-
 /** The stop question, inline: this window is too small for a popover. */
 function question(f: Focus): HTMLElement {
   const m = Math.floor(elapsed(f) / 60000);
@@ -121,35 +115,32 @@ function question(f: Focus): HTMLElement {
 function render(): void {
   const f = focus;
   const btn = (label: string, icon: IconName, fn: () => void, cls = ""): HTMLButtonElement =>
-    h("button", { class: `tbtn ${cls}`, "aria-label": label, title: label, onclick: fn }, ic(icon, 15));
+    h("button", { class: `w-ib ${cls}`, type: "button", "aria-label": label, title: label, onclick: fn }, ic(icon));
   const close = btn("Back to the main window", "x", () => void invoke("timer_close"));
-  root.className = "";
+  root.classList.toggle("asking", !!f && !!asking);
   if (!f) {
-    root.replaceChildren(h("p", { class: "tempty" }, "No lock-in running."), h("div", { class: "tctl" }, close));
+    progress(0);
+    face.replaceChildren(h("div", { class: "w-in" }, h("p", { class: "w-top w-empty" }, "No lock-in running.")), h("div", { class: "w-ctl" }, close));
     return;
   }
   if (asking) {
-    root.replaceChildren(question(f));
+    face.replaceChildren(question(f));
     return;
   }
-  const [word, tone] = status(f);
-  root.className = tone;
-  const subject = f.nudge !== null
-    ? "Narai is asking something in the main window."
+  // Only a pause gets a word: a running clock says enough by moving.
+  const subject = f.nudge !== null ? "Narai is asking something in the main window."
+    : f.drift_paused ? "Paused while you drifted"
+    : f.paused ? "Paused"
     : [f.label, f.bucket !== null ? bucketLabel(f.bucket) : null].filter(Boolean).join(", ");
   const pick: HTMLButtonElement = btn(`Bucket: ${bucketLabel(f.bucket)}`, "folder", () =>
     openBucketTree({ anchor: pick, buckets: buckets ?? [], current: f.bucket, allowNone: true, onPick: (b) => void invoke("focus_bucket", { bucket: b }) }));
-  const ring = h("div", { class: "tring", "aria-hidden": "true" });
-  ring.innerHTML = `<svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="46"/><circle class="tarc" id="tarc" cx="50" cy="50" r="46" stroke-dasharray="${RING.toFixed(2)}" stroke-dashoffset="${RING.toFixed(2)}"/></svg>`;
-  root.replaceChildren(
-    ring,
-    h("div", { class: "tcore" },
-      // Only a pause gets a word: a running clock says enough by moving.
-      stopped(f) && h("p", { class: "tstate" }, word),
-      h("p", { class: "tclock", id: "clock", role: "timer", title: f.planned_minutes === null ? "Total today" : "Time left" }, h("span", {}), h("span", {}), h("span", {})),
-      subject && h("p", { class: `tsub ${f.nudge !== null ? "warn" : ""}` }, subject)),
-    h("i", { class: "tbar", "aria-hidden": "true" }, h("b")),
-    h("div", { class: "tctl" },
+  face.replaceChildren(
+    h("div", { class: "w-in" },
+      progressMarks(),
+      h("div", { class: "w-top" },
+        h("p", { class: "w-clock", id: "clock", role: "timer", title: f.planned_minutes === null ? "Total today" : "Time left" }, h("span", {}), h("span", {}), h("span", {}))),
+      h("div", { class: "w-low" }, h("p", { class: "w-task", title: subject }, subject))),
+    h("div", { class: "w-ctl" },
       stopped(f) ? btn("Resume (Space)", "play", () => act("focus_resume"), "main") : btn("Pause (Space)", "pause", () => act("focus_pause"), "main"),
       btn("Stop", "stop", () => { asking = "stop"; render(); }),
       pick,

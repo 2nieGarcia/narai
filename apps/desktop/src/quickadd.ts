@@ -1,7 +1,7 @@
 // Quick-add pill: keyboard only. Type a task; "/word" picks a bucket or a due day; Tab opens the
 // bucket picker, the arrow keys step through buckets; "/bucket Name" makes a bucket inside the
 // current one; Enter adds; Escape (or the shortcut again) closes.
-import "./theme.js";
+import "./ui/small.js";
 import { openBucketTree } from "./ui/bucket-tree.js";
 import { parseIso } from "./ui/fmt.js";
 
@@ -84,19 +84,19 @@ function parse(): Parsed {
   return { unknown, task: keep.join(" ").trim(), bucket, due, matches };
 }
 
+const dueLong = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
+
 function paint(): void {
   const nb = newBucket();
   if (nb !== null) {
     chip.textContent = nb ? "New bucket: " + label(nb) : "New bucket: type a name";
-    chip.classList.add("on");
     dueChip.hidden = true;
     return;
   }
   const p = parse();
   chip.textContent = label(p.bucket);
-  chip.classList.toggle("on", p.matches !== null);
   dueChip.hidden = !p.due;
-  dueChip.textContent = p.due ?? "";
+  dueChip.textContent = p.due ? `Due ${dueLong.format(parseIso(p.due))}` : "";
 }
 
 void invoke<{ current_bucket: string | null; buckets: string[]; today: string }>("quickadd_state").then((s) => {

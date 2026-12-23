@@ -1,18 +1,25 @@
 // The look of every Narai window: read once on load, then followed live, so a change in
 // Settings repaints the main screen, the pop-out timer and the drift card at once.
 
+import type { StyleId, WinId } from "./ui/backgrounds.js";
 import { paintingOf } from "./ui/paintings.js";
 
-interface Appearance {
+export interface Appearance {
   mode: "system" | "light" | "dark";
   painting: string;
   accent: string;
   motion: "system" | "full" | "subtle" | "off";
+  window_style: StyleId;
+  /** The background of each small window. */
+  backgrounds: Record<WinId, string>;
+  /** Windows can be see-through here. */
+  see_through: boolean;
 }
 
 const light = window.matchMedia("(prefers-color-scheme: light)");
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 let current: Appearance | null = null;
+export const appearance = (): Appearance | null => current;
 
 /** Relative luminance (WCAG) of "#rrggbb". */
 function luminance(hex: string): number {
@@ -43,17 +50,22 @@ function readable(accent: string, light: boolean): string {
   return light ? "#000000" : "#ffffff";
 }
 
+/** Set the accent ("#rrggbb" or "mono") and the text colours that go with it on `el`. */
+export function setAccent(el: HTMLElement, choice: string, isLight: boolean): void {
+  const accent = choice === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : choice;
+  el.style.setProperty("--accent", accent);
+  el.style.setProperty("--accent-text", readable(accent, isLight));
+  // White where it reads on a bold label (3:1), dark on the lighter accents.
+  el.style.setProperty("--on-accent", contrast(1, luminance(accent)) >= 3 ? "#ffffff" : "#111111");
+}
+
 function apply(a: Appearance): void {
   current = a;
   const root = document.documentElement;
   const isLight = a.mode === "system" ? light.matches : a.mode === "light";
   root.dataset.mode = isLight ? "light" : "dark";
   root.dataset.painting = a.painting;
-  const accent = a.accent === "painting" ? paintingOf(a.painting).accent[isLight ? 0 : 1] : a.accent === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : a.accent;
-  root.style.setProperty("--accent", accent);
-  root.style.setProperty("--accent-text", readable(accent, isLight));
-  // White where it reads on a bold label (3:1), dark on the lighter accents.
-  root.style.setProperty("--on-accent", contrast(1, luminance(accent)) >= 3 ? "#ffffff" : "#111111");
+  setAccent(root, a.accent === "painting" ? paintingOf(a.painting).accent[isLight ? 0 : 1] : a.accent, isLight);
   root.dataset.motion = a.motion === "system" ? (reduced.matches ? "off" : "full") : a.motion;
   document.dispatchEvent(new Event("look")); // the painting repaints, on the page that has one
 }

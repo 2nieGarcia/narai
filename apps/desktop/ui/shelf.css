@@ -22,12 +22,11 @@ html.wide { font-size: 118.75%; }
 #app { position: relative; height: 100vh; }
 
 /* Everything that floats over the glass is nearly solid, so its text never fights what is below. */
-.main :is(.pop, .bt-pop, .dialog, .drawer, .panel, .toast, .drag-ghost, .nudge-box, .root-drop) { background: var(--paper); backdrop-filter: blur(1.75rem) saturate(1.4); border: 1px solid var(--line); box-shadow: var(--pop); }
+.main :is(.pop, .bt-pop, .dialog, .prefs, .panel, .toast, .drag-ghost, .nudge-box, .root-drop) { background: var(--paper); backdrop-filter: blur(1.75rem) saturate(1.4); border: 1px solid var(--line); box-shadow: var(--pop); }
 .main .scrim { background: rgb(4 10 24 / 0.38); }
 /* Out of the way of an open panel, which hangs on the right. */
 .main:has(.panel) .toasts.stack { right: auto; left: 1.4rem; }
 .main .dialog { border-radius: 1.6rem; }
-.main .drawer { border-width: 0 0 0 1px; }
 .main .exit-ghost { background: var(--paper); }
 
 /* ---------- Controls, rounder than in the small windows ---------- */
@@ -56,7 +55,7 @@ html.wide { font-size: 118.75%; }
 .main .check i { border-radius: 50%; border-color: color-mix(in oklab, var(--text) 58%, transparent); }
 .main .check input:checked + i { border-color: var(--accent); }
 
-.main .tpl-chips button, .main .drawer-nav button, .main .chips .chip { border-color: transparent; border-radius: 2rem; background: var(--hole); }
+.main .tpl-chips button, .main .chips .chip { border-color: transparent; border-radius: 2rem; background: var(--hole); }
 .main .sr { top: 0; }
 
 /* ---------- Page and header ---------- */
@@ -315,7 +314,7 @@ button.habit-name:hover { background: var(--hole); }
 .painting-ink i { background: linear-gradient(#d8d6d1 45%, #9b9993 46% 68%, #2b2d31 69%); }
 .painting-mist i { background: linear-gradient(#e3ece7 40%, #94b3a4 41% 66%, #0f3d30 67%); }
 .painting-range i { background: linear-gradient(#e2ebf2 45%, #7fa5c6 46% 66%, #123560 67%); }
-.main .drawer .presets { max-width: 26rem; }
+.main .prefs .presets { max-width: 26rem; }
 
 /* ---------- First run and a missing folder ---------- */
 body.main main.welcome.wel { position: absolute; inset: 3vh max(1.4rem, calc(50vw - 33rem)); width: auto; height: auto; border-radius: 2rem; }
@@ -370,7 +369,7 @@ body.main main.welcome.wel { position: absolute; inset: 3vh max(1.4rem, calc(50v
 .main .bcol .tcard { content-visibility: auto; contain-intrinsic-size: auto 2.6rem; }
 
 /* ---------- What's new ---------- */
-.main .dialog.notes { width: min(46rem, calc(100vw - 1.5rem)); padding: 0 2.25rem 1.5rem; outline: none; line-height: 1.5; }
+.main .dialog.notes { width: min(46rem, calc(100vw - 1.5rem)); padding: 0 2.25rem 1.5rem; background: var(--solid); outline: none; line-height: 1.5; }
 .notes header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -2.25rem; padding: 1.5rem 1.4rem 0.6rem 2.25rem; background: var(--solid); }
 .main .notes h2 { font: 600 1.875rem/1.2 var(--display); }
 .notes p { margin: 0 0 0.6rem; }
@@ -387,3 +386,37 @@ body.main main.welcome.wel { position: absolute; inset: 3vh max(1.4rem, calc(50v
   .notes header { margin: 0 -1.25rem; padding: 1.1rem 0.8rem 0.5rem 1.25rem; }
   .notes section { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 }
+
+/* ---------- Settings: one pane of glass, the groups on the left ---------- */
+.prefs { position: fixed; z-index: 90; inset: 0; margin: auto; width: min(58rem, calc(100vw - 2rem)); height: min(39rem, calc(100vh - 2rem)); display: flex; overflow: hidden; animation: fade 160ms; }
+.main .prefs { --muted: color-mix(in srgb, var(--text) 88%, var(--tint)); --faint: var(--muted); border-radius: 1.9rem; border: 0; background: color-mix(in srgb, var(--tint) 80%, transparent); box-shadow: 0 1.5rem 3.75rem rgb(4 10 24 / 0.5), inset 0 1px 1px rgb(255 255 255 / 0.7), inset 0 0 1.5rem rgb(255 255 255 / 0.12); }
+.prefs aside { flex: none; width: 14.5rem; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.prefs aside header { display: flex; align-items: center; justify-content: space-between; padding: 1.25rem 0.9rem 0.6rem 1.5rem; }
+.main .prefs h2 { font-size: 1.5rem; font-weight: 600; }
+.prefs nav { display: flex; flex-direction: column; gap: 2px; overflow: auto; padding: 0.25rem 0.75rem 1rem; }
+.prefs nav button { flex: none; min-height: 2.4rem; padding: 0 0.8rem; border: 0; border-radius: 1.2rem; background: none; color: var(--muted); text-align: left; white-space: nowrap; cursor: pointer; }
+.prefs nav button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.prefs nav button[aria-current="true"] { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); font-weight: 600; }
+.prefs-body { flex: 1; min-width: 0; overflow: auto; padding: 1.4rem 1.75rem 1.75rem; outline: none; }
+.prefs-body h3 { margin: 0 0 0.4rem; font-size: 1.2rem; font-weight: 600; }
+.prefs-body h4 { margin: 1.1rem 0 0; font-size: 0.875rem; font-weight: 600; }
+.prefs-body > .set, .prefs-body > .choice { min-height: 3.2rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.prefs-body > .set:last-child { border-bottom: 0; }
+.prefs-body .set.stackd { gap: 0.6rem; }
+.styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.25rem, 1fr)); gap: 0.9rem; }
+.styles button { display: grid; gap: 0.4rem; justify-items: center; padding: 0; border: 0; background: none; cursor: pointer; font-weight: 500; }
+.styles [aria-checked="true"] { font-weight: 650; }
+.styles [aria-checked="true"] .style-box { outline: 2px solid var(--text); outline-offset: 3px; }
+.style-box { position: relative; display: block; width: 212px; height: 118px; border-radius: var(--rad); }
+.skin[data-clear].style-box { border-radius: 8px; }
+.style-box .w { display: block; }
+.style-box .w-task { font-size: 12px; }
+.style-box > i, .thumb > i { position: absolute; inset: 0; border-radius: inherit; }
+.thumb { position: relative; display: block; flex: none; overflow: hidden; border-radius: 0.5rem; background: var(--solid); }
+.bg-pick { display: flex; align-items: center; gap: 0.7rem; }
+.bg-pick select { width: 11rem; }
+.narrow .prefs { flex-direction: column; width: calc(100vw - 1rem); height: calc(100vh - 1rem); }
+.narrow .prefs aside { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+.narrow .prefs nav { flex-direction: row; padding-bottom: 0.6rem; }
+.narrow .prefs-body { padding: 1rem; }
+.narrow .prefs-body > .set { flex-wrap: wrap; }

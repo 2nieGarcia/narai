@@ -1,6 +1,6 @@
 // The drift card: a small window on top of the distraction. Rust fills in the text and the window
 // title, and closes the card once the user answers, here or in the main window.
-import "./theme.js";
+import "./ui/small.js";
 
 declare global {
   interface Window {
