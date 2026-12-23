@@ -26,11 +26,11 @@ Each extension runs in its own `<iframe sandbox="allow-scripts">` inside the das
 `allow-same-origin`, so it has an opaque origin: it cannot read Narai's page, storage or other
 extensions. Its only way out is `postMessage` to Narai, which checks every call.
 
-- The dashboard is web UI, so a card needs HTML anyway. WebAssembly would isolate the logic and
-  still need an iframe for the card: two systems for one job.
+- The dashboard is web UI, so a panel needs HTML anyway. WebAssembly would isolate the logic and
+  still need an iframe for the panel: two systems for one job.
 - A WebAssembly runtime would add megabytes to a 4 MB app.
 - What it costs: isolation depends on the webview (WebView2, WebKitGTK) staying patched, and an
-  extension with no visible card has nowhere to run. Both are acceptable for a first version.
+  extension with no visible panel has nowhere to run. Both are acceptable for a first version.
 
 **Must be proven before anything ships:** Tauri's own bridge (`window.__TAURI__`, IPC) is not
 reachable from inside the iframe, on Windows and on Linux. If it is reachable, the sandbox is
@@ -45,14 +45,14 @@ device.
 There is no registry. A registry is a server to run and a promise that someone reviewed what is on
 it, and neither exists. A list of links in this repository can come first.
 
-### 3. Surfaces: a dashboard card, and commands
+### 3. Surfaces: a panel, and commands
 
-- **Card:** one per extension, in the same grid as the built-in cards, so moving, resizing and
-  hiding work as they do now.
+- **Panel:** one per extension, a header button that opens it, and it can be pinned beside the clock
+  or hidden like the built-in panels.
 - **Command:** an action with a name, which the user can bind to a shortcut in Settings.
 
 Not in the first version: Settings sections, extra windows, tray entries, changes to built-in
-cards, and themes.
+parts, and themes.
 
 ### 4. Network: none in the first version
 
@@ -84,7 +84,7 @@ A folder with `narai-extension.json` at its root:
   "api": 1,
   "entry": "index.html",
   "permissions": ["today:read", "notes:read"],
-  "card": { "title": "Words today", "w": 3, "h": 2 },
+  "panel": { "title": "Words today" },
   "commands": [{ "id": "refresh", "title": "Count again" }]
 }
 ```
@@ -97,7 +97,7 @@ A folder with `narai-extension.json` at its root:
 | `api` | yes | The API version it was written for. Narai refuses a version it does not know. |
 | `entry` | yes | An HTML file inside the folder. Paths that leave the folder are refused. |
 | `permissions` | yes | From the list below; `[]` is fine. An unknown permission refuses the install. |
-| `card` | no | Title and starting size in grid units. |
+| `panel` | no | Title of its button and panel. |
 | `commands` | no | Actions the user can bind to a shortcut. |
 
 ## Permissions
@@ -131,7 +131,7 @@ shipped with Narai wraps them:
 | `narai.bumpCounter(slug, amount)` | `counters:write` | The new count |
 | `narai.onChange(fn)` | nothing | Runs `fn` after a refresh. Carries no data. |
 | `narai.onCommand(id, fn)` | nothing | Runs `fn` when the user triggers the command |
-| `narai.theme()` | nothing | Mode and accent colour, so a card can match |
+| `narai.theme()` | nothing | Mode and accent colour, so a panel can match |
 
 A call without its permission fails with an error that names the permission.
 
@@ -140,7 +140,7 @@ on purpose. Adding a call is easy. Removing one breaks people.
 
 ### Example
 
-The card for the manifest above:
+The panel for the manifest above:
 
 ```html
 <p id="n">…</p>

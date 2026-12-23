@@ -2,7 +2,7 @@
 import { act, invoke, render, show } from "./app.js";
 import { h } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
-import { ACCENTS } from "./settings.js";
+import { ACCENTS, paintingPicker, swatchOf } from "./settings.js";
 import type { Child } from "./ui/dom.js";
 import type { HabitItem, Screen } from "./types.js";
 import { TEMPLATES } from "./tiles/habits.js";
@@ -119,10 +119,11 @@ function lookView(w: WelcomeState): Child[] {
     ...heading("Make it yours", "This window repaints as you pick. All of it can change later in Settings."),
     h("div", { class: "wel-rows" },
       prefRow("Mode", seg(p.mode, [["system", "Match Windows"], ["dark", "Dark"], ["light", "Light"]], "Mode", "mode")),
+      prefRow("Painting", paintingPicker(p.painting, (id) => void pref("painting", id))),
       prefRow("Accent", h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
         ACCENTS.map(([value, label]) => h("button", {
           class: "sw", role: "radio", "aria-checked": String(p.accent === value), "aria-label": label, title: label,
-          style: `background:${value === "mono" ? "linear-gradient(135deg,var(--text) 50%,var(--card) 50%)" : value}`,
+          style: `background:${swatchOf(value, p.painting)}`,
           onclick: () => void pref("accent", value),
         })))),
       prefRow("Week starts on", seg(p.week_start, [["mon", "Monday"], ["sun", "Sunday"]], "Week starts on", "week_start")),
@@ -166,7 +167,7 @@ function habitsView(w: WelcomeState): Child[] {
         if (e.target.checked) w.picked.add(t.name);
         else w.picked.delete(t.name);
       } }),
-      h("span", {}, t.name, h("small", {}, `${t.minimum} · ${t.cue}`))))),
+      h("span", {}, t.name, h("small", {}, `${t.minimum}, ${t.cue.charAt(0).toLowerCase()}${t.cue.slice(1)}`))))),
     h("input", {
       class: "input wel-task", type: "text", placeholder: "And one task for today? (optional)", "aria-label": "And one task for today? (optional)",
       value: w.task, oninput: (e) => { w.task = e.target.value; },
@@ -184,7 +185,7 @@ export function setupView(suggested: string): HTMLElement {
     : habitsView(w);
   const primaryLabel = w.step === "folder" ? "Use this folder" : w.step === "habits" ? "Open Narai" : "Next";
 
-  return h("main", { class: "welcome wel" },
+  return h("main", { class: "welcome wel", "data-glass": "" },
     h("nav", { class: "wel-rail", "aria-label": "Welcome steps" },
       h("div", { class: "wel-brand" }, h("b", {}, "Narai"), h("span", {}, "What you repeat, you become.")),
       STEPS.map((step, i) => h("button", {
@@ -281,7 +282,7 @@ async function finish(): Promise<void> {
 
 export function missingView(vault: string, reason: string): HTMLElement {
   return h("main", { class: "welcome" },
-    h("section", { class: "tile" },
+    h("section", { class: "missing", "data-glass": "" },
       h("h1", {}, "Can't find your Narai folder"),
       h("p", {}, "If it lives in OneDrive or another synced folder, sync may still be starting. Nothing has been changed."),
       h("code", { class: "path" }, vault),

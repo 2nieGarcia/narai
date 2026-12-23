@@ -79,9 +79,6 @@ jobs:
           mkdir dist
           if [ "$RUNNER_OS" = Windows ]; then
             cp $b/nsis/*-setup.exe dist/Narai-Windows-Setup.exe
-            # 0.5.0's "Check for updates" downloads Keel-Windows-Setup.exe, so keep this copy for the
-            # 0.6.0 release only and drop it in 0.7.0.
-            cp dist/Narai-Windows-Setup.exe dist/Keel-Windows-Setup.exe
           else
             cp $b/deb/*.deb dist/Narai-Linux-Ubuntu-Debian.deb
             cp $b/rpm/*.rpm dist/Narai-Linux-Fedora-openSUSE.rpm

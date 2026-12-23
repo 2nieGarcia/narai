@@ -7,5 +7,3 @@ interface Window {
     window: { getCurrentWindow(): { close(): Promise<void> } };
   };
 }
-
-declare const GridStack: typeof import("gridstack").GridStack;

@@ -1,9 +1,11 @@
 // The look of every Narai window: read once on load, then followed live, so a change in
 // Settings repaints the main screen, the pop-out timer and the drift card at once.
 
+import { paintingOf } from "./ui/paintings.js";
+
 interface Appearance {
   mode: "system" | "light" | "dark";
-  background: string;
+  painting: string;
   accent: string;
   motion: "system" | "full" | "subtle" | "off";
 }
@@ -31,9 +33,9 @@ const mix = (a: string, b: string, t: number): string =>
 
 /** The accent, darkened or lightened until text in it reads on a tinted card (WCAG 4.5:1). */
 function readable(accent: string, light: boolean): string {
-  const card = light ? "#ffffff" : "#26221e"; // the lightest dark card
+  const card = light ? "#ffffff" : "#27344c"; // the lightest dark card
   const under = luminance(mix(card, accent, 0.16));
-  const page = luminance(light ? "#dde6f1" : "#161412"); // the hardest page color of each mode
+  const page = luminance(light ? "#d3dbe4" : "#1a2338"); // glass over the hardest part of a painting
   for (let t = 0; t < 1; t += 0.04) {
     const c = mix(accent, light ? "#000000" : "#ffffff", t);
     if (Math.min(contrast(luminance(c), under), contrast(luminance(c), page)) >= 4.5) return c;
@@ -46,13 +48,14 @@ function apply(a: Appearance): void {
   const root = document.documentElement;
   const isLight = a.mode === "system" ? light.matches : a.mode === "light";
   root.dataset.mode = isLight ? "light" : "dark";
-  root.dataset.bg = a.background;
-  const accent = a.accent === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : a.accent;
+  root.dataset.painting = a.painting;
+  const accent = a.accent === "painting" ? paintingOf(a.painting).accent[isLight ? 0 : 1] : a.accent === "mono" ? (isLight ? "#1a1a19" : "#f2f1ec") : a.accent;
   root.style.setProperty("--accent", accent);
   root.style.setProperty("--accent-text", readable(accent, isLight));
   // White where it reads on a bold label (3:1), dark on the lighter accents.
   root.style.setProperty("--on-accent", contrast(1, luminance(accent)) >= 3 ? "#ffffff" : "#111111");
   root.dataset.motion = a.motion === "system" ? (reduced.matches ? "off" : "full") : a.motion;
+  document.dispatchEvent(new Event("look")); // the painting repaints, on the page that has one
 }
 
 const redo = () => current && apply(current);
@@ -71,5 +74,3 @@ document.addEventListener("scroll", (e) => {
   clearTimeout(fades.get(el));
   fades.set(el, window.setTimeout(() => el.classList.remove("scrolling"), 800));
 }, true);
-
-export {};

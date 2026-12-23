@@ -18,14 +18,19 @@ export const st: {
   addDue: string | undefined;
   addBucket: string;
   draft: string;
-} = { open: null, newIn: null, newBucketIn: null, renaming: null, focusStep: null, addDue: undefined, addBucket: "", draft: "" };
+  /** Groups shown whole although the list is very long. */
+  whole: Set<string>;
+} = { open: null, newIn: null, newBucketIn: null, renaming: null, focusStep: null, addDue: undefined, addBucket: "", draft: "", whole: new Set() };
 
 // ---------- task identity ----------
 // `id` (raw text + nth duplicate) survives moves and re-orders, so a dropped task can glide.
 // `okey` (bucket + position in its file) survives renames and re-dating, so an open peek stays open.
 const byId = new Map<string, Task>();
 const ids = new Map<Task, { id: string; okey: string }>();
+/** The bucket and text of the open task, to find it again when its file changed somewhere else. */
+let opened: { bucket: string; raw: string } | null = null;
 export function indexTasks(): void {
+  const before = new Set([...ids.keys()].map((t) => `${t.bucket}\u0001${t.raw_text}`));
   byId.clear();
   ids.clear();
   const dup = new Map<string, number>();
@@ -39,6 +44,21 @@ export function indexTasks(): void {
     byId.set(id, t);
     ids.set(t, { id, okey: `${t.bucket}\u0001${p}` });
   }
+  followOpen(before);
+}
+/** Lines added or removed elsewhere shift positions: keep the same task open, not the same place. */
+function followOpen(before: Set<string>): void {
+  const at = (): Task | undefined => S().today.tasks.find((t) => openKey(t) === st.open);
+  const now = at();
+  if (st.open && opened && now?.raw_text !== opened.raw) {
+    const was = opened;
+    const same = S().today.tasks.find((t) => t.bucket === was.bucket && t.raw_text === was.raw);
+    // The text is gone: renamed or re-dated in place, unless another known task stands there now.
+    if (same) st.open = openKey(same);
+    else if (!now || before.has(`${now.bucket}\u0001${now.raw_text}`)) st.open = null;
+  }
+  const t = at();
+  opened = t ? { bucket: t.bucket, raw: t.raw_text } : null;
 }
 export const taskId = (t: Task): string => ids.get(t)?.id ?? "";
 export const openKey = (t: Task): string => ids.get(t)?.okey ?? "";
@@ -49,6 +69,8 @@ export const args = (t: Task) => ({ line: t.line_index, rawText: t.raw_text, buc
 // ---------- buckets ----------
 export const pretty = (p: string): string => (p ? p.replaceAll("/", " › ") : "Tasks");
 export const parentOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+/** The colour class of a bucket: everything inside a top-level bucket shares its colour. */
+export const hue = (p: string): string => (p ? `hue${1 + (S().today.buckets.filter((b) => !b.includes("/")).indexOf(p.split("/")[0] ?? "") % 5)}` : "hue0");
 export const leaf = (p: string): string => p.split("/").pop() ?? p;
 export const kidsOf = (p: string): string[] => S().today.buckets.filter((b) => b.startsWith(p + "/") && !b.slice(p.length + 1).includes("/"));
 export const topBuckets = (): string[] => S().today.buckets.filter((b) => !b.includes("/") && showBucket(b));
@@ -157,6 +179,14 @@ export const groupDefs = (): Group[] => (byDueNow() ? dueGroupDefs() : bucketGro
 export const groupByPath = (p: string): Group => bucketGroupDefs(true).find((g) => g.path === p) as Group;
 // Bucket groups list tasks as they sit in the file, so a drag-reorder shows where it landed; due groups keep due order.
 export const tasksIn = (g: Group): Task[] => { const xs = openTasks().filter(g.test); return g.path === undefined ? xs : xs.sort(byLine); };
+/** Above this many tasks, each group shows only its first few: drawing every card makes a tick slow (#83). */
+const MANY = 500;
+const FEW = 10;
+/** How many of a group's tasks to draw. The open one is always among them. */
+export function shownOf(key: string, tasks: Task[]): number {
+  if (S().today.tasks.length <= MANY || st.whole.has(key)) return tasks.length;
+  return Math.max(FEW, tasks.findIndex((t) => openKey(t) === st.open) + 1);
+}
 export function groupName(g: Group | "done"): string {
   if (g === "done") return "Done";
   return g.path === undefined ? (g.key === "d:none" ? "No date" : `Due ${g.label.toLowerCase()}`) : g.full || g.label;
@@ -172,13 +202,14 @@ export async function setDone(t: Task, done: boolean): Promise<void> {
 
 export async function addTask(text: string, due: string | null, bucket: string): Promise<boolean> {
   openPath(bucket);
+  st.whole.add("b:" + bucket); // it goes to the end, which a long list leaves out
   const ok = await act("add_task", { text, due: due || null, bucket: bucket || null });
   if (ok) {
     const hidden = !inFilter(bucket);
     toast({
       kind: "ok",
       title: "Task added",
-      body: hidden ? `${text} · in ${pretty(bucket)}, hidden by the bucket filter` : text,
+      body: hidden ? `${text} is in ${pretty(bucket)}, hidden by the bucket filter` : text,
       action: hidden ? { label: "Show all", run: () => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); } } : undefined,
     });
   }
@@ -278,6 +309,7 @@ export function keyMove(e: KeyboardEvent, t: Task): void {
     const list = tasksIn(cur);
     const j = list.indexOf(t) + (e.key === "ArrowUp" ? -1 : 1);
     if (j < 0 || j >= list.length) return announce(`${t.text} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
+    if (j >= FEW) st.whole.add(cur.key); // keep the moved task, and the focus on it, on screen
     void moveTo(t, cur, j).then((ok) => ok && said(cur));
     return;
   }
@@ -286,6 +318,7 @@ export function keyMove(e: KeyboardEvent, t: Task): void {
   k = k < 0 ? 0 : k + (e.key === "ArrowLeft" ? -1 : 1);
   const next = usable[k];
   if (!next) return;
+  st.whole.add(next.key);
   void moveTo(t, next, Infinity).then((ok) => ok && said(next));
 }
 

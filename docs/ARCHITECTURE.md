@@ -124,7 +124,7 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   file has not changed since. If it has, it adds the task and its steps at the end instead of
   overwriting the newer version.
 - **One window, one screen.** Tasks, habits, the timer and the history all live in the main window,
-  on one grid of tiles with no page switching. Habit history loads with a second `habit_history`
+  on one page with no page switching. Habit history loads with a second `habit_history`
   call after the screen paints, so first paint stays fast. A few small windows are the exceptions:
   - the **drift card** (`ui/drift.html`), always on top, built by the watcher thread and
     destroyed when the drift is answered;
@@ -145,8 +145,13 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   async commands build them.
 - **The lock-in session runs in Rust**, on a monotonic clock, so a closed or hidden window cannot
   lose it. Pauses are excluded from its time. It writes once, at the end, to the day it ended,
-  and never more minutes than planned (a laptop asleep through the end must not inflate the
-  record). A crash mid-session loses that session.
+  and never more minutes than planned. A gap of over a minute between the watcher's ticks means the
+  PC slept, and is taken out of the time.
+- **A crash loses at most a minute of a session.** As each minute passes, the watcher saves what would
+  be logged now to `running_session` in settings.json. If it is still there at startup, Narai died: it
+  moves to `interrupted_sessions` and the screen asks whether to log it or throw it away. Logging looks
+  for a session with the same start and label in that day's note first, so dying between writing the
+  note and clearing the setting never logs it twice.
 - **One watcher per session**, once a second: it ends the session on time and raises at most one
   inline nudge. Its rules (`Session::step`) are pure and unit-tested; the watcher only probes and
   acts. Idle is the whole PC's last input (`GetLastInputInfo`), because watching only Narai's own
@@ -194,6 +199,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   **Download** opens `releases/latest/download/Narai-Windows-Setup.exe` in the browser; updates are
   still a new installer run by the user (no in-place updater, which would need a signing key and
   a `latest.json` per release). The Ollama client stays loopback-only.
+- **What's new ships inside the app** (`src/notes.ts`), so it works offline. settings.json keeps
+  `notes_seen`: the version first installed, or the last one whose page was closed. The page opens when
+  that is older than the version the notes are for. A settings file from before 0.7 has no such
+  value, so everyone who updates sees it, and a first install does not.
 - **Calendar feeds are the other network use.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
@@ -209,20 +218,31 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   picker is open: rebuilding the page would close it under the user's hand.
 - `ui/` is the toolkit: `dom` (element builder, icons), `pop` (popover, listbox, menu, calendar,
   due picker), `confirm` (delete, stop and reset questions), `bucket-tree` (the shared bucket
-  picker), `toast`, `motion` (reveals, FLIP moves, press feedback, `swapRender`) and `drag`
-  (the pointer drag engine, which calls back to commit).
-- `tiles/` has one file per tile (`hero`, `habits`, `tasks*`, `calendar`, `eventsTile`, `counter`,
-  `rhythm`, `sessions`, `consistency`); `history.ts` caches `habit_history` for the calendar and the grid.
+  picker), `toast`, `motion` (FLIP moves, press feedback, `swapRender`) `drag`
+  (the pointer drag engine, which calls back to commit), `paintings` (the four pictures' colours) and
+  `glass` (see below).
+- `shelf.ts` arranges the main screen: how the height is shared, the handle, the header buttons,
+  pinned and open panels, and the layout choices.
+- `tiles/` has one file per part (`hero`, `habits`, `tasks*`, `calendar`, `eventsTile`, `counter`,
+  `rhythm`, `sessions`, `consistency`); `history.ts` caches `habit_history` and redraws the parts that
+  show it (`redrawn`) when it arrives.
 - `settings.ts` is the drawer and `welcome.ts` the first-run and missing-folder screens.
-- `theme.ts` applies mode, background, accent and motion to every window, including the pop-out
+- `theme.ts` applies mode, painting, accent and motion to every window, including the pop-out
   timer and the drift card. The accent can be any colour, so text never uses it directly:
   `--accent-text` is the accent moved toward black or white until it reads at 4.5:1.
 - Styles in markup strings do nothing: the page's CSP drops inline `style` attributes. Set them from
   script (`h(..., { style })`).
 
-The cards sit on a Gridstack grid, saved as `cards` in settings.json. `DEFAULT_CARDS` in `main.rs` is
-the starting layout. When it changes, only a layout that still equals the old default moves to the
-new one; one the user arranged is never touched.
+The arrangement is saved as `shelf` in settings.json (`Shelf` in `main.rs`; a bad field falls back
+alone). `fit()` turns it and the window size into a sheet height, a digit size and one of three modes
+for the clock's row. While the handle is dragged only CSS variables change; the page is rendered once,
+when the choice is saved.
+
+The painting and the glass are one WebGL canvas behind the page. It draws the painting into a texture,
+then a refracting pane under every element with `data-glass`, whose box and corner radius it reads each
+frame. It draws at 30 frames a second while Narai is the window in use, at full rate for a moment after
+input, and not at all otherwise or with motion set to Subtle or Off. A lost graphics context is rebuilt;
+with no WebGL the panes are plain translucent boxes.
 
 The clock never re-renders the page: `show()` anchors the end time when a fresh screen arrives and
 only the clock text updates every 250 ms. Motion level comes from `html[data-motion]`.

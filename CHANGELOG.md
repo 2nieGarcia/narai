@@ -1,47 +1,82 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 beta — December 2026
 
-Beta feedback and the fixes from a full user test ([#79](https://github.com/2nieGarcia/narai/pull/79)).
+Merry Christmas, and thank you for using Narai. This is the biggest update so far: a new look
+([#84](https://github.com/2nieGarcia/narai/issues/84)), your feedback from the beta, and the fixes from a full user test
+([#79](https://github.com/2nieGarcia/narai/pull/79)).
+
+### New look
+
+- The main screen is a large clock on a painting, with one glass sheet for habits, tasks and counters.
+  Drag the sheet's handle, or click it to raise the sheet for a moment.
+- Four paintings: Snow night (the default), Handscroll, Mist and Range, whose ridges are your year of
+  habits. The accent colour can follow the painting, and the small windows match it.
+- Habits show this week as boxes, and the whole month when you press **Habits**. From ten habits on,
+  finished ones fold away. **Edit** reorders them.
+- The task board has a colour per bucket.
+- Counters sit in one row that scrolls sideways, however many you have.
+- Calendar, Time and Year are header buttons that open a panel. Pin one beside the clock, or hide it.
+  Time has a new chart of your last seven days.
+- **Layout**: clock left, centred or right, sheet height, habit side and columns, what is pinned, and
+  four arrangements to start from. It replaces the card grid and **Edit layout**, so a layout you
+  arranged before starts fresh.
+- The painting stands still while you work in another window, and with motion set to Subtle or Off.
 
 ### New
 
+- **What's new** opens once after an update and lists what changed. Settings can open it again.
+- If Narai is killed or the PC loses power during a session, the next start asks whether to log the time
+  up to then or throw it away. At most the last minute is lost.
+  ([#81](https://github.com/2nieGarcia/narai/issues/81))
 - **Day starts at** (Settings → Tasks and calendar): pick an hour up to 11:00, and until then habits,
   counters, focus time and due dates still count for the day before. The default stays midnight.
   ([#73](https://github.com/2nieGarcia/narai/issues/73))
-- Counter cards have a reset button. It asks first and sets only today's count to 0.
+- Counters have a reset button. It asks first and sets only today's count to 0.
   ([#74](https://github.com/2nieGarcia/narai/issues/74))
 - Settings can make the close button quit Narai instead of keeping it in the tray, and has a **Quit**
   button of its own. ([#72](https://github.com/2nieGarcia/narai/issues/72))
 - Deleting a task offers **Undo**, and Ctrl+Z runs the Undo of the notification on screen.
 - The timer asks what you are working on (optional) and shows it while it runs.
-- **+ New** in the header adds a task, a habit or a counter from anywhere on the page.
+- **+** in the header adds a task, a habit or a counter from anywhere on the page.
 - An open task has a bucket menu, so moving it no longer needs a drag.
 - **Text size** in Settings (100, 110, 125 or 150%).
 
 ### Changed
 
-- New default layout: the timer, habits and tasks are on the first screen, and counters sit right
-  under them. A layout you arranged yourself stays; **Reset layout** in Settings gives you the new one.
+- Time the PC spends asleep no longer counts as focus time.
 - The welcome has four steps instead of eight, and offers an 8-hour goal.
-- In the tasks card, the header and the add box stay put and each column scrolls by itself. The four
+- In Tasks, the header and the add box stay put and each column scrolls by itself. The four
   views moved into one **View** menu.
-- Counter cards show the count and target on one line, keep the box for typing an amount in view, and
-  have a labelled menu for shortcuts and editing.
+- A counter keeps the box for typing an amount in view, and has a labelled menu for shortcuts and
+  editing.
 - The Now window lists every open task, overdue and soonest first, with its date.
 - Quick add points out a `/word` that is neither a bucket nor a day before saving it as text.
 - The pop-out timer shows your total for today when counting up, like the dashboard and the pill.
-- A short calendar card steps by week, and **Today** comes back.
+- **Today** in the calendar comes back to this month.
 - Small text and accent-coloured text are darker in light mode and lighter in dark mode, so every
   theme reads at 4.5:1 or better.
-- Settings has links to its sections, real card names in the layout list, and light names for the
-  light backgrounds.
+- Settings has links to its sections.
 - When counting up, the floating pill shows your total for today, the same number as the dashboard,
   instead of only the current session. Counting down still shows the time left.
   ([#71](https://github.com/2nieGarcia/narai/issues/71))
 
 ### Fixed
 
+- A focus session that ends while your folder can't be reached is kept and logged when the folder is back.
+- One bad value in the settings file no longer resets every setting. The damaged file is kept next to it.
+- OneDrive conflict copies named after a Windows PC, such as `tasks-DESKTOP-4F7K2QX.md`, are reported and no
+  longer read as extra tasks and habits. So are copies from a PC with a name of its own, such as
+  `Work-MYPC.md`, when the content matches the file beside it. A bucket like `Work-Home` stays a bucket.
+  ([#82](https://github.com/2nieGarcia/narai/issues/82))
+- An open task or session stays the same one when its file changes on another device.
+- A session that ends or pauses while you type no longer saves or clears the half-typed text.
+- A habit named like the start of another one ("Walk" and "Walk - 5km") can be ticked.
+- A date you pick replaces a date typed in the task's text.
+- Renaming or moving a bucket keeps its star and keeps it as the current bucket.
+- Two saves at the same moment no longer lose one of them.
+- Large task lists open and tick faster. Above 500 tasks, each group shows its first 10 and a button for the
+  rest. ([#83](https://github.com/2nieGarcia/narai/issues/83))
 - The first time you close the window, Narai says that it is still running in the tray.
   ([#72](https://github.com/2nieGarcia/narai/issues/72))
 - A refresh no longer closes an open question, menu or date picker.

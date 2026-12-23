@@ -1,7 +1,7 @@
 // Today's lock-in sessions as a sawtooth: each session climbs to its length, then drops.
 import { today } from "../app.js";
 import { h } from "../ui/dom.js";
-import { fmtClock, parseIso } from "../ui/fmt.js";
+import { addDays, fmtClock, hm, parseIso } from "../ui/fmt.js";
 import type { TodayScreen } from "../types.js";
 import { elapsedMs } from "./hero.js";
 
@@ -52,6 +52,21 @@ function chart(s: TodayScreen): HTMLElement[] {
     <path class="area" d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
     <path class="line" pathLength="1" stroke-dasharray="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
     <line x1="${X(now)}" x2="${X(now)}" y1="${top}" y2="${H - B}" stroke="var(--line-2)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>` }), ...labels];
+}
+
+/** Minutes of each of the last seven days, today's running session included. */
+const lastDays = (s: TodayScreen): number[] => s.today.focus_week.map((m, i) => (i === 6 && s.focus ? m + Math.floor(elapsedMs(s.focus) / 60000) : m));
+export const weekMinutes = (s: TodayScreen): number => lastDays(s).reduce((a, m) => a + m, 0);
+
+/** Lock-in time of the last seven days as bars, today last. */
+export function weekBars(s: TodayScreen): HTMLElement {
+  const days = lastDays(s);
+  const most = Math.max(60, ...days);
+  return h("div", { class: "bars", role: "img", "aria-label": `Last seven days: ${days.map((m) => hm(m)).join(", ")}` }, days.map((m, i) => {
+    const day = addDays(parseIso(s.today.date), i - 6);
+    return h("span", { class: i === 6 ? "today" : "", title: `${day.toLocaleString("en-GB", { weekday: "long" })}: ${hm(m)}` },
+      h("i", { style: `height:${m ? Math.max(6, (m / most) * 100) : 2}%` }), h("small", {}, day.toLocaleString("en-GB", { weekday: "narrow" })));
+  }));
 }
 
 export function rhythmTile(s: TodayScreen): HTMLElement {

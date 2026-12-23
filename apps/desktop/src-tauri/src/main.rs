@@ -18,11 +18,13 @@ use focus::{Alert, FocusStatus, Limits, Session};
 
 use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::counters;
+use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
     NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
+use keel_core::tasks::extract_due;
 use keel_core::vault::{
     DayHabits, Stats, TodayView, habit_has_history, history_start, stats, today_view,
 };
@@ -39,11 +41,22 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TASKS_FILE: &str = "# Tasks\n";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
 const TASK_MOVED: &str =
     "That task changed in the file, so nothing was saved. Here is the latest version.";
+
+/// A finished session whose folder could not be written; it is logged when the folder is back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct WaitingSession {
+    /// The day it ended, YYYY-MM-DD.
+    date: String,
+    minutes: u32,
+    label: Option<String>,
+    start: Option<String>,
+}
 
 /// The global shortcuts of one counter: `add` and `remove` (empty = off).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -85,10 +98,10 @@ struct Settings {
     /// Light, dark, or follow Windows: "system" | "light" | "dark".
     #[serde(deserialize_with = "mode_or_default")]
     mode: String,
-    /// Dark surface family: "charcoal" | "black" | "graphite" | "navy".
-    #[serde(deserialize_with = "background_or_default")]
-    background: String,
-    /// "#rrggbb" (lowercase) or "mono".
+    /// The picture behind the glass: one of `PAINTINGS`.
+    #[serde(deserialize_with = "painting_or_default")]
+    painting: String,
+    /// "#rrggbb" (lowercase), "mono", or "painting" to take the painting's own colour.
     #[serde(deserialize_with = "accent_or_default")]
     accent: String,
     /// "system" | "full" | "subtle" | "off".
@@ -135,17 +148,28 @@ struct Settings {
     shortcut_now: String,
     /// Global shortcuts per counter slug. Per PC, so never stored in the vault.
     counter_shortcuts: Vec<CounterKeys>,
+    /// Sessions waiting for the folder to come back.
+    waiting_sessions: Vec<WaitingSession>,
+    /// The running session as it would be logged now, saved as each minute passes. Still here at
+    /// startup only when Narai died mid-session (#81).
+    running_session: Option<WaitingSession>,
+    /// Sessions a crash cut off, until the user logs them or throws them away.
+    interrupted_sessions: Vec<WaitingSession>,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
     /// The hour a new day starts, 0-11: before it, today is still yesterday's date (#73).
     day_start: u32,
-    /// Dashboard cards on a 12-column grid. Unknown ids are dropped, missing ones added.
-    #[serde(deserialize_with = "cards_or_default")]
-    cards: Vec<Card>,
-    /// The retired row `layout`; read once to build `cards`, never written back.
-    #[serde(skip_serializing)]
-    layout: Option<serde_json::Value>,
+    /// Settings were read once by a version with paintings.
+    first_paint: bool,
+    /// The version first installed here, or the last one whose What's new page was closed. Empty in
+    /// files from before 0.7.
+    notes_seen: String,
+    /// How the main screen is arranged. Each bad field falls back on its own.
+    #[serde(deserialize_with = "shelf_or_default")]
+    shelf: Shelf,
+    /// Habit slugs in the order the user gave them. Habits missing here come after, timed ones first.
+    habit_order: Vec<String>,
     /// The retired `theme` setting; read once to pick `mode`, never written back.
     #[serde(skip_serializing)]
     theme: Option<serde_json::Value>,
@@ -201,7 +225,7 @@ fn one_of(value: &serde_json::Value, allowed: &[&str], what: &str) -> Result<Str
 }
 
 const MODES: [&str; 3] = ["system", "light", "dark"];
-const BACKGROUNDS: [&str; 4] = ["charcoal", "black", "graphite", "navy"];
+const PAINTINGS: [&str; 4] = ["snow", "ink", "mist", "range"];
 const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
 const TOASTS: [&str; 3] = ["stack", "pill", "top"];
 const SPOTS: [&str; 7] = [
@@ -216,205 +240,69 @@ const SPOTS: [&str; 7] = [
 const SCALES: [u32; 4] = [80, 100, 125, 150];
 const TEXT_SIZES: [u32; 4] = [100, 110, 125, 150];
 const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
-const ROWS: [&str; 4] = ["hero", "work", "rhythm", "consistency"];
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct LayoutRow {
-    row: String,
-    visible: bool,
+/// The arrangement of the main screen: where the clock sits, how high the sheet of glass stands, and
+/// whether each small panel is "pin" (on screen), "chip" (a button in the header) or "off".
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Shelf {
+    /// "left" | "center" | "right"
+    clock: String,
+    /// Height of the sheet in percent of the window, `SHEET`.
+    sheet: u32,
+    /// The side of the sheet the habits are on: "left" | "right".
+    side: String,
+    /// Habits in two columns.
+    wide: bool,
+    /// Fold finished habits into one line once there are ten or more.
+    fold: bool,
+    calendar: String,
+    time: String,
+    year: String,
+    counters: String,
 }
 
-/// Keep known rows in the given order (first one wins), then add the missing ones, shown.
-fn normalize_layout(value: &serde_json::Value) -> Vec<LayoutRow> {
-    let mut out: Vec<LayoutRow> = Vec::new();
-    for item in value.as_array().into_iter().flatten() {
-        let Some(row) = item.get("row").and_then(|r| r.as_str()) else {
-            continue;
+const SHEET: std::ops::RangeInclusive<u64> = 42..=88;
+const CLOCK_SPOTS: [&str; 3] = ["left", "center", "right"];
+const SIDES: [&str; 2] = ["left", "right"];
+const PANELS: [&str; 3] = ["pin", "chip", "off"];
+
+impl Shelf {
+    fn from_value(v: &serde_json::Value) -> Self {
+        let word = |key: &str, allowed: &[&str], default: &str| {
+            one_of(&v[key], allowed, key).unwrap_or_else(|_| default.into())
         };
-        if ROWS.contains(&row) && !out.iter().any(|r| r.row == row) {
-            let visible = item.get("visible").and_then(|v| v.as_bool());
-            out.push(LayoutRow {
-                row: row.into(),
-                visible: visible.unwrap_or(true),
-            });
+        Shelf {
+            clock: word("clock", &CLOCK_SPOTS, "left"),
+            sheet: v["sheet"]
+                .as_u64()
+                .filter(|n| SHEET.contains(n))
+                .unwrap_or(70) as u32,
+            side: word("side", &SIDES, "left"),
+            wide: v["wide"].as_bool().unwrap_or(false),
+            fold: v["fold"].as_bool().unwrap_or(true),
+            calendar: word("calendar", &PANELS, "chip"),
+            time: word("time", &PANELS, "chip"),
+            year: word("year", &PANELS, "chip"),
+            counters: word("counters", &PANELS, "pin"),
         }
     }
-    for row in ROWS {
-        if !out.iter().any(|r| r.row == row) {
-            out.push(LayoutRow {
-                row: row.into(),
-                visible: true,
-            });
-        }
-    }
-    out
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Card {
-    id: String,
-    visible: bool,
-    x: u32,
-    y: u32,
-    w: u32,
-    h: u32,
-}
-
-/// Default cards per old row: (id, x, y local to the row, w, h), and the row's height.
-type RowCards = (
-    &'static str,
-    u32,
-    &'static [(&'static str, u32, u32, u32, u32)],
-);
-const ROW_CARDS: [RowCards; 4] = [
-    (
-        "hero",
-        5,
-        &[
-            ("hero", 0, 0, 8, 5),
-            ("session", 8, 0, 4, 2),
-            ("goal", 8, 2, 4, 3),
-        ],
-    ),
-    (
-        "work",
-        12,
-        &[
-            ("habits", 0, 0, 6, 6),
-            ("calendar", 6, 0, 6, 4),
-            ("events", 6, 4, 6, 2),
-            ("tasks", 0, 6, 12, 6),
-        ],
-    ),
-    (
-        "rhythm",
-        4,
-        &[("rhythm", 0, 0, 6, 4), ("sessions", 6, 0, 6, 4)],
-    ),
-    ("consistency", 4, &[("consistency", 0, 0, 12, 4)]),
-];
-
-/// The default layout (id, x, y, w, h): timer, habits and tasks on the first screen, then the rest.
-/// Events hide themselves without a calendar feed and the cards below move up.
-const DEFAULT_CARDS: [(&str, u32, u32, u32, u32); 10] = [
-    ("hero", 0, 0, 5, 5),
-    ("tasks", 5, 0, 7, 9),
-    ("habits", 0, 5, 5, 4),
-    ("calendar", 0, 9, 5, 6),
-    ("goal", 5, 9, 4, 2),
-    ("session", 9, 9, 3, 2),
-    ("events", 5, 11, 7, 2),
-    ("sessions", 5, 13, 7, 4),
-    ("rhythm", 0, 17, 12, 3),
-    ("consistency", 0, 20, 12, 4),
-];
-
-fn default_cards() -> Vec<Card> {
-    DEFAULT_CARDS
-        .iter()
-        .map(|&(id, x, y, w, h)| Card {
-            id: id.into(),
-            visible: true,
-            x,
-            y,
-            w,
-            h,
-        })
-        .collect()
-}
-
-/// The default layout before 0.7.0: the four rows in their first order.
-fn old_default_cards() -> Vec<Card> {
-    let mut y = 0;
-    let mut out = Vec::new();
-    for row in ROWS {
-        let (cards, height) = row_cards(row, y, true);
-        out.extend(cards);
-        y += height;
-    }
-    out
-}
-
-/// Cards of one old row, shifted down by `y0`.
-fn row_cards(row: &str, y0: u32, visible: bool) -> (Vec<Card>, u32) {
-    let (_, height, cards) = ROW_CARDS.iter().find(|r| r.0 == row).unwrap();
-    let cards = cards
-        .iter()
-        .map(|&(id, x, y, w, h)| Card {
-            id: id.into(),
-            visible,
-            x,
-            y: y0 + y,
-            w,
-            h,
-        })
-        .collect();
-    (cards, *height)
-}
-
-/// Keep known cards (first one wins, fields clamped), append missing ones below. With no
-/// stored cards, stack the default groups in the order of the old row `layout`.
-fn normalize_cards(cards: &serde_json::Value, layout: &serde_json::Value) -> Vec<Card> {
-    let known = |id: &str| {
-        id.starts_with("counter:") || ROW_CARDS.iter().any(|r| r.2.iter().any(|c| c.0 == id))
-    };
-    let num = |item: &serde_json::Value, key: &str| item.get(key).and_then(|v| v.as_u64());
-    let mut out: Vec<Card> = Vec::new();
-    let stored = cards.as_array().filter(|a| !a.is_empty());
-    for item in stored.into_iter().flatten() {
-        let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        if !known(id) || out.iter().any(|c| c.id == id) {
-            continue;
-        }
-        let w = num(item, "w").unwrap_or(1).clamp(1, 12) as u32;
-        out.push(Card {
-            id: id.into(),
-            visible: item
-                .get("visible")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
-            x: num(item, "x").unwrap_or(0).min(u64::from(12 - w)) as u32,
-            y: num(item, "y").unwrap_or(0).min(500) as u32,
-            w,
-            h: num(item, "h").unwrap_or(1).clamp(1, 24) as u32,
-        });
-    }
-    if stored.is_some() {
-        let mut y = out.iter().map(|c| c.y + c.h).max().unwrap_or(0);
-        for card in default_cards() {
-            if !out.iter().any(|c| c.id == card.id) {
-                let h = card.h;
-                out.push(Card { y, ..card });
-                y += h;
-            }
-        }
-        return out;
-    }
-    if !layout.is_array() {
-        return default_cards();
-    }
-    let mut y = 0;
-    for row in normalize_layout(layout) {
-        let (cards, height) = row_cards(&row.row, y, row.visible);
-        out.extend(cards);
-        y += height;
-    }
-    out
-}
-
-const DEFAULT_ACCENT: &str = "#f2602b";
+/// Take the accent from the painting.
+const DEFAULT_ACCENT: &str = "painting";
+/// The default before there were paintings. Nobody chose it, so it follows the new default.
+const OLD_DEFAULT_ACCENT: &str = "#f2602b";
 
 fn parse_accent(value: &serde_json::Value) -> Result<String, String> {
     let s = value.as_str().unwrap_or_default();
     let hex = s.strip_prefix('#').unwrap_or_default();
-    if s == "mono" {
+    if s == "mono" || s == "painting" {
         Ok(s.into())
     } else if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(s.to_ascii_lowercase())
     } else {
-        Err(format!("Use a colour like #f2602b, or mono (got {value})."))
+        Err(format!(
+            "Use a colour like #f2602b, mono or painting (got {value})."
+        ))
     }
 }
 
@@ -438,8 +326,11 @@ fn stored<'de, D: serde::Deserializer<'de>>(
 fn mode_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     stored(d, |v| one_of(v, &MODES, "mode"), "system")
 }
-fn background_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    stored(d, |v| one_of(v, &BACKGROUNDS, "background"), "charcoal")
+fn painting_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    stored(d, |v| one_of(v, &PAINTINGS, "painting"), "snow")
+}
+fn shelf_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Shelf, D::Error> {
+    Ok(Shelf::from_value(&serde_json::Value::deserialize(d)?))
 }
 fn accent_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     stored(d, parse_accent, DEFAULT_ACCENT)
@@ -453,22 +344,26 @@ fn toasts_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D
 fn week_start_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     stored(d, |v| one_of(v, &WEEK_STARTS, "week start"), "mon")
 }
-fn cards_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Card>, D::Error> {
-    Ok(normalize_cards(
-        &serde_json::Value::deserialize(d)?,
-        &serde_json::Value::Null,
-    ))
+/// Put the habits in the user's own order; the ones without a place keep theirs, after the rest.
+fn in_order(habits: &mut [keel_core::vault::HabitToday], order: &[String]) {
+    habits.sort_by_key(|h| {
+        order
+            .iter()
+            .position(|s| *s == h.slug)
+            .unwrap_or(usize::MAX)
+    });
 }
 
 impl Settings {
-    /// Turn a retired `theme` into a `mode`, and a retired row `layout` into `cards`, once.
+    /// Turn a retired `theme` into a `mode`, once.
     fn migrated(mut self) -> Self {
-        if let Some(layout) = self.layout.take() {
-            self.cards = normalize_cards(&serde_json::Value::Null, &layout);
-        }
-        // Nobody arranged these: they are the old defaults, so they follow the new ones.
-        if self.cards == old_default_cards() {
-            self.cards = default_cards();
+        // `first_paint` is absent only in files from before the paintings (0.6), so a later pick of
+        // the old orange stays.
+        if !self.first_paint {
+            self.first_paint = true;
+            if self.accent == OLD_DEFAULT_ACCENT {
+                self.accent = DEFAULT_ACCENT.into();
+            }
         }
         if let Some(theme) = self.theme.take() {
             self.mode = match theme.as_str() {
@@ -489,7 +384,7 @@ impl Settings {
 #[derive(Clone, Serialize)]
 struct Appearance {
     mode: String,
-    background: String,
+    painting: String,
     accent: String,
     motion: String,
 }
@@ -498,7 +393,7 @@ impl Appearance {
     fn of(s: &Settings) -> Self {
         Appearance {
             mode: s.mode.clone(),
-            background: s.background.clone(),
+            painting: s.painting.clone(),
             accent: s.accent.clone(),
             motion: s.motion.clone(),
         }
@@ -546,7 +441,7 @@ impl Default for Settings {
             daily_goal_hours: 8,
             calendars: Vec::new(),
             mode: "system".into(),
-            background: "charcoal".into(),
+            painting: "snow".into(),
             accent: DEFAULT_ACCENT.into(),
             motion: "system".into(),
             toasts: "stack".into(),
@@ -568,10 +463,15 @@ impl Default for Settings {
             shortcut_quickadd: "Ctrl+Alt+N".into(),
             shortcut_now: "Ctrl+Alt+J".into(),
             counter_shortcuts: Vec::new(),
+            waiting_sessions: Vec::new(),
+            running_session: None,
+            interrupted_sessions: Vec::new(),
             week_start: "mon".into(),
             day_start: 0,
-            cards: normalize_cards(&serde_json::Value::Null, &serde_json::Value::Null),
-            layout: None,
+            first_paint: false,
+            notes_seen: String::new(),
+            shelf: Shelf::from_value(&serde_json::Value::Null),
+            habit_order: Vec::new(),
             theme: None,
             priority_buckets: Vec::new(),
         }
@@ -610,13 +510,53 @@ impl Deleted {
     }
 }
 
+/// Read the settings file. A value that no longer fits costs only its own setting, never the vault
+/// path or the calendars. False when anything could not be used.
+fn read_settings(bytes: &[u8]) -> (Settings, bool) {
+    use serde_json::{Map, Value, from_value};
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let Ok(Value::Object(all)) = serde_json::from_slice(bytes) else {
+        return (Settings::default(), false);
+    };
+    let count = all.len();
+    let good: Map<String, Value> = all
+        .into_iter()
+        .filter(|(k, v)| {
+            let one = Map::from_iter([(k.clone(), v.clone())]);
+            from_value::<Settings>(Value::Object(one)).is_ok()
+        })
+        .collect();
+    let whole = good.len() == count;
+    let mut s: Settings = from_value(Value::Object(good)).unwrap_or_default();
+    s.daily_goal_hours = s.daily_goal_hours.clamp(1, 16);
+    s.default_length = s.default_length.clamp(1, 600);
+    s.toast_seconds = s.toast_seconds.clamp(2, 15);
+    (s, whole)
+}
+
 impl Keel {
     fn load(settings_path: PathBuf) -> Self {
-        let settings: Settings = fs::read(&settings_path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        let settings = settings.migrated();
+        let settings = match fs::read(&settings_path) {
+            Ok(bytes) => {
+                let (settings, whole) = read_settings(&bytes);
+                if !whole {
+                    // The next save writes over the file: keep what could not be read.
+                    let _ = fs::copy(&settings_path, settings_path.with_extension("damaged.json"));
+                }
+                settings
+            }
+            // A first install has nothing to catch up on.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings {
+                notes_seen: VERSION.into(),
+                ..Settings::default()
+            },
+            Err(_) => Settings::default(),
+        };
+        let mut settings = settings.migrated();
+        // Left over from a run that never finished it. The file keeps it until the next save.
+        if let Some(cut_off) = settings.running_session.take() {
+            settings.interrupted_sessions.push(cut_off);
+        }
         keel_fs::set_day_start(settings.day_start);
         Keel {
             settings_path,
@@ -643,7 +583,11 @@ impl Keel {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let json = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
-        fs::write(&self.settings_path, json).map_err(|e| e.to_string())?;
+        // Through a second file, so a crash or a full disk never leaves half a settings file.
+        let tmp = self.settings_path.with_extension("json.tmp");
+        fs::write(&tmp, json)
+            .and_then(|()| fs::rename(&tmp, &self.settings_path))
+            .map_err(|e| e.to_string())?;
         *settings = next;
         keel_fs::set_day_start(settings.day_start);
         Ok(())
@@ -682,6 +626,9 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             suggested: suggested_vault(app),
         };
     };
+    if !keel.settings.lock().unwrap().waiting_sessions.is_empty() {
+        log_waiting(keel);
+    }
     let today = keel_fs::today();
     // Never create a vault here: a missing folder at sign-in is usually sync still starting, and
     // an empty vault created now would later conflict with the real one.
@@ -691,7 +638,18 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             reason: e.to_string(),
         },
         Ok(s) => {
-            let view = today_view(&s.vault, today);
+            // Narai can die between writing the note and forgetting the session: nothing to ask then.
+            let in_note = |w: &WaitingSession| {
+                let day = parse_iso_date(&w.date);
+                let log = s.vault.days.iter().find(|d| Some(d.date) == day);
+                log.is_some_and(|d| already_logged(&d.focus, w))
+            };
+            let interrupted = keel.settings.lock().unwrap().interrupted_sessions.clone();
+            if interrupted.iter().any(in_note) {
+                let _ = keel.update(|set| set.interrupted_sessions.retain(|w| !in_note(w)));
+            }
+            let mut view = today_view(&s.vault, today);
+            in_order(&mut view.habits, &keel.settings.lock().unwrap().habit_order);
             // The pill follows every change the dashboard sees, edits and other devices included.
             let _ = app.emit_to(PILL, "logged-today", ());
             let _ = app.emit_to(TIMER, "logged-today", ());
@@ -746,6 +704,12 @@ fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
         );
     }
     Ok((vault, snapshot))
+}
+
+/// The What's new page was closed.
+#[tauri::command]
+fn notes_read(keel: State<Keel>) -> Result<(), String> {
+    keel.update(|s| s.notes_seen = VERSION.into())
 }
 
 #[tauri::command]
@@ -811,10 +775,10 @@ fn set_habit(
     if parse_iso_date(&date) != Some(today) {
         return Err(DAY_CHANGED.into());
     }
-    let (vault, _) = writable_vault(&keel)?;
+    let (vault, snapshot) = writable_vault(&keel)?;
     let path = vault.join("daily").join(format!("{today}.md"));
     keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
-        edits::set_habit_done(text, &name, done)
+        edits::set_habit_done_among(text, &name, done, &snapshot.vault.habits)
     })
     .map_err(|e| e.to_string())?;
     Ok(build_screen(&app, &keel))
@@ -870,7 +834,7 @@ fn counter_bump(
 fn amount_field(v: &str) -> Result<u64, String> {
     counters::parse_amount(v)
         .filter(|n| *n > 0)
-        .ok_or_else(|| "Write amounts as plain numbers, like 1, 2.5 or 250.".to_string())
+        .ok_or_else(|| "Write amounts as plain numbers above 0, like 1, 2.5 or 250.".to_string())
 }
 
 /// Create a counter (`slug` is `None`) or apply the form to an existing one.
@@ -889,6 +853,11 @@ fn save_counter(
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("A counter needs a name.".into());
+    }
+    if !counters::name_reads_back(&name) {
+        return Err(
+            "A counter name can't have a number right after a colon. Leave out the colon.".into(),
+        );
     }
     let (vault, snapshot) = writable_vault(&keel)?;
     fn blank(v: &Option<String>) -> Option<&str> {
@@ -959,16 +928,14 @@ fn save_counter(
     Ok(build_screen(&app, &keel))
 }
 
-/// Delete the counter file, its card and its shortcuts. Daily lines stay.
+/// Delete the counter file and its shortcuts. Daily lines stay.
 #[tauri::command]
 fn delete_counter(app: AppHandle, keel: State<Keel>, slug: String) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
     let path = habit_path(&vault.join("counters"), &slug)?;
     keel_fs::delete_file(&path).map_err(|e| e.to_string())?;
-    let card = format!("counter:{slug}");
     keel.update(|s| {
         s.counter_shortcuts.retain(|k| k.counter != slug);
-        s.cards.retain(|c| c.id != card);
     })?;
     let _ = app.global_shortcut().unregister_all();
     register_shortcuts(&app);
@@ -983,6 +950,7 @@ fn add_task(
     due: Option<String>,
     bucket: Option<String>,
 ) -> Result<Screen, String> {
+    named_task(&text)?;
     let (vault, snapshot) = writable_vault(&keel)?;
     let due = match due.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
         Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
@@ -1008,6 +976,31 @@ fn bucket_target(vault: &Path, bucket: Option<&str>) -> Result<(PathBuf, String)
 }
 
 /// True when bucket `to` sits below bucket `from`.
+/// "Tasks" is what the screen calls the tasks with no bucket; a second one would be confusing.
+fn not_the_root(path: &str) -> Result<(), String> {
+    if path.eq_ignore_ascii_case("tasks") {
+        return Err("Tasks is already the name for tasks with no bucket.".into());
+    }
+    Ok(())
+}
+
+/// Where a saved bucket path points after `from` was renamed or moved to `to`.
+fn after_rename(saved: &str, from: &str, to: &str) -> String {
+    if saved == from || inside(from, saved) {
+        format!("{to}{}", &saved[from.len()..])
+    } else {
+        saved.to_string()
+    }
+}
+
+/// Refuse a task that is nothing but a due date: it would show as a blank row.
+fn named_task(text: &str) -> Result<(), String> {
+    if !text.trim().is_empty() && extract_due(text).0.is_empty() {
+        return Err("Give the task a name, not only a date.".into());
+    }
+    Ok(())
+}
+
 fn inside(from: &str, to: &str) -> bool {
     to.starts_with(&format!("{from}/"))
 }
@@ -1020,9 +1013,11 @@ fn create_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
 
 fn make_bucket(keel: &Keel, path: &str) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
-    if parse_bucket(path)?.is_empty() {
+    let segs = parse_bucket(path)?;
+    if segs.is_empty() {
         return Err("Name the bucket first.".into());
     }
+    not_the_root(&segs.join("/"))?;
     let (file, initial) = bucket_target(&vault, Some(path))?;
     if !keel_fs::create_file(&file, &initial).map_err(|e| e.to_string())? {
         return Err(format!("There's already a bucket called {}.", path.trim()));
@@ -1043,6 +1038,7 @@ fn rename_bucket(
     if from.is_empty() || to.is_empty() {
         return Err("Name the bucket first.".into());
     }
+    not_the_root(&to)?;
     if inside(&from, &to) {
         return Err("A bucket can't go inside itself.".into());
     }
@@ -1050,6 +1046,16 @@ fn rename_bucket(
         keel_fs::rename_bucket(&vault.join("tasks"), &from, &to).map_err(|e| match e {
             keel_fs::Error::Exists(_) => format!("There's already a bucket called {to}."),
             e => e.to_string(),
+        })?;
+        let moved = |b: &str| after_rename(b, &from, &to);
+        if let Some(s) = keel.session.lock().unwrap().as_mut() {
+            s.bucket = s.bucket.as_deref().map(moved);
+        }
+        keel.update(|s| {
+            s.current_bucket = s.current_bucket.as_deref().map(moved);
+            for b in &mut s.priority_buckets {
+                *b = moved(b);
+            }
         })?;
     }
     Ok(build_screen(&app, &keel))
@@ -1207,6 +1213,7 @@ fn rename_task(
     text: String,
     bucket: Option<String>,
 ) -> Result<Screen, String> {
+    named_task(&text)?;
     edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
         edits::set_task_text(file, i, &text)
     })?;
@@ -1813,8 +1820,13 @@ fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> 
 fn watch(app: &AppHandle, id: u64) {
     // The alert can fire on a tick that did not probe, so remember the last window title.
     let mut last_title = String::new();
+    let mut last_tick = Instant::now();
     for tick in 1u64.. {
         std::thread::sleep(Duration::from_secs(1));
+        // A gap this long between one-second ticks means the PC slept: that was not focus time.
+        let gap = last_tick.elapsed();
+        let slept = gap > Duration::from_secs(60);
+        last_tick = Instant::now();
         let keel = app.state::<Keel>();
         let (limits, distractions) = {
             let settings = keel.settings.lock().unwrap();
@@ -1849,6 +1861,9 @@ fn watch(app: &AppHandle, id: u64) {
         let Some(s) = guard.as_mut().filter(|s| s.id == id) else {
             return;
         };
+        if slept {
+            s.skip(gap);
+        }
         if s.is_done(now) {
             drop(guard);
             let _ = finish_focus(app, true);
@@ -1856,8 +1871,10 @@ fn watch(app: &AppHandle, id: u64) {
         }
         let before = (s.nudge.clone(), s.is_drift_paused());
         let alert = s.step(now, idle, drift, limits);
-        let changed = (s.nudge.clone(), s.is_drift_paused()) != before;
+        let changed = slept || (s.nudge.clone(), s.is_drift_paused()) != before;
         let toast = focus::toast(alert.as_ref(), s.nudge.as_ref());
+        // Under the session lock, so a session that just ended is never saved again.
+        remember_running(&keel, s, now);
         drop(guard);
         if let Some(text) = toast {
             let _ = app.notification().builder().title(text.clone()).show();
@@ -1990,14 +2007,19 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
         Some(s) => (true, s.label.clone()),
         None => (false, None),
     };
-    let (saved, priority) = {
+    let (saved, priority, order) = {
         let s = keel.settings.lock().unwrap();
-        (s.current_bucket.clone(), s.priority_buckets.clone())
+        (
+            s.current_bucket.clone(),
+            s.priority_buckets.clone(),
+            s.habit_order.clone(),
+        )
     };
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     let today = keel_fs::today();
     let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
-    let view = today_view(&snapshot.vault, today);
+    let mut view = today_view(&snapshot.vault, today);
+    in_order(&mut view.habits, &order);
     let bucket = known_bucket(saved, &view.buckets);
     let picked = next_tasks(&snapshot.vault.tasks, bucket.as_deref(), &priority);
     let next = picked
@@ -2559,17 +2581,24 @@ fn edit_session(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn edit_focus(
     app: AppHandle,
     keel: State<Keel>,
     line: usize,
     minutes: u32,
     label: Option<String>,
+    start: Option<String>,
     new_minutes: u32,
     new_label: Option<String>,
 ) -> Result<Screen, String> {
     if !(1..=600).contains(&new_minutes) {
         return Err("A session lasts a whole number of minutes, from 1 to 600.".into());
+    }
+    if start.is_none() && !edits::label_reads_back(new_label.as_deref(), None) {
+        return Err(
+            "Start the label with a word: a time there would read as the start time.".into(),
+        );
     }
     edit_session(&keel, line, minutes, label.as_deref(), |file, i| {
         edits::set_focus(file, i, new_minutes, new_label.as_deref())
@@ -2618,6 +2647,8 @@ async fn focus_relabel(app: AppHandle, label: Option<String>) -> Screen {
 struct FocusDone {
     minutes: u32,
     discarded: bool,
+    /// Kept until the folder can be written again.
+    waiting: bool,
     error: Option<String>,
 }
 
@@ -2627,21 +2658,12 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     let Some(session) = keel.session.lock().unwrap().take() else {
         return Ok(0);
     };
-    let minutes = if log {
-        session.logged_minutes(Instant::now())
-    } else {
-        0
-    };
-    let result = if minutes == 0 {
-        Ok(())
-    } else {
-        log_focus(
-            &keel,
-            minutes,
-            session.label.as_deref(),
-            Some(&session.started_at),
-        )
-    };
+    let record = to_log(&session, Instant::now()).filter(|_| log);
+    let minutes = record.as_ref().map_or(0, |r| r.minutes);
+    let result = record.map_or(Ok(true), |r| log_or_keep(&keel, r));
+    if result.is_ok() && keel.settings.lock().unwrap().running_session.is_some() {
+        let _ = keel.update(|s| s.running_session = None);
+    }
     close_card(app);
     close_timer(app);
     let error = result.as_ref().err().cloned();
@@ -2650,24 +2672,122 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
         FocusDone {
             minutes,
             discarded: !log,
+            waiting: result == Ok(false),
             error,
         },
     );
-    result.map(|()| minutes)
+    result.map(|_| minutes)
 }
 
-/// Written to the day the session ends, so a past day is never written (spec section 4).
-fn log_focus(
-    keel: &Keel,
-    minutes: u32,
-    label: Option<&str>,
-    start: Option<&str>,
-) -> Result<(), String> {
+/// The session as it would be logged now, or None before its first whole minute. Written to the
+/// day it ends (spec section 4).
+fn to_log(session: &Session, now: Instant) -> Option<WaitingSession> {
+    let minutes = session.logged_minutes(now);
+    (minutes > 0).then(|| WaitingSession {
+        date: keel_fs::today().to_string(),
+        minutes,
+        label: session.label.clone(),
+        start: Some(session.started_at.clone()),
+    })
+}
+
+/// Save what a crash would otherwise lose. Writes only when it changed: once a minute.
+fn remember_running(keel: &Keel, session: &Session, now: Instant) {
+    let running = to_log(session, now);
+    let saved = keel.settings.lock().unwrap().running_session == running;
+    if !saved {
+        let _ = keel.update(|s| s.running_session = running);
+    }
+}
+
+/// Answer for a session a crash cut off: log it up to when Narai was last running, or drop it.
+fn settle_interrupted(keel: &Keel, session: &WaitingSession, log: bool) -> Result<(), String> {
+    if !keel
+        .settings
+        .lock()
+        .unwrap()
+        .interrupted_sessions
+        .contains(session)
+    {
+        return Ok(()); // Already answered.
+    }
+    let logged = log && log_focus(keel, session).is_ok();
+    keel.update(|s| {
+        s.interrupted_sessions.retain(|w| w != session);
+        if log && !logged {
+            s.waiting_sessions.push(session.clone());
+        }
+    })
+}
+
+#[tauri::command]
+async fn focus_interrupted(
+    app: AppHandle,
+    session: WaitingSession,
+    log: bool,
+) -> Result<Screen, String> {
+    let keel = app.state::<Keel>();
+    settle_interrupted(&keel, &session, log)?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Log a finished session, or keep it in the settings until its folder can be written again.
+/// True when it was logged.
+fn log_or_keep(keel: &Keel, session: WaitingSession) -> Result<bool, String> {
+    if log_focus(keel, &session).is_ok() {
+        return Ok(true);
+    }
+    // One save for both, so a crash here cannot leave it in two places.
+    keel.update(|s| {
+        s.running_session = None;
+        s.waiting_sessions.push(session);
+    })?;
+    Ok(false)
+}
+
+/// Log the sessions that were waiting for the folder; the ones that still can't be stay.
+fn log_waiting(keel: &Keel) {
+    // Two screens can load at once: one at a time, or a session would be logged twice.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let waiting = keel.settings.lock().unwrap().waiting_sessions.clone();
+    for session in waiting {
+        if log_focus(keel, &session).is_ok() {
+            let _ = keel.update(|s| {
+                if let Some(i) = s.waiting_sessions.iter().position(|w| *w == session) {
+                    s.waiting_sessions.remove(i);
+                }
+            });
+        }
+    }
+}
+
+/// True when the day's note already has this session. Two logged sessions never share a start: each
+/// lasts at least a minute.
+fn already_logged(focus: &[FocusEntry], session: &WaitingSession) -> bool {
+    session.start.is_some()
+        && focus
+            .iter()
+            .any(|f| f.start == session.start && f.label == session.label)
+}
+
+fn log_focus(keel: &Keel, session: &WaitingSession) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
-    let today = keel_fs::today();
-    let path = vault.join("daily").join(format!("{today}.md"));
-    keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |t| {
-        edits::append_focus(t, minutes, label, start)
+    let day = parse_iso_date(&session.date).ok_or("That is not a date.")?;
+    let path = vault.join("daily").join(format!("{day}.md"));
+    keel_fs::edit(&path, Some(&edits::new_daily_file(day)), |t| {
+        if already_logged(&parse_daily(t, day).focus, session) {
+            return EditResult {
+                text: t.to_string(),
+                changed: false,
+            };
+        }
+        edits::append_focus(
+            t,
+            session.minutes,
+            session.label.as_deref(),
+            session.start.as_deref(),
+        )
     })
     .map(|_| ())
     .map_err(|e| e.to_string())
@@ -2735,16 +2855,16 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.close_quits = on)?
         }
-        "mode" | "background" | "accent" | "motion" => {
+        "mode" | "painting" | "accent" | "motion" => {
             let v = match key.as_str() {
                 "mode" => one_of(&value, &MODES, "mode")?,
-                "background" => one_of(&value, &BACKGROUNDS, "background")?,
+                "painting" => one_of(&value, &PAINTINGS, "painting")?,
                 "accent" => parse_accent(&value)?,
                 _ => one_of(&value, &MOTIONS, "motion")?,
             };
             keel.update(|s| match key.as_str() {
                 "mode" => s.mode = v,
-                "background" => s.background = v,
+                "painting" => s.painting = v,
                 "accent" => s.accent = v,
                 _ => s.motion = v,
             })?;
@@ -2839,9 +2959,13 @@ fn set_preference(
                 let _ = window.set_always_on_top(on);
             }
         }
-        "cards" => {
-            let v = normalize_cards(&value, &serde_json::Value::Null);
-            keel.update(|s| s.cards = v)?
+        "shelf" => {
+            let v = Shelf::from_value(&value);
+            keel.update(|s| s.shelf = v)?
+        }
+        "habit_order" => {
+            let v = Vec::<String>::deserialize(&value).map_err(|_| "Use a list of habits.")?;
+            keel.update(|s| s.habit_order = v)?
         }
         "day_start" => {
             let n = number(11)?;
@@ -2869,9 +2993,10 @@ fn set_preference(
         "ollama_url" => {
             let url = text().trim_end_matches('/').to_string();
             // The privacy promise: the model must run on this PC, so only loopback addresses.
-            let local = ["http://127.0.0.1:", "http://localhost:"]
-                .iter()
-                .any(|p| url.starts_with(p));
+            let local = ["http://127.0.0.1:", "http://localhost:"].iter().any(|p| {
+                url.strip_prefix(p)
+                    .is_some_and(|port| port.parse::<u16>().is_ok())
+            });
             if !local {
                 return Err(
                     "Narai only talks to a model on this PC: http://127.0.0.1:<port>.".into(),
@@ -3432,6 +3557,7 @@ fn main() {
         // up to ~1.5 s; make them async behind a write lock if that is ever felt.
         .invoke_handler(tauri::generate_handler![
             screen,
+            notes_read,
             appearance,
             ready,
             pick_folder,
@@ -3474,6 +3600,7 @@ fn main() {
             focus_dismiss,
             focus_stop,
             focus_discard,
+            focus_interrupted,
             edit_focus,
             delete_focus,
             focus_relabel,
@@ -3542,15 +3669,6 @@ mod tests {
     }
 
     #[test]
-    fn counter_cards_survive_normalize() {
-        let stored =
-            json!([{"id": "counter:water", "visible": true, "x": 2, "y": 3, "w": 4, "h": 2}]);
-        let out = normalize_cards(&stored, &serde_json::Value::Null);
-        let c = out.iter().find(|c| c.id == "counter:water").unwrap();
-        assert_eq!((c.x, c.y, c.w, c.h), (2, 3, 4, 2));
-    }
-
-    #[test]
     fn counter_shortcuts_are_slots_and_never_duplicate() {
         let mut s = Settings::default();
         *shortcut_slot(&mut s, "counter+:water").unwrap() = "Ctrl+Alt+W".into();
@@ -3594,6 +3712,177 @@ mod tests {
 "
         );
         assert!(bucket_target(v, Some("a/..")).is_err());
+    }
+
+    #[test]
+    fn a_renamed_bucket_keeps_its_star_and_stays_current() {
+        assert_eq!(after_rename("Home", "Home", "House"), "House");
+        assert_eq!(
+            after_rename("Home/Kitchen", "Home", "School/Home"),
+            "School/Home/Kitchen"
+        );
+        assert_eq!(after_rename("Homework", "Home", "House"), "Homework");
+    }
+
+    #[test]
+    fn a_task_needs_a_name_besides_its_date() {
+        assert!(named_task("Renew (due 2030-01-01)").is_ok());
+        assert!(named_task("(due 2030-01-01)").is_err());
+        assert!(named_task("  ").is_ok(), "blank input stays a no-op");
+    }
+
+    #[test]
+    fn one_bad_setting_costs_only_itself() {
+        let read = |text: &str| read_settings(text.as_bytes());
+        for bad in [
+            r#""habit_order": {}"#,
+            r#""idle_minutes": "5""#,
+            r#""daily_goal_hours": -1"#,
+            r#""distractions": null"#,
+            r#""close_quits": "yes""#,
+        ] {
+            let (s, whole) = read(&format!(
+                r#"{{"vault": "C:/v", {bad}, "toast_seconds": 9}}"#
+            ));
+            assert_eq!(s.vault, Some(PathBuf::from("C:/v")), "{bad}");
+            assert_eq!(s.toast_seconds, 9, "{bad}");
+            assert!(!whole, "{bad}");
+        }
+        let (s, whole) = read("\u{feff}{\"vault\": \"C:/v\"}");
+        assert_eq!(s.vault, Some(PathBuf::from("C:/v")));
+        assert!(whole);
+        for junk in ["", "{", "[]", "null"] {
+            let (s, whole) = read(junk);
+            assert_eq!(s.vault, None);
+            assert!(!whole, "{junk}");
+        }
+        let (s, _) = read(r#"{"daily_goal_hours": 0, "default_length": 9999, "toast_seconds": 0}"#);
+        assert_eq!(
+            (s.daily_goal_hours, s.default_length, s.toast_seconds),
+            (1, 600, 2)
+        );
+    }
+
+    #[test]
+    fn a_damaged_settings_file_is_kept_beside_the_new_one() {
+        let dir = temp_root("damaged");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, "{ broken").unwrap();
+        let keel = Keel::load(path.clone());
+        keel.update(|s| s.toast_seconds = 7).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("settings.damaged.json")).unwrap(),
+            "{ broken"
+        );
+        assert_eq!(read_settings(&fs::read(&path).unwrap()).0.toast_seconds, 7);
+        assert!(!dir.join("settings.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn whats_new_is_for_updates_not_first_installs() {
+        let dir = temp_root("notes");
+        let path = dir.join("settings.json");
+        let seen = |keel: &Keel| keel.settings.lock().unwrap().notes_seen.clone();
+        let first = Keel::load(path.clone());
+        assert_eq!(seen(&first), VERSION);
+        first.update(|s| s.toast_seconds = 7).unwrap();
+        assert_eq!(seen(&Keel::load(path.clone())), VERSION);
+        // 0.6.1 wrote no such setting.
+        fs::write(&path, r#"{"idle_minutes":7}"#).unwrap();
+        assert_eq!(seen(&Keel::load(path)), "");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_killed_session_is_asked_about_once_and_never_logged_twice() {
+        let dir = temp_root("killed");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        let settings = dir.join("settings.json");
+        let keel = Keel::load(settings.clone());
+        keel.set_vault(vault.clone()).unwrap();
+        let t0 = Instant::now();
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let mut live = Session::new(1, Some("Thesis".into()), None, t0);
+
+        // Nothing to save in the first minute, then the pause stays out of it.
+        remember_running(&keel, &live, t0 + Duration::from_secs(59));
+        assert!(!fs::read_to_string(&settings).unwrap().contains("Thesis"));
+        live.pause(t0 + min(12));
+        remember_running(&keel, &live, t0 + min(40));
+
+        // Killed here. The next start holds it as a question, not as a running session.
+        let keel = Keel::load(settings.clone());
+        let held = keel.settings.lock().unwrap().clone();
+        assert_eq!(held.running_session, None);
+        let [cut_off] = held.interrupted_sessions.as_slice() else {
+            panic!("{:?}", held.interrupted_sessions);
+        };
+        assert_eq!(cut_off.minutes, 12);
+
+        // Killed again after the note was written but before the question was forgotten.
+        log_focus(&keel, cut_off).unwrap();
+        let keel = Keel::load(settings.clone());
+        settle_interrupted(&keel, cut_off, true).unwrap();
+        settle_interrupted(&keel, cut_off, true).unwrap();
+        let note = vault.join("daily").join(format!("{}.md", cut_off.date));
+        let note = fs::read_to_string(note).unwrap();
+        assert_eq!(note.matches("Thesis").count(), 1, "{note}");
+        let after = Keel::load(settings).settings.lock().unwrap().clone();
+        assert!(after.interrupted_sessions.is_empty() && after.waiting_sessions.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_killed_session_can_be_thrown_away_or_wait_for_the_folder() {
+        let dir = temp_root("settle");
+        let keel = Keel::load(dir.join("settings.json"));
+        let one = |label: &str| WaitingSession {
+            date: "2026-12-22".into(),
+            minutes: 25,
+            label: Some(label.into()),
+            start: Some("21:46".into()),
+        };
+        keel.update(|s| s.interrupted_sessions = vec![one("A"), one("B")])
+            .unwrap();
+        settle_interrupted(&keel, &one("A"), false).unwrap();
+        settle_interrupted(&keel, &one("B"), true).unwrap(); // No folder yet.
+        let s = keel.settings.lock().unwrap().clone();
+        assert!(s.interrupted_sessions.is_empty());
+        assert_eq!(s.waiting_sessions, vec![one("B")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_logged_waits_for_the_folder() {
+        let dir = temp_root("waiting");
+        let (vault, away) = (dir.join("vault"), dir.join("away"));
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let session = WaitingSession {
+            date: "2026-12-22".into(),
+            minutes: 25,
+            label: Some("Thesis".into()),
+            start: Some("21:46".into()),
+        };
+
+        fs::rename(&vault, &away).unwrap();
+        assert_eq!(log_or_keep(&keel, session), Ok(false));
+        log_waiting(&keel);
+        // Still waiting after a restart.
+        let keel = Keel::load(dir.join("settings.json"));
+        assert_eq!(keel.settings.lock().unwrap().waiting_sessions.len(), 1);
+
+        fs::rename(&away, &vault).unwrap();
+        log_waiting(&keel);
+        log_waiting(&keel);
+        assert!(keel.settings.lock().unwrap().waiting_sessions.is_empty());
+        let note = fs::read_to_string(vault.join("daily/2026-12-22.md")).unwrap();
+        assert_eq!(note.matches("- 25m — 21:46 · Thesis").count(), 1, "{note}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3687,7 +3976,78 @@ mod tests {
     }
 
     #[test]
+    fn each_bad_shelf_field_falls_back_alone() {
+        let d = Shelf::from_value(&json!(null));
+        assert_eq!(
+            (d.clock.as_str(), d.sheet, d.side.as_str(), d.wide, d.fold),
+            ("left", 70, "left", false, true)
+        );
+        assert_eq!(
+            [&d.calendar, &d.time, &d.year, &d.counters],
+            ["chip", "chip", "chip", "pin"]
+        );
+        let v = Shelf::from_value(&json!({
+            "clock": "center", "sheet": 200, "side": 4, "wide": true, "fold": "no",
+            "calendar": "pin", "time": "gone", "year": "off", "counters": "chip", "extra": 1
+        }));
+        assert_eq!(
+            (v.clock.as_str(), v.sheet, v.side.as_str(), v.wide, v.fold),
+            ("center", 70, "left", true, true)
+        );
+        assert_eq!(
+            [&v.calendar, &v.time, &v.year, &v.counters],
+            ["pin", "chip", "off", "chip"]
+        );
+        for n in [42, 88] {
+            assert_eq!(Shelf::from_value(&json!({ "sheet": n })).sheet, n);
+        }
+    }
+
+    #[test]
+    fn habits_follow_the_users_order_and_new_ones_come_last() {
+        let habit = |slug: &str| keel_core::vault::HabitToday {
+            slug: slug.into(),
+            name: slug.into(),
+            identity: None,
+            minimum: None,
+            time: None,
+            done: false,
+            nudge: false,
+        };
+        let mut habits = ["a", "b", "c", "d"].map(habit);
+        in_order(&mut habits, &["c".into(), "gone".into(), "a".into()]);
+        assert_eq!(habits.map(|h| h.slug), ["c", "a", "b", "d"]);
+    }
+
+    #[test]
+    fn the_shelf_survives_a_save_and_a_load() {
+        let mut s = Settings::default();
+        s.shelf.clock = "right".into();
+        s.shelf.sheet = 55;
+        s.painting = "mist".into();
+        let back: Settings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(back.shelf, s.shelf);
+        assert_eq!(back.painting, "mist");
+    }
+
+    #[test]
+    fn the_old_default_accent_follows_the_painting_once() {
+        let load = |v| serde_json::from_value::<Settings>(v).unwrap().migrated();
+        let old = load(json!({ "accent": "#f2602b" }));
+        assert_eq!(old.accent, "painting");
+        assert_eq!(load(json!({ "accent": "#22c55e" })).accent, "#22c55e");
+        // Picked again after the paintings arrived: a choice, so it stays.
+        let mut chosen = old;
+        chosen.accent = "#f2602b".into();
+        assert_eq!(
+            load(serde_json::to_value(&chosen).unwrap()).accent,
+            "#f2602b"
+        );
+    }
+
+    #[test]
     fn accent_is_a_six_digit_hex_or_mono() {
+        assert_eq!(parse_accent(&json!("painting")), Ok("painting".into()));
         assert_eq!(parse_accent(&json!("#ABCDEF")), Ok("#abcdef".into()));
         assert_eq!(parse_accent(&json!("#f2602b")), Ok("#f2602b".into()));
         assert_eq!(parse_accent(&json!("mono")), Ok("mono".into()));
@@ -3717,7 +4077,7 @@ mod tests {
     fn word_settings_take_only_their_values() {
         for (set, what) in [
             (&MODES[..], "mode"),
-            (&BACKGROUNDS[..], "background"),
+            (&PAINTINGS[..], "painting"),
             (&MOTIONS[..], "motion"),
             (&TOASTS[..], "toast style"),
             (&WEEK_STARTS[..], "week start"),
@@ -3758,8 +4118,8 @@ mod tests {
     fn settings_saved_before_appearance_existed_get_the_defaults() {
         let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
         assert_eq!(
-            (s.mode.as_str(), s.background.as_str(), s.accent.as_str()),
-            ("system", "charcoal", "#f2602b")
+            (s.mode.as_str(), s.painting.as_str(), s.accent.as_str()),
+            ("system", "snow", "painting")
         );
         assert_eq!((s.motion.as_str(), s.toasts.as_str()), ("system", "stack"));
         assert_eq!(
@@ -3767,51 +4127,6 @@ mod tests {
             (5, true, true)
         );
         assert_eq!(s.week_start, "mon");
-    }
-
-    fn pos(cards: &[Card], id: &str) -> (u32, u32, u32, u32, bool) {
-        let c = cards.iter().find(|c| c.id == id).unwrap();
-        (c.x, c.y, c.w, c.h, c.visible)
-    }
-
-    #[test]
-    fn settings_without_cards_or_layout_get_the_default_cards() {
-        let s: Settings = serde_json::from_value(json!({})).unwrap();
-        let s = s.migrated();
-        assert_eq!(s.cards.len(), 10);
-        assert!(s.cards.iter().all(|c| c.visible));
-        assert_eq!(pos(&s.cards, "hero"), (0, 0, 5, 5, true));
-        assert_eq!(pos(&s.cards, "tasks"), (5, 0, 7, 9, true));
-        assert_eq!(pos(&s.cards, "habits"), (0, 5, 5, 4, true));
-    }
-
-    #[test]
-    fn untouched_old_defaults_become_the_new_ones_but_an_arranged_layout_stays() {
-        let old = old_default_cards();
-        assert_eq!(pos(&old, "tasks"), (0, 11, 12, 6, true));
-        let load = |cards: &[Card]| {
-            serde_json::from_value::<Settings>(json!({ "cards": cards }))
-                .unwrap()
-                .migrated()
-                .cards
-        };
-        assert_eq!(load(&old), default_cards());
-        let mut mine = old.clone();
-        mine[0].w = 7;
-        assert_eq!(load(&mine), mine);
-    }
-
-    #[test]
-    fn default_cards_do_not_overlap_or_leave_the_grid() {
-        let cards = default_cards();
-        for (i, a) in cards.iter().enumerate() {
-            assert!(a.x + a.w <= 12, "{} leaves the grid", a.id);
-            for b in &cards[i + 1..] {
-                let apart =
-                    a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
-                assert!(apart, "{} overlaps {}", a.id, b.id);
-            }
-        }
     }
 
     #[test]
@@ -3864,60 +4179,14 @@ mod tests {
     }
 
     #[test]
-    fn an_old_row_layout_becomes_cards_once() {
-        let stored =
-            r#"{"layout":[{"row":"rhythm","visible":true},{"row":"hero","visible":false}]}"#;
-        let s = serde_json::from_str::<Settings>(stored).unwrap().migrated();
-        assert_eq!(s.cards.len(), 10);
-        assert_eq!(pos(&s.cards, "rhythm"), (0, 0, 6, 4, true));
-        assert_eq!(pos(&s.cards, "hero"), (0, 4, 8, 5, false));
-        assert_eq!(pos(&s.cards, "session"), (8, 4, 4, 2, false));
-        assert_eq!(pos(&s.cards, "goal"), (8, 6, 4, 3, false));
-        assert_eq!(pos(&s.cards, "habits"), (0, 9, 6, 6, true));
-        assert_eq!(pos(&s.cards, "consistency"), (0, 21, 12, 4, true));
-        let v = serde_json::to_value(&s).unwrap();
-        assert!(v.get("layout").is_none() && v.get("cards").is_some());
-    }
-
-    #[test]
-    fn cards_drop_unknown_and_duplicate_ids_clamp_and_add_missing() {
-        let v = json!([
-            {"id":"bogus","x":0,"y":0,"w":2,"h":2},
-            {"id":"rhythm","x":0,"y":0,"w":40,"h":2},
-            {"id":"rhythm","x":1,"y":1,"w":3,"h":3},
-            {"id":"goal","x":11,"y":1,"w":4,"h":3,"visible":false}
-        ]);
-        let cards = normalize_cards(&v, &json!(null));
-        assert_eq!(cards.len(), 10);
-        assert!(cards.iter().all(|c| c.id != "bogus"));
-        assert_eq!(pos(&cards, "rhythm"), (0, 0, 12, 2, true));
-        assert_eq!(pos(&cards, "goal"), (8, 1, 4, 3, false));
-        assert_eq!(pos(&cards, "hero").1, 4);
-        assert_eq!(pos(&cards, "tasks").1, 9);
-    }
-
-    #[test]
-    fn empty_or_bad_cards_are_the_default_layout() {
-        let default = normalize_cards(&json!(null), &json!(null));
-        assert_eq!(normalize_cards(&json!([]), &json!(null)), default);
-        assert_eq!(normalize_cards(&json!("x"), &json!("y")), default);
-    }
-
-    #[test]
-    fn saved_settings_have_cards_and_no_layout() {
-        let v = serde_json::to_value(Settings::default()).unwrap();
-        assert!(v.get("cards").is_some());
-        assert!(v.get("layout").is_none());
-    }
-
-    #[test]
     fn a_bad_stored_value_falls_back_and_keeps_the_rest() {
         let s: Settings = serde_json::from_slice(
-            br##"{"mode":"neon","accent":"#abc","background":7,"idle_minutes":7}"##,
+            br##"{"mode":"neon","accent":"#abc","painting":7,"shelf":"x","idle_minutes":7}"##,
         )
         .unwrap();
-        assert_eq!((s.mode.as_str(), s.accent.as_str()), ("system", "#f2602b"));
-        assert_eq!(s.background, "charcoal");
+        assert_eq!((s.mode.as_str(), s.accent.as_str()), ("system", "painting"));
+        assert_eq!(s.painting, "snow");
+        assert_eq!(s.shelf, Shelf::from_value(&json!(null)));
         assert_eq!(s.idle_minutes, 7);
     }
 

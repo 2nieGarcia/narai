@@ -144,6 +144,14 @@ pub(crate) fn counts_in(doc: &Doc, section: Option<&Section>) -> Vec<CountLine> 
         .collect()
 }
 
+/// False for a name that would itself read as a count ("Water: 2 litres"): its line in the daily
+/// file could not be told from another counter's.
+pub fn name_reads_back(name: &str) -> bool {
+    COUNT_RE
+        .captures(&format!("- {name}: 1"))
+        .is_some_and(|m| m[1].trim() == name.trim())
+}
+
 /// Whether a count line's name answers to this counter: the name or any alias, trimmed and
 /// case-insensitive (spec section 4).
 pub fn matches(counter: &Counter, name: &str) -> bool {
@@ -166,6 +174,19 @@ mod tests {
 
     fn parse(s: &str) -> Option<u64> {
         parse_amount(s)
+    }
+
+    #[test]
+    fn a_name_that_reads_as_a_count_is_spotted() {
+        for good in [
+            "Water",
+            "Ratio: 16",
+            "Push-ups: morning",
+            "7 minute workout",
+        ] {
+            assert!(name_reads_back(good), "{good}");
+        }
+        assert!(!name_reads_back("Water: 2 litres"));
     }
 
     #[test]

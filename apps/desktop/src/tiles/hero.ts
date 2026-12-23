@@ -1,11 +1,12 @@
-// The timer: hero tile, the two side tiles (current session, daily goal) and the floating pill.
+// The timer: the clock on the painting with its controls, the timer's own options, and the daily goal.
 // The session lives in Rust (`screen.focus`). Clocks are never re-rendered to tick: when a fresh
 // Screen arrives we note when it arrived, and `paintClocks` (every 250 ms) writes the digits.
 import { act, chime, fetchScreen, invoke, render, today } from "../app.js";
 import { bucketLabel, openBucketTree } from "../ui/bucket-tree.js";
 import { askAt } from "../ui/confirm.js";
 import { closePop } from "../ui/pop.js";
-import { h, ic } from "../ui/dom.js";
+import { h, ic, type Child } from "../ui/dom.js";
+import { openPanel, pins } from "../shelf.js";
 import { hm, hms, ms2 } from "../ui/fmt.js";
 import { layoutSegs, setDigits } from "../ui/motion.js";
 import { toast } from "../ui/toast.js";
@@ -62,7 +63,7 @@ const leftMs = (f: Focus): number => (stopped(f) ? f.remaining_ms : Math.max(0, 
 /** Minutes a new count-down would run: the custom box if filled, else the saved default. */
 function idleLength(s: TodayScreen): number {
   const n = Number(customLen);
-  return customLen !== "" && n > 0 ? n : s.prefs.default_length;
+  return Number.isInteger(n) && n >= 1 && n <= 600 ? n : s.prefs.default_length;
 }
 
 export function startTimer(): void {
@@ -86,9 +87,10 @@ export function startTimer(): void {
 }
 
 /** `focus-finished` from Rust: say what was logged, chime unless it was thrown away. */
-export function onFocusFinished(p: { minutes: number; discarded: boolean; error: string | null }): void {
+export function onFocusFinished(p: { minutes: number; discarded: boolean; waiting: boolean; error: string | null }): void {
   closePop(); // a "Stop?" question about a session that has ended
   if (p.error) toast({ kind: "err", title: "The session was not logged.", body: p.error });
+  else if (p.waiting) toast({ kind: "err", title: `Narai kept your ${hm(p.minutes)}.`, body: "Your folder can't be written right now. The session is added when it is back." });
   else if (p.discarded) toast({ kind: "info", title: "Stopped. Nothing was logged." });
   else if (p.minutes > 0) {
     chime();
@@ -137,90 +139,93 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
           } }, "Break it down")));
 }
 
-export function heroTile(s: TodayScreen): HTMLElement {
+/** The clock and its controls, with any pinned panels beside it. */
+export function hero(s: TodayScreen): HTMLElement {
   const f = s.focus;
-  const run = f !== null;
-  const down = run ? f.planned_minutes !== null : s.prefs.timer_mode === "down";
   const writable = !s.read_only;
-  const status: [string, string] = !f ? ["idle", "Ready"] : stopped(f) ? ["pause", "Paused"] : ["run", "Working"];
-  const modeSeg = h("div", { class: "seg", role: "group", "aria-label": "Timer mode" },
-    ([["up", "Count up"], ["down", "Count down"]] as const).map(([v, l]) => h("button", {
-      "aria-pressed": String((down ? "down" : "up") === v), disabled: run, title: run ? "Stop the timer to switch" : null,
-      onclick: () => void act("set_preference", { key: "timer_mode", value: v }),
-    }, l)));
+  const down = f ? f.planned_minutes !== null : s.prefs.timer_mode === "down";
+  // The pause prompt carries its own Resume and Finish.
+  const buttons = f?.nudge?.kind === "paused" ? null
+    : !f ? h("button", { class: "btn accent", "data-focus": "timer", disabled: !writable, title: writable ? null : "This vault is read-only.", onclick: startTimer }, ic("play", 14), "Start")
+    : [
+        stopped(f)
+          ? h("button", { class: "btn accent", "data-focus": "timer", onclick: () => void act("focus_resume") }, ic("play", 14), "Resume")
+          : h("button", { class: "btn accent", "data-focus": "timer", onclick: () => void act("focus_pause") }, ic("pause", 14), "Pause"),
+        h("button", { class: "btn", "data-focus": "timer", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"),
+      ];
+  return h("section", { class: `hero clock-${s.prefs.shelf.clock}`, "aria-label": "Timer" },
+    pins(s, "left"),
+    h("div", { class: "timer" },
+      h("div", { class: "timer-clock", "data-move": "clock" },
+        h("div", { class: "big-clock", id: "big-clock", role: "timer", "aria-live": "off" }, ""),
+        h("div", { class: "timer-goal" },
+          h("span", { class: "track", role: "img", "aria-label": "Progress to your daily goal" }, h("i", { id: "goal-bar" })),
+          h("span", { id: "hero-sub" }, ""))),
+      h("div", { class: "timer-do", "data-move": "controls" },
+        h("div", { class: "timer-what" },
+          f
+            ? h("p", { class: "timer-label" }, f.label ?? "Locked in")
+            : writable && h("input", { class: "input", type: "text", maxLength: 80, placeholder: "What are you working on?", "aria-label": "What are you working on?", value: nextLabel,
+                oninput: (e) => { nextLabel = e.target.value; },
+                onkeydown: (e) => { if (e.key === "Enter") startTimer(); } }),
+          bucketPicker(s)),
+        h("div", { class: "timer-acts" },
+          buttons,
+          h("button", { class: "btn", type: "button", "data-opens": "timer", "aria-label": `Timer options: ${down ? `count down, ${hm(f?.planned_minutes ?? idleLength(s))}` : "count up"}`, title: "Count up or down, length, pop out", onclick: () => openPanel("timer") },
+            down ? hm(f?.planned_minutes ?? idleLength(s)) : "Count up", ic("chev", 12))))),
+    pins(s, "right"),
+    f && nudgeBox(f, writable));
+}
 
-  let controls: HTMLElement | null;
-  if (f?.nudge?.kind === "paused") controls = null; // the pause prompt carries its own Resume and Finish
-  else if (!f) {
-    controls = h("div", { class: "controls" }, h("button", { class: "btn accent big", "data-focus": "timer", disabled: !writable, title: writable ? null : "This vault is read-only.", onclick: startTimer }, ic("play"), "Start"));
-  } else {
-    controls = h("div", { class: "controls" },
-      stopped(f) ? h("button", { class: "btn accent big", "data-focus": "timer", onclick: () => void act("focus_resume") }, "Resume") : h("button", { class: "btn big", "data-focus": "timer", onclick: () => void act("focus_pause") }, "Pause"),
-      h("button", { class: "btn ghost", "data-focus": "timer", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"));
-  }
-
-  const lengths = !run && down && h("div", { class: "lengths" },
-    h("div", { class: "seg", role: "group", "aria-label": "Length" }, [15, 25, 50, 90].map((m) => h("button", {
-      "aria-pressed": String(customLen === "" && s.prefs.default_length === m),
-      onclick: () => { customLen = ""; void act("set_preference", { key: "default_length", value: m }); },
-    }, `${m}m`))),
-    h("span", { class: "faint", style: "font-size:12px" }, "or"),
-    h("input", {
-      class: "input num", type: "number", min: 1, max: 600, placeholder: "min", "aria-label": "Custom length in minutes", value: customLen,
-      oninput: (e) => {
-        customLen = e.target.value;
-        document.querySelectorAll(".lengths .seg button").forEach((b) => b.setAttribute("aria-pressed", "false"));
-        layoutSegs();
-        paintClocks();
-      },
-      onkeydown: (e) => { if (e.key === "Enter") startTimer(); },
-    }));
-
-  const tools = h("div", { class: "hero-tools" },
-    bucketPicker(s),
-    f && !poppedOut && h("button", { class: "btn sm", title: "Open the clock in its own window", onclick: () => {
+/** What the timer does, behind the button next to Start. */
+export function timerOptions(s: TodayScreen): Child[] {
+  const f = s.focus;
+  const down = f ? f.planned_minutes !== null : s.prefs.timer_mode === "down";
+  const set = (key: string, value: unknown): void => void act("set_preference", { key, value });
+  const tick = (label: string, hint: string, on: boolean, key: string) => h("label", { class: "choice", title: hint }, h("span", {}, label),
+    h("span", { class: "switch" }, h("input", { type: "checkbox", checked: on, "aria-label": label, onchange: (e) => set(key, e.target.checked) }), h("i")));
+  return [
+    h("div", { class: "seg", role: "group", "aria-label": "Timer mode" },
+      ([["up", "Count up"], ["down", "Count down"]] as const).map(([v, l]) => h("button", {
+        type: "button", "aria-pressed": String((down ? "down" : "up") === v), disabled: !!f, title: f ? "Stop the timer to switch" : null, onclick: () => set("timer_mode", v),
+      }, l))),
+    !f && down && h("div", { class: "lengths" },
+      h("div", { class: "seg", role: "group", "aria-label": "Length" }, [15, 25, 50, 90].map((m) => h("button", {
+        type: "button", "aria-pressed": String(customLen === "" && s.prefs.default_length === m),
+        onclick: () => { customLen = ""; set("default_length", m); },
+      }, `${m}m`))),
+      h("input", {
+        class: "input num", type: "number", min: 1, max: 600, placeholder: "min", "aria-label": "Custom length in minutes", value: customLen,
+        oninput: (e) => {
+          customLen = e.target.value;
+          document.querySelectorAll(".lengths .seg button").forEach((b) => b.setAttribute("aria-pressed", "false"));
+          layoutSegs();
+          paintClocks();
+        },
+        onkeydown: (e) => { if (e.key === "Enter") startTimer(); },
+      })),
+    tick("Keep Narai on top", "The Narai window stays above other windows", s.prefs.keel_on_top, "keel_on_top"),
+    tick("Floating timer pill", "A small clock above every other window", s.prefs.floating_timer, "floating_timer"),
+    h("button", { class: "btn", type: "button", disabled: !f, title: f ? null : "Start the timer first", onclick: () => {
+      if (poppedOut) return void invoke("timer_close");
       invoke("timer_open").then(() => { poppedOut = true; }, (e) => toast({ kind: "err", title: String(e) })).finally(() => render());
-    } }, "Pop out"),
-    f && poppedOut && h("span", {}, "The clock is also in its own window."),
-    f && poppedOut && h("button", { class: "btn sm", onclick: () => void invoke("timer_close") }, "Bring it back"),
-    h("label", { title: "Keep the Narai window above other windows" }, h("input", { type: "checkbox", checked: s.prefs.keel_on_top, onchange: (e) => void act("set_preference", { key: "keel_on_top", value: e.target.checked }) }), "Keep on top"));
-
-  return h("section", { class: "tile col-hero hero", "aria-label": "Timer" },
-    h("div", { class: "tile-head" },
-      h("span", { class: "tile-title", id: "hero-label" }, ""),
-      h("div", { style: "display:flex;gap:12px;align-items:center" }, modeSeg, h("span", { class: `status ${status[0]}` }, h("span", { class: "dot" }), status[1]))),
-    h("div", { class: "big-clock", id: "big-clock", role: "timer", "aria-live": "off" }, ""),
-    h("p", { class: "sub", id: "hero-sub" }, ""),
-    !run && writable && h("input", { class: "input hero-for", type: "text", maxLength: 80, placeholder: "What are you working on? (optional)", "aria-label": "What are you working on?", value: nextLabel,
-      oninput: (e) => { nextLabel = e.target.value; },
-      onkeydown: (e) => { if (e.key === "Enter") startTimer(); } }),
-    f && nudgeBox(f, writable),
-    lengths,
-    controls,
-    tools);
+    } }, poppedOut ? "Bring the clock back" : "Pop the clock out"),
+  ];
 }
 
 /** The saved current bucket; lock-ins start with it, and changing it mid-lock-in keeps the clock running. */
 function bucketPicker(s: TodayScreen): HTMLElement {
   const current = s.prefs.current_bucket;
   const btn = h("button", {
-    class: "btn sm", "aria-haspopup": "listbox", "aria-label": `Working in: ${bucketLabel(current)}`, title: "The bucket you are working in. A lock-in starts with it.",
+    class: "btn bucket-pick", "aria-haspopup": "listbox", "aria-label": `Working in: ${bucketLabel(current)}`, title: "The bucket you are working in. A lock-in starts with it.",
     onclick: () => openBucketTree({ anchor: btn, buckets: s.today.buckets, current, allowNone: true, onPick: (b) => void act("focus_bucket", { bucket: b }) }),
-  }, ic("folder", 14), `${bucketLabel(current)} ▾`);
+  }, h("span", {}, bucketLabel(current)), ic("chev", 12));
   return btn;
-}
-
-export function sessionTile(): HTMLElement {
-  return h("section", { class: "tile", "aria-label": "Current session" },
-    h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Current session"), h("span", { class: "faint mono", style: "font-size:12px", id: "sess-of" }, "")),
-    h("div", { class: "mid-clock", id: "sess-clock" }, "00:00:00"),
-    h("div", { class: "track", id: "sess-track" }, h("i"), h("b")));
 }
 
 export function goalTile(s: TodayScreen): HTMLElement {
   const goal = s.prefs.daily_goal_hours;
   return h("section", { class: "tile", "aria-label": "Daily goal" },
-    h("div", { class: "tile-head", style: "margin-bottom:0" }, h("span", { class: "tile-title" }, "Daily goal")),
     h("div", { class: "goal-line" }, h("span", { class: "goal-num", id: "goal-num" }, ""), h("span", { id: "goal-word" }, "left of"),
       h("input", {
         class: "input num", style: "height:28px;width:52px", type: "number", min: 1, max: 16, value: String(goal), "aria-label": "Daily goal in hours",
@@ -251,29 +256,15 @@ export function paintClocks(): void {
   const planned = f?.planned_minutes ?? 0;
   const len = run ? planned : idleLength(s);
   const left = f ? leftMs(f) : len * 60000;
-  const label = byId("hero-label");
   const sub = byId("hero-sub");
-  if (down) {
-    setDigits(big, len >= 60 ? hms(left) : ms2(left));
-    if (label) label.textContent = "Count down";
-    if (sub) sub.textContent = f ? `${f.drift_paused ? "Paused while you drifted" : f.paused ? "Paused" : f.label ? `Locked in on ${f.label}` : "Locked in"} · ${hm(Math.floor(total / 60000))} today` : `${hm(len)} lock-in · ${hm(Math.floor(total / 60000))} today`;
-  } else {
-    setDigits(big, hms(total));
-    if (label) label.textContent = "Total today";
-    if (sub) sub.textContent = !f ? "" : f.drift_paused ? "Paused while you drifted. Time on a distraction doesn't count." : f.paused ? "Paused. Pauses don't count." : f.label ? `Locked in on ${f.label}` : "Locked in.";
-  }
-  setDigits(byId("sess-clock"), hms(e));
-  byId("sess-clock")?.classList.toggle("idle", !f);
-  const mini = byId("mini-clock");
-  if (mini) mini.textContent = `${f ? (stopped(f) ? "❚❚" : "●") : "○"} ${down && run ? ms2(left) : hms(total)}`;
-  const frac = f ? (down ? e / (planned * 60000) : (e % 3600000) / 3600000) : 0;
-  const tr = byId("sess-track");
-  const pct = `${Math.min(100, frac * 100)}%`;
-  if (tr?.firstElementChild instanceof HTMLElement) tr.firstElementChild.style.width = pct;
-  if (tr?.lastElementChild instanceof HTMLElement) tr.lastElementChild.style.left = pct;
-  const ofEl = byId("sess-of");
-  if (ofEl) ofEl.textContent = f ? (down ? `of ${hm(planned)}` : "") : "not running";
+  setDigits(big, down ? (len >= 60 ? hms(left) : ms2(left)) : hms(total));
   const goal = s.prefs.daily_goal_hours * 3600000;
+  if (sub) {
+    const today = `${hm(Math.floor(total / 60000))} of ${s.prefs.daily_goal_hours} h`;
+    sub.textContent = f?.drift_paused ? "Paused while you drifted" : f?.paused ? `Paused at ${hms(e)}` : f && !down ? `Session ${hms(e)}` : today;
+  }
+  const bar = byId("goal-bar");
+  if (bar) bar.style.width = `${Math.min(100, (total / goal) * 100)}%`;
   const remain = goal - total;
   setDigits(byId("goal-num"), remain > 0 ? hm(Math.ceil(remain / 60000)) : `+${hm(Math.floor(-remain / 60000))}`);
   const word = byId("goal-word");
@@ -282,4 +273,3 @@ export function paintClocks(): void {
   [...(byId("goal-hours")?.children ?? [])].forEach((d, i) => (d as HTMLElement).style.setProperty("--f", String(Math.max(0, Math.min(1, done - i)))));
 }
 setInterval(paintClocks, 250);
-

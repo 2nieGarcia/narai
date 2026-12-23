@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe"><b>Download for Windows</b></a> ·
   <a href="#linux">Linux (.deb · .rpm · .AppImage)</a> ·
-  <a href="CHANGELOG.md">What's new in 0.6</a>
+  <a href="CHANGELOG.md">What's new in 0.7</a>
 </p>
 
 <table>
@@ -101,13 +101,18 @@ Then pick a folder as above. What works depends on the desktop:
 
 ## What it does
 
-Everything is on one screen, made of tiles on a dark (or light) grid: the timer, Habits, Tasks,
-Counters, a Calendar, a chart of today's sessions, the sessions themselves, and a Consistency grid.
-**Edit layout** moves, resizes and hides them, and **+ New** adds a task, a habit or a counter.
-On a wide window they sit side by side; on a narrow one they stack. Tiles fade in as you scroll to
-them, and the whole screen stays usable while you work in another window.
+Everything is on one screen: a large clock on a painting, and under it one glass sheet with today's
+habits, your task board and your counters. Drag the sheet's handle to give the clock or the lists
+more room, or click it to raise the sheet over the clock for a moment. The calendar, your time and
+the year are buttons in the header; open one, or **Pin** it beside the clock.
 
-- **Habits.** The habits due today, each showing its two-minute version and who you're becoming.
+**Layout** in the header (also in Settings) sets the rest: the clock left, centred or right, habits
+on either side in one or two columns, what is pinned, a button or off, and four arrangements to
+start from. **+** adds a task, a habit or a counter. On a narrow window everything stacks.
+
+- **Habits.** The habits due today, each with a box per day of this week. From ten habits on, the
+  finished ones fold away. Press **Habits** to see the whole month, a habit's name to change it, and
+  **Edit** to reorder or archive.
   Create them from Atomic Habits prompts: who you're becoming, the two-minute version, and when
   you will do it. Give a habit an optional time of day (for example 07:30) and Today lists the
   timed ones first, earliest first. It is only a hint for order and display, not a reminder.
@@ -115,7 +120,7 @@ them, and the whole screen stays usable while you work in another window.
   habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
   keep it archived so they still count.
 - **Tasks.** Four views of the same tasks, picked from the **View** menu in the card header:
-  **Board** (a card per task, a column per bucket), **Folders** (a column per level, like a file
+  **Board** (a card per task, a coloured column per bucket), **Folders** (a column per level, like a file
   browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
   by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
   Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
@@ -133,7 +138,7 @@ them, and the whole screen stays usable while you work in another window.
   mouse input for a while, Narai asks whether to break the task down smaller (it adds a task; it
   does not suggest steps). When it ends, or you stop it, the minutes are written to that day's
   file with the local time the session started. **Don't log** throws a session away, after asking
-  "Throw away N minutes?". Make the clock as big as the window, **Pop out** the clock into its own
+  "Throw away N minutes?". **Pop the clock out** into its own
   window you can drag to a second monitor (it reopens where you left it), or keep it **on top** of
   other apps.
 - **Pull me back.** During a timer, Narai checks the title of the window in front against a short
@@ -146,10 +151,10 @@ them, and the whole screen stays usable while you work in another window.
   while the timer is off.
 - **Calendar.** A month grid. Each day is shaded by the share of that day's habits you did, and a
   dot marks a day with an open task due. Click a day to see what is due and how many habits were
-  done. The arrows go to the previous or next month, or week when the card is short, and **Today**
-  comes back.
-- **Counters.** Count anything through the day: glasses of water, pages, orders. A card per counter,
-  with a step, optional quick amounts and an optional daily target. Add or remove with buttons, by
+  done. The arrows go to the previous or next month, and **Today** comes back. Pinned, it shows this week
+  and what is next.
+- **Counters.** Count anything through the day: glasses of water, pages, orders. They sit in one row
+  at the foot of the sheet, each with a step, optional quick amounts and an optional daily target. Add or remove with buttons, by
   typing, or with a global shortcut. **Reset** sets today's count back to 0, after asking; past days
   are never touched.
 - **Session rhythm and Today's sessions.** A chart of today's sessions through the day: each
@@ -158,7 +163,7 @@ them, and the whole screen stays usable while you work in another window.
   read-only). Sessions logged without a start time are listed but left off the chart.
 - **Consistency.** A GitHub-style grid for the last year, 26 weeks or 12 weeks. It shows all
   habits (each day shaded by the share of scheduled habits done) or one habit (done, missed or not
-  scheduled). Beside it: the percentage of scheduled days done, the number of ticks, and a rate bar
+  scheduled). Under it: the percentage of scheduled days done, the number of ticks, and a rate bar
   per habit; click one to show just that habit. There are no streaks, on purpose.
 - **Small windows.** Each has a global shortcut you can change in Settings: the floating clock
   (Ctrl+Alt+K), quick add (Ctrl+Alt+N) and the **Now window** (Ctrl+Alt+J), which lists the open tasks
@@ -168,8 +173,9 @@ them, and the whole screen stays usable while you work in another window.
   move them to a pill on the floating timer or to the top, and set how long they stay (errors
   stay until closed).
 - **Settings.** Everything is yours to change, and changes apply to every Narai window at once.
-  Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the dark
-  background (Charcoal, Black, Graphite or Navy), the accent colour (any hex colour, or Mono), text
+  Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the
+  painting (Snow night, Handscroll, Mist, or Range, whose ridges are your year of habits), the accent
+  colour (the painting's own, any hex colour, or Mono), text
   size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely). Timer: count up or
   down, default length, daily goal, the floating timer and keeping it on top.
   Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
@@ -180,7 +186,7 @@ them, and the whole screen stays usable while you work in another window.
   folder, opening at sign-in, and what the close button does.
 - **Step suggestions are on hold.** Narai used to suggest first steps for a new task using a small
   model running on your PC. That is switched off for now while it is reworked; add steps by hand.
-- **Updates.** Settings shows the installed version. **Check for updates** sends one
+- **Updates.** Settings shows the installed version, and **What's new** lists what changed in it. **Check for updates** sends one
   `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with the header
   `User-Agent: Narai/<version>` and nothing else about you, your vault or your use. It runs only
   when you click it, never at startup or in the background. If a newer version exists,

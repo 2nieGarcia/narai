@@ -16,13 +16,14 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
 
 use chrono::{NaiveDateTime, Timelike};
 
-use keel_core::conflicts::detect_conflict;
+use keel_core::conflicts::{detect_conflict, is_task_copy, possible_originals};
 use keel_core::counters::parse_counter;
 use keel_core::daily::parse_daily;
 use keel_core::dates::{NaiveDate, parse_iso_date};
@@ -84,6 +85,11 @@ impl fmt::Display for Error {
             ),
             Error::Exists(p) => write!(f, "{} already exists", p.display()),
             Error::NotEmpty(p) => write!(f, "{} holds more than tasks", p.display()),
+            Error::Io(p, e) if e.kind() == io::ErrorKind::NotFound => write!(
+                f,
+                "{} is no longer in your folder",
+                p.file_name().unwrap_or(p.as_os_str()).to_string_lossy()
+            ),
             Error::Io(p, e) => write!(f, "{}: {e}", p.display()),
         }
     }
@@ -173,6 +179,17 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
         }
     }
 
+    let known: Vec<_> = (s.vault.habits.iter())
+        .map(|h| (h.slug.clone(), h.name.clone()))
+        .collect();
+    s.vault.habits.retain(|h| {
+        let copy = is_named_copy(&h.slug, &h.name, &known);
+        if copy {
+            s.conflicts.push(format!("habits/{}.md", h.slug));
+        }
+        !copy
+    });
+
     // A missing counters/ folder is fine: it simply means no counters yet (spec section 3.1).
     for (name, path) in md_files(&root.join("counters"))? {
         let rel = format!("counters/{name}");
@@ -197,6 +214,17 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
         }
     }
 
+    let known: Vec<_> = (s.vault.counters.iter())
+        .map(|c| (c.slug.clone(), c.name.clone()))
+        .collect();
+    s.vault.counters.retain(|c| {
+        let copy = is_named_copy(&c.slug, &c.name, &known);
+        if copy {
+            s.conflicts.push(format!("counters/{}.md", c.slug));
+        }
+        !copy
+    });
+
     for (name, path) in md_files(&root.join("daily"))? {
         let rel = format!("daily/{name}");
         if detect_conflict(&name, true).is_some() {
@@ -218,9 +246,12 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
     }
 
     // The root may be a whole Obsidian vault: only conflict copies of our own files concern us.
-    for (name, _) in md_files(root)? {
+    for (name, path) in md_files(root)? {
         let original = detect_conflict(&name, false).and_then(|c| c.original_name);
-        if matches!(original.as_deref(), Some("tasks.md" | "habits.config.md")) {
+        if matches!(original.as_deref(), Some("tasks.md" | "habits.config.md"))
+            || (name.starts_with("tasks-")
+                && matches!(read_text(&path), Read::Text(text) if copies_a_task_file(root, &name, &text)))
+        {
             s.conflicts.push(name);
         }
     }
@@ -259,6 +290,19 @@ pub fn load(root: &Path, since: NaiveDate) -> Result<Snapshot, Error> {
     }
 
     Ok(s)
+}
+
+/// A habit or counter with the name of the one its file would be a copy of (spec section 10).
+fn is_named_copy(slug: &str, name: &str, known: &[(String, String)]) -> bool {
+    possible_originals(slug).any(|o| known.iter().any(|(s, n)| s == o && n == name))
+}
+
+/// `text`, read from `dir`/`name`, is another device's copy of a task file beside it.
+fn copies_a_task_file(dir: &Path, name: &str, text: &str) -> bool {
+    let stem = name.strip_suffix(".md").unwrap_or(name);
+    possible_originals(stem).any(|o| {
+        matches!(read_text(&dir.join(format!("{o}.md"))), Read::Text(original) if is_task_copy(text, &original))
+    })
 }
 
 const MAX_BUCKET_DEPTH: usize = 32;
@@ -304,6 +348,9 @@ fn walk_buckets(
             match read_text(&entry.path()) {
                 Read::Missing => {}
                 Read::Unreadable => s.unreadable.push(file_rel),
+                Read::Text(text) if copies_a_task_file(dir, &name, &text) => {
+                    s.conflicts.push(file_rel);
+                }
                 Read::Text(text) => {
                     let bucket = path_rel.strip_suffix(".md").unwrap_or(&path_rel);
                     buckets.insert(bucket.to_string());
@@ -328,6 +375,10 @@ pub fn edit(
     initial: Option<&str>,
     mut intent: impl FnMut(&str) -> EditResult,
 ) -> Result<bool, Error> {
+    // A shortcut, the timer and the screen can save at the same moment: one at a time, or the check
+    // below and the rename could straddle another thread's write.
+    static ONE_WRITER: Mutex<()> = Mutex::new(());
+    let _guard = ONE_WRITER.lock().unwrap_or_else(|e| e.into_inner());
     for _ in 0..MAX_ATTEMPTS {
         let before = read_bytes(path)?;
         let text = match &before {

@@ -183,7 +183,7 @@ function autoScroll(): void {
     DR.edgeSince ??= performance.now();
     if (performance.now() - DR.edgeSince > 300) {
       const depth = near < 0 ? edge - DR.py : DR.py - innerHeight + edge;
-      scrollBy(0, near * Math.max(1, Math.round((depth / edge) * 9)));
+      document.querySelector(".page")?.scrollBy(0, near * Math.max(1, Math.round((depth / edge) * 9)));
       moved = true;
     }
   }

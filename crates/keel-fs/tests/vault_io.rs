@@ -118,6 +118,53 @@ fn create_vault_makes_only_the_habits_folder() {
 }
 
 #[test]
+fn copies_from_a_pc_with_its_own_name_are_reported_and_look_alikes_stay() {
+    let dir = TempDir::new();
+    let habit = |name: &str| format!("---\ntype: habit\nname: {name}\n---\n");
+    let counter = |name: &str| format!("---\ntype: counter\nname: {name}\n---\n");
+    dir.write("habits/read.md", habit("Read"));
+    dir.write("habits/read-MYPC.md", habit("Read"));
+    dir.write("habits/read-aloud.md", habit("Read aloud"));
+    dir.write("counters/water.md", counter("Water"));
+    dir.write("counters/water-Den-PC.md", counter("Water"));
+    dir.write("tasks.md", "# Tasks\n- [ ] A\n- [ ] B\n");
+    dir.write("tasks-MYPC.md", "# Tasks\n- [x] A\n- [ ] B\n- [ ] C\n");
+    dir.write("tasks-ideas.md", "# Tasks\nJust notes.\n");
+    let work = "# Work\n- [ ] Send invoice\n- [ ] Reply\n";
+    dir.write("tasks/Work.md", work);
+    dir.write(
+        "tasks/Work-MYPC.md",
+        "# Work\n- [x] Send invoice\n- [ ] Reply\n- [ ] New\n",
+    );
+    // Made in Narai with the same tasks, renamed from Work before a new Work, and a year.
+    dir.write(
+        "tasks/Work-Home.md",
+        "# Work-Home\n- [ ] Send invoice\n- [ ] Reply\n",
+    );
+    dir.write("tasks/Work-Old.md", "# Work\n- [ ] Something else\n");
+    dir.write("tasks/Work-2025.md", work);
+
+    let s = load(&dir.0, date("2026-01-01")).unwrap();
+    assert_eq!(
+        s.conflicts,
+        [
+            "habits/read-MYPC.md",
+            "counters/water-Den-PC.md",
+            "tasks-MYPC.md",
+            "tasks/Work-MYPC.md"
+        ]
+    );
+    let names: Vec<&str> = s.vault.habits.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["Read aloud", "Read"]);
+    assert_eq!(s.vault.counters.len(), 1);
+    assert_eq!(
+        s.vault.buckets,
+        ["Work", "Work-2025", "Work-Home", "Work-Old"]
+    );
+    assert!(dir.path("tasks/Work-MYPC.md").exists());
+}
+
+#[test]
 fn load_surfaces_conflict_copies_of_vault_files_without_parsing_them() {
     let dir = TempDir::new();
     dir.write("habits/read.md", "---\ntype: habit\nname: Read\n---\n");
@@ -408,4 +455,25 @@ fn delete_file_removes_it_and_tolerates_one_already_gone() {
     delete_file(&dir.path("habits/read.md")).unwrap();
     assert!(!dir.path("habits/read.md").exists());
     delete_file(&dir.path("habits/read.md")).unwrap();
+}
+
+#[test]
+fn edits_from_many_threads_all_land() {
+    let dir = TempDir::new();
+    let path = dir.path("tasks.md");
+    std::thread::scope(|s| {
+        for t in 0..6 {
+            let path = &path;
+            s.spawn(move || {
+                for i in 0..15 {
+                    edit(path, Some(""), |text| {
+                        append_task(text, &format!("task {t}-{i}"), None, DueFormat::Plain)
+                    })
+                    .unwrap();
+                }
+            });
+        }
+    });
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("- [ ] task ").count(), 90);
 }

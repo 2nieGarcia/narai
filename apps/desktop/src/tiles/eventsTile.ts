@@ -29,6 +29,13 @@ function load(): void {
   }, () => {});
 }
 
+/** The first event that has not ended yet, for the pinned calendar. */
+export function nextEvent(): string | null {
+  const now = new Date().getHours() * 60 + new Date().getMinutes();
+  const e = data?.events.find((x) => (x.end ?? x.start ?? 1440) > now);
+  return e ? `${e.start === null ? "" : clock(e.start) + " "}${e.title}` : null;
+}
+
 export function eventsTile(s: TodayScreen): HTMLElement | null {
   const feeds = s.prefs.calendars;
   const key = feeds.join("\n");

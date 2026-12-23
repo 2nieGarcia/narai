@@ -2,7 +2,10 @@
 //! preservation.rs.
 
 use keel_core::dates::parse_iso_date;
-use keel_core::edits::{move_entry, move_step, set_task_due};
+use keel_core::edits::{
+    append_task, habit_slug, move_entry, move_step, set_habit_done_among, set_task_due,
+};
+use keel_core::habit::parse_habit;
 use keel_core::tasks::DueFormat;
 
 fn d(s: &str) -> Option<keel_core::dates::NaiveDate> {
@@ -92,4 +95,42 @@ fn move_step_reorders_only_inside_its_task() {
     assert!(!move_step(STEPS, 0, 2, 1).changed);
     assert!(!move_step(STEPS, 0, 5, 0).changed, "step of another task");
     assert!(!move_step(STEPS, 0, 0, 1).changed, "the task is not a step");
+}
+
+#[test]
+fn a_chosen_date_replaces_every_date_in_the_text() {
+    let day = d("2026-12-24");
+    let r = append_task("", "Renew (due 2030-01-01) pass", day, DueFormat::Plain);
+    assert_eq!(r.text.trim_end(), "- [ ] Renew pass (due 2026-12-24)");
+    // Two markers in a file written elsewhere: setting or clearing the date leaves no old one behind.
+    let two = "- [ ] Renew (due 2030-01-01) pass [due:: 2031-01-01]\n";
+    let set = set_task_due(two, 0, day, DueFormat::Plain);
+    assert_eq!(set.text, "- [ ] Renew pass (due 2026-12-24)\n");
+    let clear = set_task_due(two, 0, None, DueFormat::Plain);
+    assert_eq!(clear.text, "- [ ] Renew pass\n");
+    // With no date picked, a date typed in the text stays as typed.
+    let typed = append_task("", "Renew (due 2030-01-01)", None, DueFormat::Plain);
+    assert_eq!(typed.text.trim_end(), "- [ ] Renew (due 2030-01-01)");
+}
+
+#[test]
+fn a_line_that_names_another_habit_is_not_this_habits_line() {
+    let habit = |name: &str, slug: &str| {
+        parse_habit(&format!("---\ntype: habit\nname: {name}\n---\n"), slug).unwrap()
+    };
+    let habits = [habit("Walk", "walk"), habit("Walk - 5km", "walk-5km")];
+    let day = "## Habits\n- [x] Walk - 5km\n";
+    let on = set_habit_done_among(day, "Walk", true, &habits);
+    assert_eq!(on.text, "## Habits\n- [x] Walk - 5km\n- [x] Walk\n");
+    assert!(!set_habit_done_among(day, "Walk", false, &habits).changed);
+    // A note after the name still belongs to the habit.
+    let noted = "## Habits\n- [x] Walk - by the sea\n";
+    let off = set_habit_done_among(noted, "Walk", false, &habits);
+    assert_eq!(off.text, "## Habits\n- [ ] Walk - by the sea\n");
+}
+
+#[test]
+fn a_long_habit_name_makes_a_file_name_windows_accepts() {
+    let slug = habit_slug(&"long name ".repeat(40), &[]);
+    assert!(slug.chars().count() <= 80 && !slug.ends_with('-'));
 }
