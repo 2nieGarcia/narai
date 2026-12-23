@@ -247,6 +247,7 @@ const STYLES: [(&str, &str); 6] = [
     ("ink", "inkw"),
 ];
 /// The desktop shows through these.
+#[cfg(windows)]
 const GLASS: [&str; 3] = ["glass", "snowglass", "frost"];
 /// "follow" is the painting of the main screen. src/ui/backgrounds.ts draws them all.
 const BACKGROUNDS: [&str; 13] = [
