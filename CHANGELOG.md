@@ -13,6 +13,7 @@
 
 - The taskbar shows the new logo. It kept the old one, because Narai only set the icon of the title bar.
   The installer also makes Windows look at the icons of the shortcuts again.
+- Falling snow is smooth. It used to move about 15 times a second on the main screen and 25 in the small windows.
 - Snow on glass had dark snow in dark mode.
 - With Windows transparency effects off, and on Linux, the glass backgrounds show your painting behind them
   instead of an empty panel.

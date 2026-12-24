@@ -18,6 +18,7 @@ const NOTES: [string, string[]][] = [
     "Horizon puts the clock in the middle of the pop-out timer.",
     "Snow on glass has white snow in dark mode, and Ink in water is easier to see.",
     "With Windows transparency effects off, the glass backgrounds show your painting instead of an empty panel.",
+    "Falling snow is smooth, on the main screen and in the small windows.",
     "The taskbar shows the new logo.",
   ]],
   ["A new look", [
