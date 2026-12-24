@@ -142,7 +142,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   (`window_backgrounds`, only the ones the user picked; the rest follow the style). Their windows are
   transparent and the page draws the rounded shape. With a glass background, Windows also blurs what is
   behind the timer, the Now window and the drift card (`blur_behind`). The other three are smaller than
-  their windows, so they are tinted more instead. Linux has no blur, so glass is a plain ground there.
+  their windows, so they are tinted more instead. Linux has no blur, and neither has Windows
+  with its transparency effects off (`see_through`), so there the painting is drawn behind the glass.
 
   The dashboard, the pill and the pop-out timer all show today's total when counting up (issue #71).
   The minutes already logged come from Rust; `logged-today` tells the small windows when they change.

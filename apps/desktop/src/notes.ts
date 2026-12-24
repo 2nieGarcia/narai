@@ -5,7 +5,7 @@ import { invoke, onFreshScreen, render, view } from "./app.js";
 import { h, ic } from "./ui/dom.js";
 
 /** The version these notes are for. New notes also need a new `NOTES` in main.rs, or nobody sees them. */
-const NOTES_FOR = "0.7.0";
+const NOTES_FOR = "0.7.1";
 
 const LETTER = [
   "Thank you for using Narai, and for telling me what was broken or missing. This is the biggest update so far, and a lot of it came from your messages.",
@@ -13,6 +13,13 @@ const LETTER = [
 ];
 
 const NOTES: [string, string[]][] = [
+  ["New in 0.7.1", [
+    "The six styles of the small windows show their picture from the first minute. The snow, the hills and the brush stroke used to be almost empty until a session was well under way.",
+    "Horizon puts the clock in the middle of the pop-out timer.",
+    "Snow on glass has white snow in dark mode, and Ink in water is easier to see.",
+    "With Windows transparency effects off, the glass backgrounds show your painting instead of an empty panel.",
+    "The taskbar shows the new logo.",
+  ]],
   ["A new look", [
     "The main screen is now a large clock on a painting, with one glass sheet for your habits, tasks and counters. Drag the sheet's handle to resize it, or click it to raise the sheet for a moment.",
     "There are four paintings to choose from: Snow night, Handscroll, Mist and Range. The ridges in Range are drawn from your year of habits. The accent colour can follow the painting.",
@@ -80,7 +87,7 @@ export function openNotes(): void {
       h("h2", { id: "notes-title" }, "Merry Christmas"),
       h("button", { class: "btn icon", type: "button", "aria-label": "Close", onclick: close }, ic("x"))),
     h("div", { class: "letter" }, LETTER.map((p) => h("p", {}, p)), h("p", {}, "Antonio B. Garcia Jr.")),
-    h("p", { class: "notes-for" }, `Here is everything that changed in Narai ${NOTES_FOR}.`),
+    h("p", { class: "notes-for" }, `Here is everything that changed in Narai ${NOTES_FOR}, and in 0.7.0 before it.`),
     NOTES.map(([title, items]) => h("section", {}, h("h3", {}, title), h("ul", {}, items.map((i) => h("li", {}, i))))),
     h("footer", {}, h("button", { class: "btn accent", type: "button", onclick: close }, "Done")));
   view.drawer = false;

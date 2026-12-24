@@ -44,7 +44,7 @@ use tauri_plugin_opener::OpenerExt;
 
 /// Names the What's new page (src/notes.ts). Change it whenever the page should open again; it is not
 /// the version, because 0.7.0 went out twice and the first one lost its page to a stray click (#86).
-const NOTES: &str = "0.7.0.1";
+const NOTES: &str = "0.7.1";
 const TASKS_FILE: &str = "# Tasks\n";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
@@ -479,7 +479,7 @@ impl Appearance {
             motion: s.motion.clone(),
             window_style: s.window_style.clone(),
             backgrounds: s.backgrounds(),
-            see_through: cfg!(windows),
+            see_through: see_through(),
         }
     }
 }
@@ -2274,6 +2274,33 @@ fn snap_after_drop(window: &tauri::Window) {
     });
 }
 
+/// Whether Windows blurs what is behind a window. With its "Transparency effects" off it paints a
+/// solid colour there, so the pages draw the painting behind the glass instead. Linux has no blur.
+#[cfg(windows)]
+fn see_through() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let (mut on, mut size) = (1u32, 4u32);
+    // SAFETY: both names are constant wide strings, and the outputs are live values of the given size.
+    let found = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows_sys::core::w!(
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+            ),
+            windows_sys::core::w!("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut on).cast(),
+            &raw mut size,
+        )
+    };
+    found != 0 || on != 0
+}
+#[cfg(not(windows))]
+fn see_through() -> bool {
+    false
+}
+
 /// Blur the desktop behind a see-through timer, Now window or drift card, and round the blur to the
 /// 8 px corners the page draws. The pill, quick add and the count pop-up are smaller than their
 /// windows, so a blur would show around them; the page tints them more instead.
@@ -2292,7 +2319,7 @@ fn blur_behind(window: &WebviewWindow) {
         let glass = {
             let keel = window.state::<Keel>();
             let s = keel.settings.lock().unwrap();
-            GLASS.contains(&s.background_of(key))
+            see_through() && GLASS.contains(&s.background_of(key))
         };
         let blur = glass.then(|| EffectsBuilder::new().effect(Effect::Blur).build());
         let _ = window.set_effects(blur);
@@ -3366,24 +3393,45 @@ fn festive(day: NaiveDate) -> bool {
 
 /// Put today's logo on the taskbar button and the tray icon. The installer, the shortcut and a pinned
 /// taskbar button always use the everyday one from the exe.
-fn set_logo(app: &AppHandle) {
-    let snow = festive(keel_fs::today());
-    let (large, small) = if snow {
-        (
-            tauri::include_image!("icons/festive.png"),
-            tauri::include_image!("icons/festive-tray.png"),
-        )
+fn set_logo(app: &AppHandle, snow: bool) {
+    // The small drawing everywhere: Windows makes the large one grainy when it shrinks it.
+    let logo = if snow {
+        tauri::include_image!("icons/festive-tray.png")
     } else {
-        (
-            tauri::include_image!("icons/128x128@2x.png"),
-            tauri::include_image!("icons/tray.png"),
-        )
+        tauri::include_image!("icons/tray.png")
     };
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_icon(large);
+        let _ = window.set_icon(logo.clone());
+        #[cfg(windows)]
+        set_taskbar_icon(
+            &window,
+            if snow {
+                include_bytes!("../icons/festive-tray.png")
+            } else {
+                include_bytes!("../icons/tray.png")
+            },
+        );
     }
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_icon(Some(small));
+        let _ = tray.set_icon(Some(logo));
+    }
+}
+
+/// `set_icon` changes only the title bar. Without this the taskbar button shows what Windows cached
+/// for the exe, which can be an older version's logo.
+#[cfg(windows)]
+fn set_taskbar_icon(window: &WebviewWindow, png: &'static [u8]) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateIconFromResourceEx, ICON_BIG, SendMessageW, WM_SETICON,
+    };
+    let Ok(hwnd) = window.hwnd() else { return };
+    // SAFETY: the bytes are a whole PNG and outlive the call, and the window belongs to this process.
+    unsafe {
+        let icon =
+            CreateIconFromResourceEx(png.as_ptr(), png.len() as u32, 1, 0x0003_0000, 48, 48, 0);
+        if !icon.is_null() {
+            SendMessageW(hwnd.0, WM_SETICON, ICON_BIG as usize, icon as isize);
+        }
     }
 }
 
@@ -3697,8 +3745,13 @@ fn main() {
             let handle = app.handle().clone();
             // Narai runs for weeks in the tray, so the date is looked at again every hour.
             std::thread::spawn(move || {
+                let mut shown = None;
                 loop {
-                    set_logo(&handle);
+                    let snow = festive(keel_fs::today());
+                    if shown != Some(snow) {
+                        set_logo(&handle, snow);
+                        shown = Some(snow);
+                    }
                     std::thread::sleep(Duration::from_secs(3600));
                 }
             });
