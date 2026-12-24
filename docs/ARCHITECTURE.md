@@ -142,7 +142,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   (`window_backgrounds`, only the ones the user picked; the rest follow the style). Their windows are
   transparent and the page draws the rounded shape. With a glass background, Windows also blurs what is
   behind the timer, the Now window and the drift card (`blur_behind`). The other three are smaller than
-  their windows, so they are tinted more instead. Linux has no blur, so glass is a plain ground there.
+  their windows, so they are tinted more instead. Linux has no blur, and neither has Windows
+  with its transparency effects off (`see_through`), so there the painting is drawn behind the glass.
 
   The dashboard, the pill and the pop-out timer all show today's total when counting up (issue #71).
   The minutes already logged come from Rust; `logged-today` tells the small windows when they change.
@@ -250,7 +251,7 @@ when the choice is saved.
 
 The painting and the glass are one WebGL canvas behind the page. It draws the painting into a texture,
 then a refracting pane under every element with `data-glass`, whose box and corner radius it reads each
-frame. It draws at 30 frames a second while Narai is the window in use, at full rate for a moment after
+frame. It draws at 30 frames a second (55 to 80 while it snows, or 30 on a PC that cannot keep up) while Narai is the window in use, at full rate for a moment after
 input, and not at all otherwise or with motion set to Subtle or Off. A lost graphics context is rebuilt;
 with no WebGL the panes are plain translucent boxes.
 

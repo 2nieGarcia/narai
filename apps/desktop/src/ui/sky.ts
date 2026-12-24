@@ -36,7 +36,7 @@ void main(){
     float y=.1+(fb(vec2(p.x*1.6,2.))-.45)*.18;a=mix(a,c[4],smoothstep(y+.008,y-.008,u.y));
   }else if(k<5.5){
     vec2 q=p*1.25;float w=fb(q+vec2(t*.016,-t*.02)),v=fb(q*1.6+vec2(w*2.6,-w*1.8)+t*.012);
-    a=mix(c[0],c[2],smoothstep(.4,.78,v)*.72);a=mix(a,c[3],smoothstep(.56,.86,v*.6+w*.5)*.55);
+    a=mix(c[0],c[2],smoothstep(.34,.7,v)*.8);a=mix(a,c[3],smoothstep(.48,.8,v*.6+w*.5)*.6);
   }else if(k<6.5){
     a=mix(c[0],c[1],fb(x/90.)*.7);float s=0.;for(int i=0;i<3;i++){float g=float(i)*1.9+.4;mat2 m=mat2(cos(g),-sin(g),sin(g),cos(g));vec2 q=m*x;s+=smoothstep(.79,.95,n(q*vec2(.035,.5)+float(i)*9.))*smoothstep(.45,.75,n(q*.03+4.));}a=mix(a,c[2],s*.38);
   }else if(k<7.5){al=0.;a=vec3(0);

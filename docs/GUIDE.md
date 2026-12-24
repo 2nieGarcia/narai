@@ -1,0 +1,136 @@
+# Using Narai
+
+Every part of the app in detail. For what Narai is and how to install it, see the [README](../README.md).
+
+## First start
+
+A short welcome takes four steps, with **Back** on every step.
+
+- **Your folder.** Narai suggests `OneDrive\Narai` when OneDrive is set up. Any folder works, including one
+  inside an Obsidian vault. If you already use Narai on another PC, pick the same synced folder.
+- **Starter habits.** In a new folder you can tick a few, or none.
+- **Open Narai when I sign in.** Narai then opens a few seconds after you sign in, because Windows delays
+  sign-in apps.
+
+Closing the window keeps Narai in the tray, so your shortcuts keep working. To quit, use the tray icon or
+Settings, where you can also make the close button quit.
+
+Installing Narai over Keel removes Keel and keeps your settings and your folder.
+
+## The main screen
+
+Everything is on one screen: a large clock on a painting, and under it one glass sheet with today's
+habits, your task board and your counters. Drag the sheet's handle to give the clock or the lists
+more room, or click it to raise the sheet over the clock for a moment. The calendar, your time and
+the year are buttons in the header; open one, or **Pin** it beside the clock.
+
+**Layout** in the header (also in Settings) sets the rest: the clock left, centred or right, habits
+on either side in one or two columns, what is pinned, a button or off, and four arrangements to
+start from. **+** adds a task, a habit or a counter. On a narrow window everything stacks.
+
+- **Habits.** The habits due today, each with a box per day of this week. From ten habits on, the
+  finished ones fold away. Press **Habits** to see the whole month, a habit's name to change it, and
+  **Edit** to reorder or archive.
+  Create them from Atomic Habits prompts: who you're becoming, the two-minute version, and when
+  you will do it. Give a habit an optional time of day (for example 07:30) and Today lists the
+  timed ones first, earliest first. It is only a hint for order and display, not a reminder.
+  Rename one and its history still counts; archive one and nothing is deleted. Restore an archived
+  habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
+  keep it archived so they still count.
+- **Tasks.** Four views of the same tasks, picked from the **View** menu in the card header:
+  **Board** (a card per task, a coloured column per bucket), **Folders** (a column per level, like a file
+  browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
+  by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
+  Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
+  bucket onto another to nest it. Set a due date from a small calendar with quick picks (Today,
+  Tomorrow, Weekend, Next week). Open a task to rename it, add steps, change its date or bucket, or
+  delete it; a delete asks first. Ticks, moves, new dates, renames and task deletes offer **Undo** in
+  the notification, and Ctrl+Z does the same while it shows.
+  In Settings, sub-buckets on the board either sit inside their parent's column (the default) or
+  get columns of their own.
+- **Timer.** Count up with no end (the dashboard and the floating pill both show your total for
+  today), toward a daily goal of 1 to 16 hours you set in Settings, or
+  count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Say what you are
+  working on if you like; the session is saved with that label. It is a plain timer: it does not pick a task for you. Pauses don't count toward
+  your time, and a long pause gets a gentle "resume or finish?". If the PC sees no keyboard or
+  mouse input for a while, Narai asks whether to break the task down smaller (it adds a task; it
+  does not suggest steps). When it ends, or you stop it, the minutes are written to that day's
+  file with the local time the session started. **Don't log** throws a session away, after asking
+  "Throw away N minutes?". **Pop the clock out** into its own
+  window you can drag to a second monitor (it reopens where you left it), or keep it **on top** of
+  other apps.
+- **Pull me back.** During a timer, Narai checks the title of the window in front against a short
+  list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
+  icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
+  on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Narai's
+  own window stays where it is. From then on the clock is paused, counting from the moment you
+  switched, until you click **Back to work** or **Resume**, so time on a distraction is never
+  logged as focus. Nothing is blocked, closed, saved or sent anywhere, and nothing is checked
+  while the timer is off.
+- **Calendar.** A month grid. Each day is shaded by the share of that day's habits you did, and a
+  dot marks a day with an open task due. Click a day to see what is due and how many habits were
+  done. The arrows go to the previous or next month, and **Today** comes back. Pinned, it shows this week
+  and what is next.
+- **Counters.** Count anything through the day: glasses of water, pages, orders. They sit in one row
+  at the foot of the sheet, each with a step, optional quick amounts and an optional daily target. Add or remove with buttons, by
+  typing, or with a global shortcut. **Reset** sets today's count back to 0, after asking; past days
+  are never touched.
+- **Session rhythm and Today's sessions.** A chart of today's sessions through the day: each
+  session climbs to its length and drops, and a running one grows live. Below it, the list, newest
+  or longest first. Edit a session's minutes or label, or delete it (only today's: past days are
+  read-only). Sessions logged without a start time are listed but left off the chart.
+- **Consistency.** A GitHub-style grid for the last year, 26 weeks or 12 weeks. It shows all
+  habits (each day shaded by the share of scheduled habits done) or one habit (done, missed or not
+  scheduled). Under it: the percentage of scheduled days done, the number of ticks, and a rate bar
+  per habit; click one to show just that habit. There are no streaks, on purpose.
+- **Small windows.** Each has a global shortcut you can change in Settings: the floating clock
+  (Ctrl+Alt+K), quick add (Ctrl+Alt+N) and the **Now window** (Ctrl+Alt+J), which lists the open tasks
+  in your current bucket (all of them with no bucket), soonest due first, then today's habits. In quick add, `/fri` sets a day and `/School` a
+  bucket; a `/word` it doesn't know is questioned before it is saved as text.
+- **Notifications.** Short messages for what just happened, bottom right by default; Settings can
+  move them to a pill on the floating timer or to the top, and set how long they stay (errors
+  stay until closed).
+- **Settings.** Everything is yours to change, and changes apply to every Narai window at once.
+  Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the
+  painting (Snow night, Handscroll, Mist, or Range, whose ridges are your year of habits), the accent
+  colour (the painting's own, any hex colour, or Mono), text
+  size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely).
+  Small windows: one of six styles for the pop-out timer, the pill, the Now window, quick add, the drift
+  card and the count pop-up, a background for each (a painting, snow, glass, night sky, northern lights,
+  ink, paper or plain), and their size and place. The glass backgrounds show your painting on Linux, or when Windows transparency effects are off.
+  Timer: count up or down, default length, daily goal and keeping Narai on top.
+  Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
+  pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you drift (on) and the
+  distraction words. Tasks and calendar: the date a new task starts with (No date or Today), the
+  first day of the week, how sub-buckets show on the board, and **Day starts at**: work past
+  midnight and, until the hour you pick, everything still counts for the day before. Also the
+  folder, opening at sign-in, and what the close button does.
+- **Step suggestions are on hold.** Narai used to suggest first steps for a new task using a small
+  model running on your PC. That is switched off for now while it is reworked; add steps by hand.
+- **Updates.** Settings shows the installed version, and **What's new** lists what changed in it. **Check for updates** sends one
+  `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with the header
+  `User-Agent: Narai/<version>` and nothing else about you, your vault or your use. It runs only
+  when you click it, never at startup or in the background. If a newer version exists,
+  **Download** opens its installer in your browser; running it installs over Narai and keeps your
+  folder and settings.
+- **Calendar feeds.** Besides the update check, calendar feeds are the one thing Narai fetches from the
+  network: only from iCal URLs you add in Settings, over HTTPS, read-only, and never stored in your vault.
+
+There are no streak counters. A number that resets to zero is the mechanism that turns one missed
+day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
+disappears the moment you're back.
+
+## What works on Linux
+
+It depends on the desktop:
+
+- **Idle check:** works on GNOME and KDE Plasma (it asks the desktop over D-Bus). On other
+  desktops it may never fire.
+- **Pull me back (drift):** works on X11 only. **Wayland does not let apps read other apps'
+  window titles**, so on a Wayland session Narai cannot see that you switched to a distraction and
+  says so in Settings. Choose an "on Xorg" session at the login screen if you want it.
+- **Drift card and pop-out timer:** some Wayland compositors ignore "always on top" and window
+  positions, so the card may open behind other windows and the pop-out may not reopen where you
+  left it.
+- The tray icon needs `libayatana-appindicator`, which the .deb and .rpm pull in. GNOME hides tray
+  icons unless the AppIndicator extension is on (Ubuntu ships it on).

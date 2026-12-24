@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.1 beta — December 2026
+
+### Changed
+
+- The six styles of the small windows show their picture from the start of a session. Progress bars and the
+  brush stroke show their whole length, and Snowfall's snow and Horizon's hills start higher.
+- Horizon puts the clock in the middle of the pop-out timer.
+- Ink in water is easier to see in dark mode.
+
+### Fixed
+
+- The taskbar shows the new logo. It kept the old one, because Narai only set the icon of the title bar.
+  The installer also makes Windows look at the icons of the shortcuts again.
+- Falling snow is smooth. It used to move about 15 times a second on the main screen and 25 in the small windows.
+- Snow on glass had dark snow in dark mode.
+- With Windows transparency effects off, and on Linux, the glass backgrounds show your painting behind them
+  instead of an empty panel.
+- In Pane, the clock no longer touches the ring of a square pop-out timer.
+
+### Docs
+
+- Narai has a [website](https://narai-orpin.vercel.app/). The README is shorter, and the details of every
+  feature moved to the [guide](docs/GUIDE.md).
+
 ## 0.7.0 beta — December 2026
 
 Merry Christmas, and thank you for using Narai. This is the biggest update so far: a new look

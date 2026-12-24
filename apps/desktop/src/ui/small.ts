@@ -48,7 +48,7 @@ function loop(ts: number): void {
   running = live();
   if (!running) return;
   requestAnimationFrame(loop);
-  if (ts - last < 40) return;
+  if (ts - last < 11.5) return; // 55 to 80 frames a second on any screen
   time += Math.min(0.1, (ts - last) / 1000);
   last = ts;
   draw();
