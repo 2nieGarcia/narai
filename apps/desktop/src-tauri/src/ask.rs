@@ -2,15 +2,22 @@
 //! Anthropic's API with the user's key. Each is one request with a time and size limit that Cancel
 //! really stops. What comes back is only text for `prompt::parse`.
 
-use std::io::{Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{
+    Buffers, ConnectProxyConnector, ConnectionDetails, Connector, Either, LazyBuffers, NextTimeout,
+    RustlsConnector, Transport,
+};
 
 use crate::prompt;
 
@@ -379,6 +386,7 @@ fn api_body(system: &str, user: &str) -> String {
     json!({
         "model": MODEL,
         "max_tokens": MAX_TOKENS,
+        "stream": true,
         "system": system,
         "messages": [{ "role": "user", "content": user }],
         "output_config": {
@@ -389,17 +397,57 @@ fn api_body(system: &str, user: &str) -> String {
     .to_string()
 }
 
-fn api_text(body: &str) -> Result<String, String> {
-    let reply: Value = serde_json::from_str(body).unwrap_or_default();
-    match reply["stop_reason"].as_str() {
-        Some("end_turn") => Ok((reply["content"].as_array().into_iter().flatten())
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect()),
-        Some("refusal") => Err("Claude would not answer that.".into()),
-        Some("max_tokens") => Err("The answer was cut off. Ask for fewer changes.".into()),
-        _ => Err("Anthropic sent an answer Narai can't read. Try again.".into()),
+/// The reply in a stream of server-sent events. Nothing counts until the stream has said it is
+/// complete and why, so a cut connection is never half an answer.
+fn stream_reply(
+    lines: impl Iterator<Item = io::Result<String>>,
+    cancelled: &AtomicBool,
+) -> Result<String, String> {
+    let unreadable = || "Anthropic sent an answer Narai can't read. Try again.".to_string();
+    let (mut text, mut stop) = (String::new(), None);
+    for line in lines {
+        if cancelled.load(Ordering::SeqCst) {
+            return Err(CANCELLED.into());
+        }
+        let line = line.map_err(|e| lost(e.into()))?;
+        // Each event's data repeats its name as `type`, so the `event:` lines say nothing more.
+        let Some(data) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let event: Value = serde_json::from_str(data).map_err(|_| unreadable())?;
+        match event["type"].as_str() {
+            Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+                text.push_str(event["delta"]["text"].as_str().ok_or_else(unreadable)?);
+                if text.len() as u64 > MAX_OUTPUT {
+                    return Err(TOO_MUCH.into());
+                }
+            }
+            Some("message_delta") => {
+                stop = event["delta"]["stop_reason"].as_str().map(str::to_string);
+            }
+            Some("message_stop") => {
+                return match stop.as_deref() {
+                    Some("end_turn") => Ok(text),
+                    Some("refusal") => Err("Claude would not answer that.".into()),
+                    Some("max_tokens") => {
+                        Err("The answer was cut off. Ask for fewer changes.".into())
+                    }
+                    _ => Err(unreadable()),
+                };
+            }
+            Some("error") => {
+                return Err(api_error(Some(match event["error"]["type"].as_str() {
+                    Some("authentication_error") => 401,
+                    Some("billing_error" | "permission_error") => 403,
+                    Some("rate_limit_error") => 429,
+                    Some("api_error" | "overloaded_error" | "timeout_error") => 500,
+                    _ => 400,
+                })));
+            }
+            _ => {}
+        }
     }
+    Err(api_error(None))
 }
 
 fn api_error(status: Option<u16>) -> String {
@@ -414,39 +462,159 @@ fn api_error(status: Option<u16>) -> String {
     .into()
 }
 
+/// Opens the TCP connection. ureq's own connector and transport give no way to stop a request, and
+/// their time limits cover a whole step, not one read that could be tried again. Ours look at
+/// `cancelled` while they wait.
+#[derive(Debug)]
+struct Dial(Arc<AtomicBool>);
+
+impl<In: Transport> Connector<In> for Dial {
+    type Out = Either<In, Socket>;
+
+    fn connect(
+        &self,
+        details: &ConnectionDetails,
+        chained: Option<In>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        if let Some(transport) = chained {
+            return Ok(Some(Either::A(transport)));
+        }
+        let wait = details.timeout.not_zero().map_or(LIMIT, |t| *t);
+        let mut failed = io::Error::from(io::ErrorKind::AddrNotAvailable);
+        for addr in details.addrs.iter() {
+            match TcpStream::connect_timeout(addr, wait) {
+                Ok(stream) => {
+                    stream.set_nodelay(details.config.no_delay())?;
+                    let buffers = LazyBuffers::new(
+                        details.config.input_buffer_size(),
+                        details.config.output_buffer_size(),
+                    );
+                    return Ok(Some(Either::B(Socket {
+                        stream,
+                        buffers,
+                        cancelled: self.0.clone(),
+                    })));
+                }
+                Err(e) => failed = e,
+            }
+        }
+        Err(failed.into())
+    }
+}
+
+/// ureq's TCP transport over our own socket, which is never used twice.
+#[derive(Debug)]
+struct Socket {
+    stream: TcpStream,
+    buffers: LazyBuffers,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Socket {
+    /// Not `Interrupted`, which readers try again.
+    fn check(&self) -> Result<(), ureq::Error> {
+        if self.cancelled.load(Ordering::SeqCst) {
+            return Err(io::Error::from(io::ErrorKind::ConnectionAborted).into());
+        }
+        Ok(())
+    }
+}
+
+impl Transport for Socket {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        &mut self.buffers
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        self.check()?;
+        self.stream.set_nonblocking(false)?;
+        self.stream
+            .set_write_timeout(timeout.not_zero().map(|t| *t))?;
+        let output = &self.buffers.output()[..amount];
+        self.stream.write_all(output).map_err(|e| match e.kind() {
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                ureq::Error::Timeout(timeout.reason)
+            }
+            _ => e.into(),
+        })
+    }
+
+    /// Looks for data every tick: a blocked read cannot be woken on Windows, and one that hit a
+    /// socket time limit there cannot safely be tried again.
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        let deadline = timeout
+            .not_zero()
+            .and_then(|t| Instant::now().checked_add(*t));
+        self.stream.set_nonblocking(true)?;
+        loop {
+            self.check()?;
+            let input = self.buffers.input_append_buf();
+            match self.stream.read(input) {
+                Ok(amount) => {
+                    self.buffers.input_appended(amount);
+                    return Ok(amount > 0);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e.into()),
+            }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
+            sleep(TICK);
+        }
+    }
+
+    fn is_open(&mut self) -> bool {
+        false
+    }
+}
+
+/// What stopped a request part way.
+fn lost(error: ureq::Error) -> String {
+    match error {
+        ureq::Error::StatusCode(status) => api_error(Some(status)),
+        ureq::Error::Timeout(_) => TOO_LONG.into(),
+        ureq::Error::BodyExceedsLimit(_) => TOO_MUCH.into(),
+        _ => api_error(None),
+    }
+}
+
 /// One HTTPS request. Errors are built from the status alone, so none can carry the key.
-fn post(key: &str, body: String) -> Result<String, String> {
+fn post(url: &str, key: &str, body: String, cancelled: &Arc<AtomicBool>) -> Result<String, String> {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(LIMIT))
-        .https_only(true)
+        // Off only for the test's server on this PC.
+        .https_only(cfg!(not(test)))
         // A redirect would take the key somewhere else.
         .max_redirects(0)
         .build();
-    let sent = ureq::Agent::new_with_config(config)
-        .post(API)
+    let connector =
+        ().chain(ConnectProxyConnector::default())
+            .chain(Dial(cancelled.clone()))
+            .chain(RustlsConnector::default());
+    let mut reply = ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+        .post(url)
         .header("x-api-key", key)
         .header("anthropic-version", API_VERSION)
         .header("content-type", "application/json")
-        .send(body);
-    let mut reply = sent.map_err(|e| match e {
-        ureq::Error::StatusCode(status) => api_error(Some(status)),
-        ureq::Error::Timeout(_) => TOO_LONG.into(),
-        _ => api_error(None),
-    })?;
-    let body = (reply.body_mut().with_config())
-        .limit(MAX_OUTPUT)
-        .read_to_string()
-        .map_err(|_| api_error(None))?;
-    api_text(&body)
+        .send(body)
+        .map_err(lost)?;
+    // A stream repeats the event's wrapping around every few letters of the answer.
+    let body = reply.body_mut().with_config().limit(8 * MAX_OUTPUT);
+    stream_reply(BufReader::new(body.reader()).lines(), cancelled)
 }
 
-/// `post` on its own thread: after a cancel the reply is dropped when it arrives.
+/// `post` on its own thread; a cancel closes its connection, which ends it.
 pub fn api(key: String, system: &str, user: &str, cancel: &AtomicBool) -> Result<String, String> {
     let body = api_body(system, user);
     let (send, receive) = channel();
-    spawn(move || send.send(post(&key, body)));
+    // Its own flag: the thread outlives this call by up to a tick.
+    let stop = Arc::new(AtomicBool::new(false));
+    let theirs = stop.clone();
+    spawn(move || send.send(post(API, &key, body, &theirs)));
     loop {
         if cancel.load(Ordering::SeqCst) {
+            stop.store(true, Ordering::SeqCst);
             return Err(CANCELLED.into());
         }
         match receive.recv_timeout(TICK) {
@@ -666,22 +834,108 @@ mod tests {
         );
     }
 
+    fn events(all: &[Value]) -> Result<String, String> {
+        let lines = all.iter().flat_map(|e| {
+            [
+                format!("event: {}", e["type"]),
+                format!("data: {e}"),
+                "".into(),
+            ]
+        });
+        stream_reply(lines.map(Ok), &AtomicBool::new(false))
+    }
+
+    fn delta(kind: &str, text: &str) -> Value {
+        json!({ "type": "content_block_delta", "index": 0, "delta": { "type": kind, "text": text } })
+    }
+
+    fn ending(stop: &str) -> [Value; 2] {
+        [
+            json!({ "type": "message_delta", "delta": { "stop_reason": stop } }),
+            json!({ "type": "message_stop" }),
+        ]
+    }
+
     #[test]
-    fn the_api_is_asked_for_the_schema_and_read_by_stop_reason() {
+    fn the_api_is_asked_to_stream_the_schema() {
         let body: Value = serde_json::from_str(&api_body("s", "u")).unwrap();
         assert_eq!(body["model"], "claude-haiku-5-5");
+        assert_eq!(body["stream"], true);
         assert_eq!(body["output_config"]["format"]["type"], "json_schema");
-        let reply = json!({ "stop_reason": "end_turn", "content": [
-            { "type": "thinking", "thinking": "" }, { "type": "text", "text": "{}" },
-        ]});
-        assert_eq!(api_text(&reply.to_string()), Ok("{}".into()));
-        for stop in ["refusal", "max_tokens", "tool_use"] {
-            let reply = json!({ "stop_reason": stop, "content": [] });
-            assert!(api_text(&reply.to_string()).is_err(), "{stop}");
-        }
         for status in [Some(401), Some(429), Some(529), None] {
             assert!(api_error(status).ends_with('.'));
         }
+    }
+
+    #[test]
+    fn a_stream_is_read_to_its_end_and_by_stop_reason() {
+        let answer = |stop| {
+            let mut all = vec![
+                json!({ "type": "message_start", "message": { "content": [] } }),
+                delta("thinking_delta", "hm"),
+                delta("text_delta", "{\"a\""),
+                json!({ "type": "ping" }),
+                json!({ "type": "something_new", "delta": { "text": "no" } }),
+                delta("text_delta", ":1}"),
+            ];
+            all.extend(ending(stop));
+            events(&all)
+        };
+        assert_eq!(answer("end_turn"), Ok("{\"a\":1}".into()));
+        assert_eq!(
+            answer("refusal"),
+            Err("Claude would not answer that.".into())
+        );
+        assert!(answer("max_tokens").unwrap_err().contains("cut off"));
+        assert!(answer("tool_use").is_err());
+    }
+
+    #[test]
+    fn a_failed_or_cut_off_stream_is_never_half_an_answer() {
+        let error = json!({ "type": "error", "error": { "type": "overloaded_error" } });
+        assert_eq!(
+            events(&[delta("text_delta", "{}"), error]),
+            Err(api_error(Some(529)))
+        );
+        let [stopped, _] = ending("end_turn");
+        for cut in [vec![delta("text_delta", "{}")], vec![stopped]] {
+            assert_eq!(events(&cut), Err(api_error(None)));
+        }
+        assert!(stream_reply([Ok("data: {".to_string())].into_iter(), &false.into()).is_err());
+        let broken = io::Error::from(io::ErrorKind::ConnectionReset);
+        assert!(stream_reply([Err(broken)].into_iter(), &false.into()).is_err());
+        let ping = Ok("data: {}".to_string());
+        assert_eq!(
+            stream_reply([ping].into_iter(), &true.into()),
+            Err(CANCELLED.into())
+        );
+    }
+
+    #[test]
+    fn cancel_closes_the_connection_while_nothing_is_arriving() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let theirs = stop.clone();
+        let (send, receive) = channel();
+        spawn(move || send.send(post(&url, "k", "{}".into(), &theirs)));
+        let mut peer = server.accept().unwrap().0;
+        peer.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        peer.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .unwrap();
+        // Let it block on a reply that never goes on.
+        sleep(Duration::from_millis(500));
+        assert!(receive.try_recv().is_err());
+        stop.store(true, Ordering::SeqCst);
+        assert!(
+            receive
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .is_err()
+        );
+        // The server sees the end of the connection.
+        peer.read_to_end(&mut Vec::new()).unwrap();
     }
 
     /// A program that reads nothing and runs for a long time.

@@ -159,6 +159,9 @@ off until you turn it on.
 If a part is unclear, the box asks. A sentence that adds a task and then changes it ("add essay and
 tick it") can't be done in one go. It cannot delete anything.
 
+**Cancel** stops the request. With an API key it closes the connection, but what was already written
+may still be billed.
+
 Your sentence and today's tasks, habits and counters go to the one you chose, using your account
 there.
 
