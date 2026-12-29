@@ -341,14 +341,19 @@ mod windows_locks {
 
     const FILE_SHARE_READ: u32 = 0x1;
 
-    /// Hold `path` open the way an antivirus scan, sync client or editor would, then let go.
-    fn hold(path: &Path, share_mode: u32, duration: Duration) -> thread::JoinHandle<()> {
-        let file = fs::OpenOptions::new()
+    /// Open `path` the way an antivirus scan, sync client or editor would.
+    fn lock(path: &Path, share_mode: u32) -> fs::File {
+        fs::OpenOptions::new()
             .read(true)
             .write(true)
             .share_mode(share_mode)
             .open(path)
-            .unwrap();
+            .unwrap()
+    }
+
+    /// Lock `path`, then let go after `duration`.
+    fn hold(path: &Path, share_mode: u32, duration: Duration) -> thread::JoinHandle<()> {
+        let file = lock(path, share_mode);
         thread::spawn(move || {
             thread::sleep(duration);
             drop(file);
@@ -392,9 +397,10 @@ mod windows_locks {
         dir.write("daily/2026-09-08.md", "## Habits\n- [ ] Read\n");
         let path = dir.path("daily/2026-09-08.md");
 
-        let holder = hold(&path, FILE_SHARE_READ, Duration::from_secs(4));
+        // Held until the edit returns: a fixed time can run out first on a busy PC.
+        let held = lock(&path, FILE_SHARE_READ);
         let result = edit(&path, None, |t| set_habit_done(t, "Read", true));
-        holder.join().unwrap();
+        drop(held);
 
         assert!(matches!(result, Err(Error::Locked(_))), "{result:?}");
         assert_eq!(
