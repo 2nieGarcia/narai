@@ -5,6 +5,7 @@ import "./ui/small.js";
 import { parseLine, slug, unknownWarning, type DueWords, type Parsed } from "./ui/add-line.js";
 import { openBucketTree } from "./ui/bucket-tree.js";
 import { parseIso } from "./ui/fmt.js";
+import { enterTakesTag, tagSuggestions } from "./ui/tags.js";
 
 const text = document.getElementById("text") as HTMLInputElement;
 const chip = document.getElementById("bucket") as HTMLElement;
@@ -13,6 +14,7 @@ const invoke = <T>(cmd: string, args?: Record<string, unknown>) => window.__TAUR
 const close = () => window.__TAURI__.window.getCurrentWindow().close();
 
 let buckets: string[] = [""];
+let tags: string[] = [];
 /** The bucket picked with Tab or the arrows; a "/word" in the text narrows it. */
 let picked = "";
 const label = (b: string): string => (b ? b.replaceAll("/", " › ") : "Tasks");
@@ -45,9 +47,10 @@ function paint(): void {
   dueChip.textContent = p.due ? `Due ${dueLong.format(parseIso(p.due))}` : "";
 }
 
-void invoke<{ current_bucket: string | null; buckets: string[]; due_words: DueWords }>("quickadd_state").then((s) => {
+void invoke<{ current_bucket: string | null; buckets: string[]; tags: string[]; due_words: DueWords }>("quickadd_state").then((s) => {
   dueWords = s.due_words;
   buckets = ["", ...s.buckets];
+  tags = s.tags;
   picked = buckets.includes(s.current_bucket ?? "") ? (s.current_bucket ?? "") : "";
   paint();
   text.focus();
@@ -61,13 +64,15 @@ function step(by: number): void {
   paint();
 }
 
-// ---- Command autocomplete: the "/word" under the caret lists due commands and buckets. ----
+// ---- Autocomplete: the "/word" under the caret lists due commands and buckets, a "#word" lists tags. ----
 const listEl = document.getElementById("list") as HTMLElement;
 const ghostEl = document.getElementById("ghost") as HTMLElement;
 interface Sugg {
   cmd: string;
   right: string;
   bucket: boolean;
+  /** "#" for a tag; commands start with "/". */
+  sigil?: "#";
 }
 let sugg: Sugg[] = [];
 let hi = 0;
@@ -100,6 +105,10 @@ function refresh(): void {
     const all = candidates();
     const pre = all.filter((c) => c.cmd.startsWith(typed) || (c.bucket && c.cmd.split("/").pop()!.startsWith(typed)));
     sugg = [...pre, ...all.filter((c) => c.cmd.includes(typed) && !pre.includes(c))].slice(0, 6);
+  } else if (!dismissed && word.startsWith("#")) {
+    range = [s, e];
+    typed = word.slice(1).toLowerCase();
+    sugg = tagSuggestions(word, tags).map((cmd) => ({ cmd, right: "", bucket: false, sigil: "#" }));
   }
   hi = Math.min(hi, Math.max(sugg.length - 1, 0));
   renderList();
@@ -113,9 +122,9 @@ function renderList(): void {
       row.className = "qa-opt" + (i === hi ? " on" : "");
       row.setAttribute("role", "option");
       const name = document.createElement("span");
-      const lead = c.cmd.startsWith(typed) ? typed.length : 0;
+      const lead = c.cmd.toLowerCase().startsWith(typed) ? typed.length : 0;
       const b = document.createElement("b");
-      b.textContent = "/" + c.cmd.slice(0, lead);
+      b.textContent = (c.sigil ?? "/") + c.cmd.slice(0, lead);
       name.append(b, c.cmd.slice(lead));
       const right = document.createElement("span");
       right.className = "qa-r";
@@ -138,7 +147,7 @@ function renderList(): void {
   // Ghost text: the rest of the highlighted command, only when typing at the end.
   const top = sugg[hi];
   const atEnd = text.selectionStart === text.value.length && range[1] === text.value.length;
-  const rest = top && atEnd && top.cmd.startsWith(typed) ? top.cmd.slice(typed.length) : "";
+  const rest = top && atEnd && top.cmd.toLowerCase().startsWith(typed) ? top.cmd.slice(typed.length) : "";
   const hidden = document.createElement("i");
   hidden.textContent = text.value;
   ghostEl.replaceChildren(hidden, rest);
@@ -147,7 +156,7 @@ function renderList(): void {
 function complete(): void {
   const c = sugg[hi];
   if (!c) return;
-  const ins = "/" + c.cmd + " ";
+  const ins = (c.sigil ?? "/") + c.cmd + " ";
   text.value = text.value.slice(0, range[0]) + ins + text.value.slice(range[1]).replace(/^\s+/, "");
   text.setSelectionRange(range[0] + ins.length, range[0] + ins.length);
   paint();
@@ -205,7 +214,8 @@ text.addEventListener("keydown", async (e) => {
     hi = (hi + by + sugg.length) % sugg.length;
     return renderList();
   }
-  if (e.key === "Enter" && open && sugg[hi]!.cmd !== typed) {
+  const takes = (): boolean => sugg[hi]!.sigil ? enterTakesTag(typed, sugg.map((c) => c.cmd), hi) : sugg[hi]!.cmd !== typed;
+  if (e.key === "Enter" && open && takes()) {
     e.preventDefault();
     return complete();
   }
@@ -217,7 +227,8 @@ text.addEventListener("keydown", async (e) => {
     text.setCustomValidity("");
     try {
       await invoke("quickadd_bucket", { path: nb });
-      const s = await invoke<{ buckets: string[]; due_words: DueWords }>("quickadd_state");
+      const s = await invoke<{ buckets: string[]; tags: string[]; due_words: DueWords }>("quickadd_state");
+      tags = s.tags;
       dueWords = s.due_words;
       buckets = ["", ...s.buckets];
       picked = buckets.includes(nb) ? nb : picked;

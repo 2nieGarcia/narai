@@ -2,6 +2,7 @@
 import { render } from "../app.js";
 import { h, ic, type Child } from "../ui/dom.js";
 import { addDays, fmtDue, fmtMonth, iso, parseIso } from "../ui/fmt.js";
+import { withoutTags } from "../ui/tags.js";
 import { requestCalSlide } from "../ui/motion.js";
 import { calGrid, weekdayNames } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
@@ -55,7 +56,7 @@ export function calendarTile(s: TodayScreen): HTMLElement {
     grid,
     h("div", { class: "day-detail" },
       h("b", {}, picked === todayKey ? "Today" : fmtDue.format(parseIso(picked))),
-      due.length ? h("div", { class: "day-due" }, due.map((t) => h("span", {}, t.text))) : h("span", { class: "faint" }, "Nothing due."),
+      due.length ? h("div", { class: "day-due" }, due.map((t) => h("span", {}, withoutTags(t.text)))) : h("span", { class: "faint" }, "Nothing due."),
       habits?.length ? h("span", { class: "muted" }, `Habits: ${habits.filter((x) => x.done).length} of ${habits.length} done`) : null),
     h("p", { class: "faint cal-note", style: "font-size:11.5px;margin-top:10px" }, historyError ? `Habit history failed: ${historyError}` : "Shade: habits done that day. Dot: something due.")), () => calendarTile(s));
 }

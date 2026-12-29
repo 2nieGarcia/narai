@@ -4,6 +4,7 @@ import { act, announce, isWritable, once, render, saveUi, swapRender, today, ui,
 import { addDays, iso, parseIso } from "../ui/fmt.js";
 import type { Where } from "../ui/drag.js";
 import { flipOnly } from "../ui/motion.js";
+import { sameTag, tagsOf, withoutTags } from "../ui/tags.js";
 import { dropToast, toast } from "../ui/toast.js";
 import type { Task, TodayScreen } from "../types.js";
 
@@ -46,6 +47,12 @@ export function indexTasks(): void {
     ids.set(t, { id, okey: `${t.bucket}\u0001${p}` });
   }
   followOpen(before);
+  // A picked tag that is gone from every task would leave the list empty for no visible reason.
+  const kept = ui.tagFilter.filter((x) => S().today.tasks.some((t) => t.tags.some((y) => sameTag(x, y))));
+  if (kept.length !== ui.tagFilter.length) {
+    ui.tagFilter = kept;
+    saveUi();
+  }
 }
 /** Lines added or removed elsewhere shift positions: keep the same task open, not the same place. */
 function followOpen(before: Set<string>): void {
@@ -89,14 +96,24 @@ export function showBucket(b: string): boolean {
 }
 /** File order (line order) within a bucket. The screen sends tasks due-first; reordering needs the file's order. */
 export const byLine = (a: Task, b: Task): number => (a.bucket === b.bucket ? a.line_index - b.line_index : 0);
-export const openTasks = (): Task[] => S().today.tasks.filter((t) => !t.done && inFilter(t.bucket));
+const hasPickedTag = (tags: string[]): boolean => !ui.tagFilter.length || tags.some((x) => ui.tagFilter.some((y) => sameTag(x, y)));
+/** Listed under both filters: its bucket is shown and it has any of the picked tags. */
+export const shown = (t: Task): boolean => inFilter(t.bucket) && hasPickedTag(t.tags);
+export const openTasks = (): Task[] => S().today.tasks.filter((t) => !t.done && shown(t));
+export function clearFilters(): void {
+  ui.bucketFilter = [];
+  ui.tagFilter = [];
+  saveUi();
+  swapRender(".col-tasks");
+}
 export const inside = (t: Task, b: string): boolean => t.bucket === b || t.bucket.startsWith(b + "/");
 
 export function bucketStats(b: string) {
   const all = S().today.tasks.filter((t) => inside(t, b));
   const open = all.filter((t) => !t.done);
   const now = S().today.date;
-  return { open: open.length, done: all.length - open.length, total: all.length, due: open.filter((t) => t.due && t.due <= now).length, kids: kidsOf(b).length };
+  const listed = open.filter((t) => hasPickedTag(t.tags));
+  return { open: listed.length, done: all.length - open.length, total: all.length, due: listed.filter((t) => t.due && t.due <= now).length, kids: kidsOf(b).length };
 }
 
 export function bucketNameError(name: string, parent: string, except?: string): string | null {
@@ -199,7 +216,7 @@ export async function setDone(t: Task, done: boolean): Promise<void> {
   const ok = await act("set_task", { ...args(t), done });
   const key = `task:${t.bucket}:${t.raw_text}`;
   if (ok && !done) dropToast(key);
-  if (ok && done) toast({ key, kind: "ok", title: "Task done", body: t.text, undo: () => void act("set_task", { ...args(t), done: false }) });
+  if (ok && done) toast({ key, kind: "ok", title: "Task done", body: withoutTags(t.text), undo: () => void act("set_task", { ...args(t), done: false }) });
 }
 
 export async function addTask(text: string, due: string | null, bucket: string): Promise<boolean> {
@@ -207,12 +224,13 @@ export async function addTask(text: string, due: string | null, bucket: string):
   st.whole.add("b:" + bucket); // it goes to the end, which a long list leaves out
   const ok = await act("add_task", { text, due: due || null, bucket: bucket || null });
   if (ok) {
-    const hidden = !inFilter(bucket);
+    const by = !inFilter(bucket) ? "bucket" : !hasPickedTag(tagsOf(text)) ? "tag" : null;
+    const name = withoutTags(text);
     toast({
       kind: "ok",
       title: "Task added",
-      body: hidden ? `${text} is in ${pretty(bucket)}, hidden by the bucket filter` : text,
-      action: hidden ? { label: "Show all", run: () => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); } } : undefined,
+      body: by ? `${name} is in ${pretty(bucket)}, hidden by the ${by} filter` : name,
+      action: by ? { label: "Show all", run: clearFilters } : undefined,
     });
   }
   return ok;
@@ -235,7 +253,7 @@ export const setDue = (t: Task, due: string): Promise<boolean> => act("set_task_
 export async function deleteTask(t: Task): Promise<void> {
   st.open = null;
   const ok = await act("delete_task", args(t));
-  if (ok) toast({ kind: "ok", title: "Task deleted", body: t.text, undo: () => void act("undelete_task", { rawText: t.raw_text, bucket: t.bucket || null }) });
+  if (ok) toast({ kind: "ok", title: "Task deleted", body: withoutTags(t.text), undo: () => void act("undelete_task", { rawText: t.raw_text, bucket: t.bucket || null }) });
 }
 
 /** Re-date into a due group. Order inside a date group follows the file, so a drop only changes the date. */
@@ -249,7 +267,7 @@ async function reDate(t: Task, g: Group): Promise<boolean> {
     toast({
       kind: "ok",
       title: `Moved to ${groupName(g)}`,
-      body: t.text,
+      body: withoutTags(t.text),
       undo: () => {
         const n = S().today.tasks.find((x) => x.line_index === line && x.bucket === bucket);
         if (n) void act("set_task_due", { ...args(n), due: old });
@@ -271,6 +289,8 @@ export async function moveTo(t: Task, g: Group, index: number): Promise<boolean>
   // The command counts every task in the file (done ones too); the view only shows the open ones.
   const anchor = visible[index];
   const last = visible[visible.length - 1];
+  // Dropped where it already is: leave the file alone, hidden neighbours and all.
+  if (to === t.bucket && Math.min(index, visible.length) === tasksIn(g).indexOf(t)) return false;
   const at = anchor ? others.indexOf(anchor) : last ? others.indexOf(last) + 1 : others.length;
   openPath(to);
   st.open = null;
@@ -284,7 +304,7 @@ export async function moveTo(t: Task, g: Group, index: number): Promise<boolean>
     toast({
       kind: "ok",
       title: `Moved to ${groupName(g)}`,
-      body: t.text,
+      body: withoutTags(t.text),
       undo: () => {
         const n = S().today.tasks.find((x) => x.raw_text === t.raw_text && x.bucket === to);
         if (n) void act("move_task", { ...args(n), to: prev.bucket || null, index: prev.at });
@@ -304,13 +324,13 @@ export function keyMove(e: KeyboardEvent, t: Task): void {
   const said = (g: Group) => {
     const list = tasksIn(g);
     const i = list.findIndex((x) => x.raw_text === t.raw_text || (x.text === t.text && x.bucket === (g.path ?? t.bucket)));
-    announce(`${t.text}: ${groupName(g)}${i >= 0 ? `, position ${i + 1} of ${list.length}` : ""}.`);
+    announce(`${withoutTags(t.text)}: ${groupName(g)}${i >= 0 ? `, position ${i + 1} of ${list.length}` : ""}.`);
   };
   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
     if (cur.path === undefined) return announce("Grouped by date, Alt and the left and right arrows move a task between dates.");
     const list = tasksIn(cur);
     const j = list.indexOf(t) + (e.key === "ArrowUp" ? -1 : 1);
-    if (j < 0 || j >= list.length) return announce(`${t.text} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
+    if (j < 0 || j >= list.length) return announce(`${withoutTags(t.text)} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
     if (j >= FEW) st.whole.add(cur.key); // keep the moved task, and the focus on it, on screen
     void moveTo(t, cur, j).then((ok) => ok && said(cur));
     return;

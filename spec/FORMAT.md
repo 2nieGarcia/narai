@@ -280,6 +280,17 @@ Readers **must** accept all three of these forms:
 Writers **must** emit exactly one, selected by `task_date_format` in `habits.config.md`
 (`plain` by default, or `emoji` for Obsidian Tasks interoperability).
 
+### Tags
+
+A tag is `#` followed by one or more letters, combining marks, digits, `_`, `-` or `/`, at the
+start of the task's text or after whitespace, with at least one character that is not a digit, so
+`fix #81` is plain text. This is the way Obsidian writes tags.
+
+- Tags are part of the task's text. Readers may show them apart from it. They compare without
+  regard to case; the first spelling in a task is the one shown.
+- A writer that changes a task's date, completion or place keeps its tags where they are.
+- Tags on steps are plain text.
+
 ### 5.1 Buckets
 
 Buckets group tasks, like projects. They are optional: a vault with no `tasks/` folder is exactly
@@ -432,6 +443,7 @@ migration.
 
 ## 12. Deliberately absent from version 1
 
-Recurring tasks, tags, priorities, reminders, routines, and journal entries. (Quantities were on
-this list until counters, sections 3.1 and 4, added them as an optional, additive section.) Each is a plausible addition; none is needed to
+Recurring tasks, priorities, reminders, routines, and journal entries. (Quantities were on
+this list until counters, sections 3.1 and 4, added them as an optional, additive section, and tags
+until section 5 added them as part of a task's text.) Each is a plausible addition; none is needed to
 answer "what should I do today, and am I becoming who I said I wanted to be?"

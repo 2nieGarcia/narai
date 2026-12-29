@@ -40,6 +40,7 @@ export interface UiState {
   taskView: "board" | "folders" | "columns" | "projects";
   taskGroup: "bucket" | "due";
   bucketFilter: string[];
+  tagFilter: string[];
   boardNest: "inside" | "columns";
   gridWeeks: 12 | 26 | 52;
   consView: string;
@@ -47,7 +48,7 @@ export interface UiState {
   folds: string[];
   at: string;
 }
-const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], boardNest: "inside", gridWeeks: 52, consView: "all", sessSort: "latest", folds: [], at: "" };
+const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], tagFilter: [], boardNest: "inside", gridWeeks: 52, consView: "all", sessSort: "latest", folds: [], at: "" };
 export const ui: UiState = { ...UI_DEFAULTS };
 try {
   Object.assign(ui, JSON.parse(localStorage.getItem("narai-ui") ?? "{}"));

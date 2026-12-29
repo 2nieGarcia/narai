@@ -7,9 +7,11 @@ import { fmtDue, parseIso } from "../ui/fmt.js";
 import { askAt } from "../ui/confirm.js";
 import { closePop, duePicker, listbox, menu, popover } from "../ui/pop.js";
 import { dropToast, toast } from "../ui/toast.js";
+import { suggestTags } from "../ui/tag-suggest.js";
+import { allTags, sameTag, withoutTags } from "../ui/tags.js";
 import type { Task } from "../types.js";
 import {
-  S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
+  S, addStep, addTask, bucketKey, bucketNameError, byDueNow, clearFilters, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
   goTo, groupByPath, groupName, hue, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, shownOf, st,
   taskId, tasksIn, type Group, siblingsOf, stepBucket,
 } from "./tasks-core.js";
@@ -36,6 +38,21 @@ function chk(checked: boolean, label: string, onchange: (v: boolean) => void, cl
     h("i", { html: checkSvg }));
 }
 
+const tagPicked = (tag: string): boolean => ui.tagFilter.some((x) => sameTag(x, tag));
+function toggleTag(tag: string): void {
+  ui.tagFilter = tagPicked(tag) ? ui.tagFilter.filter((x) => !sameTag(x, tag)) : [...ui.tagFilter, tag];
+  saveUi();
+  swapRender(".col-tasks");
+}
+/** A task's tags under its name. On an open task they filter the list; they must not start a drag. */
+const tagChips = (t: Task): Child => t.tags.map((tag) => t.done
+  ? h("span", { class: "tag" }, `#${tag}`)
+  : h("button", {
+    type: "button", class: "tag tagb", "aria-label": `Show only tasks tagged ${tag}`, "aria-pressed": String(tagPicked(tag)),
+    onpointerdown: (e: Event) => e.stopPropagation(),
+    onclick: (e: Event) => { e.stopPropagation(); toggleTag(tag); },
+  }, `#${tag}`));
+
 /** One task, as a list row or a board card. Click its name to open it in place. */
 export function taskRow(t: Task, card: boolean): HTMLElement {
   const sd = t.steps.filter((s) => s.done).length;
@@ -43,14 +60,16 @@ export function taskRow(t: Task, card: boolean): HTMLElement {
   const open = st.open === key;
   const byDue = byDueNow();
   const w = isWritable();
+  const name = withoutTags(t.text);
   return h(card ? "div" : "li", { class: `${card ? "tcard" : "trow"} ${hue(t.bucket)} ${t.done ? "done" : ""} ${open ? "open" : ""}`, "data-drag": t.done ? null : dragAttr("task"), "data-id": taskId(t) },
-    !t.done && w && h("button", { class: "grip", "aria-label": `Move ${t.text}. Alt and the arrow keys move it.`, title: "Drag to move, or Alt and the arrow keys", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
-    chk(t.done, t.text, (v) => void setDone(t, v), "", !w),
+    !t.done && w && h("button", { class: "grip", "aria-label": `Move ${name}. Alt and the arrow keys move it.`, title: "Drag to move, or Alt and the arrow keys", onkeydown: (e) => keyMove(e, t) }, ic("grip", 14)),
+    chk(t.done, name, (v) => void setDone(t, v), "", !w),
     h("div", { class: "body" },
-      open && w && !t.done ? nameEdit(t) : h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = openKey(t) === st.open ? null : openKey(t); render(); } }, t.text),
+      open && w && !t.done ? nameEdit(t) : h("button", { class: "tname", "aria-expanded": String(open), onclick: () => { st.open = openKey(t) === st.open ? null : openKey(t); render(); } }, open ? t.text : name),
       h("span", { class: "sub" },
         !t.done && (!byDue || card) && dueTag(t.due),
         (byDue || t.done) && t.bucket && h("span", { class: "tag" }, pretty(t.bucket)),
+        tagChips(t),
         t.steps.length > 0 && [h("span", { class: "bar-mini" }, h("i", { style: `width:${(sd / t.steps.length) * 100}%` })), h("span", { class: "mono" }, `${sd}/${t.steps.length}`)]),
       open && peek(t)));
 }
@@ -95,7 +114,7 @@ function peek(t: Task): HTMLElement {
       w && h("button", {
         class: "btn icon del", "aria-label": "Delete task", title: "Delete task",
         onclick: (e: Event) => askAt(e.currentTarget as HTMLElement, {
-          title: `Delete “${t.text}”?`,
+          title: `Delete “${withoutTags(t.text)}”?`,
           detail: t.steps.length ? `Its ${t.steps.length} ${t.steps.length === 1 ? "step goes" : "steps go"} too.` : undefined,
           confirm: "Delete",
           danger: true,
@@ -147,6 +166,7 @@ export function newRow(g: Group): HTMLElement | null {
         if (st.newIn === g.key && !document.querySelector(`${sel}:focus`)) { st.newIn = null; render(); }
       }, 120);
     });
+    suggestTags(inp, () => allTags(S().today.tasks));
     queueMicrotask(() => inp.focus());
     return h("div", { class: "newin", "data-new": g.key }, inp);
   }
@@ -281,12 +301,22 @@ export function bucketTarget(b: string, cls: string, extra: Props = {}): Props {
 /** Filter by bucket: a checklist in a popover; the board and the views follow it. */
 export function bucketFilter(): HTMLElement {
   const f = ui.bucketFilter;
-  const label = !f.length ? "All buckets" : f.length === 1 ? pretty(f[0] ?? "") : `${f.length} buckets`;
-  const trigger = h("button", { type: "button", class: `lb-trigger ${f.length ? "on" : ""}`, "aria-haspopup": "dialog", "aria-label": `Filter by bucket: ${label}` },
+  const tf = ui.tagFilter;
+  const many = f.length > 1 || tf.length > 1;
+  const label = [
+    f.length === 1 ? pretty(f[0] ?? "") : f.length > 1 && `${f.length} buckets`,
+    tf.length > 0 && (many ? `${tf.length} tag${tf.length > 1 ? "s" : ""}` : `#${tf[0]}`),
+  ].filter(Boolean).join(", ") || "All buckets";
+  const trigger = h("button", { type: "button", class: `lb-trigger ${f.length || tf.length ? "on" : ""}`, "aria-haspopup": "dialog", "aria-label": `Filter tasks: ${label}` },
     ic("filter", 14), h("span", { class: "v" }, label), ic("chev", 14));
   trigger.onclick = () => {
     const picked = new Set(f);
     const before = JSON.stringify([...picked].sort());
+    // A tag picked on a task that is now done stays listed, so it can be unticked.
+    const tags = allTags(S().today.tasks);
+    tags.push(...tf.filter((x) => !tags.some((y) => sameTag(x, y))));
+    const pickedTags = new Set(tags.filter(tagPicked));
+    const tagsBefore = JSON.stringify([...pickedTags]);
     const rows = h("div", { class: "fl-list" });
     const paint = (): void => rows.replaceChildren(...([["", "Tasks (no bucket)"], ...S().today.buckets.map((b) => [b, leaf(b)])] as [string, string][]).map(([v, l]) => {
       const depth = v ? v.split("/").length : 1;
@@ -294,16 +324,19 @@ export function bucketFilter(): HTMLElement {
       return h("label", { class: `fl-row ${covered ? "covered" : ""}`, style: `padding-left:${8 + (depth - 1) * 16}px` },
         h("input", { type: "checkbox", checked: picked.has(v) || covered, disabled: covered, onchange: (e) => { if (e.target.checked) picked.add(v); else picked.delete(v); paint(); } }), l,
         covered && h("span", { class: "faint", style: "font-size:11px" }, "included"));
-    }));
+    }), ...(tags.length ? [h("b", { class: "fl-sub" }, "Tags"), ...tags.map((t) => h("label", { class: "fl-row" },
+      h("input", { type: "checkbox", checked: pickedTags.has(t), onchange: (e) => { if (e.target.checked) pickedTags.add(t); else pickedTags.delete(t); } }), `#${t}`))] : []));
     paint();
-    popover(trigger, h("div", { class: "fl", role: "dialog", "aria-label": "Filter by bucket" },
-      h("div", { class: "fl-head" }, h("b", {}, "Show buckets"), h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); paint(); } }, "All")),
+    popover(trigger, h("div", { class: "fl", role: "dialog", "aria-label": "Filter tasks" },
+      h("div", { class: "fl-head" }, h("b", {}, "Show buckets"), h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); pickedTags.clear(); paint(); } }, "All")),
       rows,
       h("div", { class: "fl-foot" }, h("span", { class: "faint" }, "A bucket includes the ones inside it."), h("button", { class: "btn accent sm", onclick: () => closePop() }, "Done"))),
     { onClose: () => {
       const next = [...picked].filter((v) => !(v && [...picked].some((p) => p && v.startsWith(p + "/"))));
-      if (JSON.stringify([...next].sort()) !== before) {
+      const nextTags = tags.filter((t) => pickedTags.has(t));
+      if (JSON.stringify([...next].sort()) !== before || JSON.stringify(nextTags) !== tagsBefore) {
         ui.bucketFilter = next;
+        ui.tagFilter = nextTags;
         saveUi();
         setTimeout(() => swapRender(".col-tasks"), 0);
       }

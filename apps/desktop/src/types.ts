@@ -25,6 +25,7 @@ export interface Task {
   raw_text: string;
   done: boolean;
   due: IsoDate | null;
+  tags: string[];
   bucket: string;
   line_index: number;
   steps: Step[];

@@ -2737,10 +2737,25 @@ async fn quickadd_open(app: AppHandle) -> Result<(), String> {
     window.set_focus().map_err(|e| e.to_string())
 }
 
-/// What the quick-add window needs: the bucket names and the one used last.
+/// The distinct tags of the open tasks, ignoring case (first spelling kept), A to Z.
+fn open_tags(tasks: &[keel_core::tasks::Task]) -> Vec<String> {
+    let mut tags = std::collections::BTreeMap::new();
+    for tag in tasks.iter().filter(|t| !t.done).flat_map(|t| &t.tags) {
+        tags.entry(tag.to_lowercase())
+            .or_insert_with(|| tag.clone());
+    }
+    tags.into_values().collect()
+}
+
+/// What the quick-add window needs: the bucket names, the tags and the bucket used last.
 #[tauri::command]
 fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
-    let screen = serde_json::to_value(build_screen(&app, &keel)).unwrap_or_default();
+    let screen = build_screen(&app, &keel);
+    let tags = match &screen {
+        Screen::Today { today, .. } => open_tags(&today.tasks),
+        _ => Vec::new(),
+    };
+    let screen = serde_json::to_value(screen).unwrap_or_default();
     let buckets = screen
         .pointer("/today/buckets")
         .cloned()
@@ -2750,6 +2765,7 @@ fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
     serde_json::json!({
         "current_bucket": current,
         "buckets": buckets,
+        "tags": tags,
         "due_words": due_words(keel_fs::today())
     })
 }
@@ -4047,6 +4063,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn quick_add_offers_each_open_tag_once_a_to_z() {
+        let tasks = keel_core::tasks::parse_tasks(
+            "- [ ] a #work #Errand\n- [ ] b #errand #Admin\n- [x] c #gone\n",
+        );
+        assert_eq!(open_tags(&tasks), ["Admin", "Errand", "work"]);
     }
 
     #[test]

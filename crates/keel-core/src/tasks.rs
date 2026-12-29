@@ -29,6 +29,8 @@ pub struct Task {
     pub raw_text: String,
     pub done: bool,
     pub due: Option<NaiveDate>,
+    /// Tags in `text`, without the `#`.
+    pub tags: Vec<String>,
     pub line_index: usize,
     pub steps: Vec<Step>,
     /// Bucket path ("" for tasks.md). Set by the loader; parse_tasks leaves it empty.
@@ -71,6 +73,23 @@ pub fn extract_due(raw_text: &str) -> (String, Option<NaiveDate>) {
     (raw_text.trim().to_string(), None)
 }
 
+// The way Obsidian writes tags (spec section 5).
+static TAG_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|\s)#([\p{L}\p{M}\p{Nd}_/-]+)").unwrap());
+
+/// The tags in a task's text, without the `#`, in order. A repeat in any case is dropped.
+pub fn extract_tags(text: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for m in TAG_PATTERN.captures_iter(text) {
+        let tag = &m[1];
+        let lower = tag.to_lowercase();
+        if !tag.chars().all(char::is_numeric) && !tags.iter().any(|t| t.to_lowercase() == lower) {
+            tags.push(tag.to_string());
+        }
+    }
+    tags
+}
+
 pub(crate) fn format_due(due: NaiveDate, format: DueFormat) -> String {
     match format {
         DueFormat::Plain => format!("(due {due})"),
@@ -102,11 +121,13 @@ pub fn parse_tasks(text: &str) -> Vec<Task> {
                 let raw_text = b.text.trim().to_string();
                 let (text, due) = extract_due(&raw_text);
                 let done = b.done;
+                let tags = extract_tags(&text);
                 tasks.push(Task {
                     text,
                     raw_text,
                     done,
                     due,
+                    tags,
                     line_index: i,
                     steps: Vec::new(),
                     bucket: String::new(),

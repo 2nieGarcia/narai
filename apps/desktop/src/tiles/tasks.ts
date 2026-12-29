@@ -4,9 +4,11 @@ import { isWritable, once, render, saveUi, swapRender, ui } from "../app.js";
 import { h, ic } from "../ui/dom.js";
 import { initDrag } from "../ui/drag.js";
 import { duePicker, listbox, type ListOption } from "../ui/pop.js";
+import { suggestTags } from "../ui/tag-suggest.js";
+import { allTags, sameTag } from "../ui/tags.js";
 import type { TodayScreen } from "../types.js";
 import {
-  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, reorderBucket, showBucket, shownOf, st, tasksIn,
+  S, addTask, bucketKey, byDueNow, clearFilters, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, reorderBucket, showBucket, shown, shownOf, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
 import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, parseAdd, readAddLine, taskList, taskRow } from "./tasks-parts.js";
@@ -25,7 +27,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
   indexTasks();
   const w = isWritable();
   const open = openTasks();
-  const done = s.today.tasks.filter((t) => t.done && inFilter(t.bucket));
+  const done = s.today.tasks.filter((t) => t.done && shown(t));
   const board = ui.taskView === "board";
   const byBucket = ui.taskGroup !== "due";
   const count = (b: string): number => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
@@ -74,12 +76,13 @@ export function tasksTile(s: TodayScreen): HTMLElement {
         moreRow("done", done)));
   }
 
-  const showAll = (): void => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); };
-  const chips = ui.bucketFilter.length > 0 && h("div", { class: "fchips" },
+  const chips = (ui.bucketFilter.length > 0 || ui.tagFilter.length > 0) && h("div", { class: "fchips" },
     h("span", { class: "faint" }, "Showing"),
     ui.bucketFilter.map((p) => h("span", { class: "fchip", "data-flip": "chip:" + p }, pretty(p),
       h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { ui.bucketFilter = ui.bucketFilter.filter((x) => x !== p); saveUi(); swapRender(".col-tasks"); } }, ic("x", 10)))),
-    h("button", { class: "btn ghost sm", onclick: showAll }, "Show all"));
+    ui.tagFilter.map((tag) => h("span", { class: "fchip", "data-flip": "chip:#" + tag }, `#${tag}`,
+      h("button", { "aria-label": `Stop showing only tasks tagged ${tag}`, onclick: () => { ui.tagFilter = ui.tagFilter.filter((x) => !sameTag(x, tag)); saveUi(); swapRender(".col-tasks"); } }, ic("x", 10)))),
+    h("button", { class: "btn ghost sm", onclick: clearFilters }, "Show all"));
 
   return h("section", { class: `col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
     h("div", { class: "tile-head" },
@@ -113,13 +116,14 @@ function quickAdd(): HTMLElement {
       listbox(opts, { label: "Bucket", prefix: "In", value: p.bucket, onChange: (v) => { st.addBucket = v; render(); } }),
     ];
   };
-  let shown = pickers();
+  let pair = pickers();
   text.addEventListener("input", () => {
     st.draft = text.value;
     const next = pickers();
-    shown.forEach((n, i) => n.replaceWith(next[i] as HTMLElement));
-    shown = next;
+    pair.forEach((n, i) => n.replaceWith(next[i] as HTMLElement));
+    pair = next;
   });
+  suggestTags(text, () => allTags(S().today.tasks));
   return h("form", { class: "add-task", onsubmit: (e) => {
     e.preventDefault();
     const v = text.value.trim();
@@ -135,7 +139,7 @@ function quickAdd(): HTMLElement {
       }
     });
   } }, text,
-    shown,
+    pair,
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
 }
 
