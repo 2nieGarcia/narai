@@ -186,6 +186,9 @@ fn text(bytes: &[u8]) -> String {
 fn error_exit(which: Program, said: &str, code: Option<i32>) -> String {
     let name = which.name();
     let said = said.to_lowercase();
+    if said.contains("key has expired") {
+        return format!("The API key {name} uses has expired. Put a new one in {name}.");
+    }
     let signed_out = [
         "log in",
         "login",
@@ -832,6 +835,9 @@ mod tests {
                 .unwrap_err()
                 .contains("(code 2)")
         );
+        let expired = "Error: This API key has expired. Signing in again will not renew this key.";
+        let told = error_exit(Program::OpenCode, expired, Some(1));
+        assert!(told.contains("expired") && !told.contains("sign"), "{told}");
     }
 
     fn events(all: &[Value]) -> Result<String, String> {
