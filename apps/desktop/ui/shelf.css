@@ -251,7 +251,7 @@ button.habit-name:hover { background: var(--hole); }
 .strip-title { font-size: 0.9375rem; font-weight: 650; }
 .strip-row { flex: 1; min-width: 0; display: flex; gap: 1.5rem; padding-right: 1.4rem; overflow: auto hidden; mask: linear-gradient(90deg, #000 calc(100% - 1.6rem), transparent); }
 .strip-row::-webkit-scrollbar { display: none; }
-.strip-one { flex: none; display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 0.5rem; padding-left: 0.4rem; }
+.strip-one { flex: none; display: grid; grid-template-columns: auto auto auto auto; align-items: center; column-gap: 0.5rem; padding-left: 0.4rem; }
 .strip-name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strip-n b { font-weight: 650; }
 .strip-n small { color: var(--muted); }

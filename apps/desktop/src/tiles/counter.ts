@@ -73,13 +73,19 @@ const bar = (c: CounterToday): HTMLElement | null =>
 export function counterStrip(s: TodayScreen): HTMLElement | null {
   if (s.prefs.shelf.counters !== "pin" || !s.today.counters.length) return null;
   const ok = isWritable();
+  const bump = (c: CounterToday, delta: number, icon: "minus" | "plus"): HTMLElement => {
+    const amt = fmtAmt(c.step);
+    return h("button", { class: "btn icon round", type: "button", "data-focus": "ct:" + c.slug, disabled: !ok || (delta < 0 && c.count === 0),
+      "aria-label": delta < 0 ? `Take ${amt} from ${c.name}` : `Add ${amt} to ${c.name}`, title: `${delta < 0 ? "Take" : "Add"} ${amt}${c.unit ? " " + c.unit : ""}`,
+      onclick: () => void act("counter_bump", { date: s.today.date, slug: c.slug, delta }) }, ic(icon, 14));
+  };
   return h("section", { class: "strip", "aria-label": "Counters" },
     h("button", { class: "strip-title", type: "button", "data-opens": "counters", title: "Open Counters", onclick: () => openPanel("counters") }, "Counters"),
     h("div", { class: "strip-row", "data-keep": "strip" }, s.today.counters.map((c) => h("div", { class: "strip-one", "data-flip": "ct:" + c.slug },
       h("button", { class: "strip-name", type: "button", "data-opens": "counter:" + c.slug, title: `Open ${c.name}`, onclick: () => openPanel(`counter:${c.slug}`) }, c.name),
       h("span", { class: "strip-n" }, h("b", {}, fmtAmt(c.count)), c.target !== null && h("small", {}, `/${fmtAmt(c.target)}`)),
-      h("button", { class: "btn icon round", type: "button", disabled: !ok, "aria-label": `Add ${fmtAmt(c.step)} to ${c.name}`, title: `Add ${fmtAmt(c.step)}${c.unit ? " " + c.unit : ""}`,
-        onclick: () => void act("counter_bump", { date: s.today.date, slug: c.slug, delta: c.step }) }, ic("plus", 14)),
+      bump(c, -c.step, "minus"),
+      bump(c, c.step, "plus"),
       bar(c)))),
     ok && h("button", { class: "btn icon round", type: "button", "aria-label": "New counter", title: "New counter", onclick: () => openCounterDialog(null) }, ic("plus", 14)));
 }

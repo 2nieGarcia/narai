@@ -225,11 +225,13 @@ function markFocus(): FocusMark | null {
 function restoreFocus(m: FocusMark | null): void {
   if (!m) return;
   const q = (sel: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(sel)];
-  const to = m.label
+  const hit = m.label
     ? q(`[aria-label="${CSS.escape(m.label)}"]`)[0]
     : q("#app button").find((b) => m.text !== "" && b.textContent?.trim() === m.text && (b.parentElement?.closest("[aria-label]")?.getAttribute("aria-label") ?? null) === m.group)
       // Start turns into Pause: the same place, another name.
       ?? (m.also ? q(`[data-focus="${m.also}"]`)[0] : undefined);
+  // A button that just disabled itself cannot take the focus: its neighbour with the same mark does.
+  const to = hit?.matches(":disabled") ? q(`[data-focus="${m.also}"]:not(:disabled)`)[0] : hit;
   to?.focus({ preventScroll: true });
 }
 /** What had the focus when Settings or a dialog opened, to go back to when it closes. */
