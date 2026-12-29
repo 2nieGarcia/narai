@@ -1,6 +1,7 @@
 // One dashboard card per counter (water, pages, ...) and the counter dialog. Amounts are thousandths (milli).
 import { act, isWritable, once, render, view } from "../app.js";
 import { h, ic } from "../ui/dom.js";
+import { fmtAmt } from "../ui/fmt.js";
 import { askAt } from "../ui/confirm.js";
 import { closePop, menu, popover } from "../ui/pop.js";
 import { toast } from "../ui/toast.js";
@@ -29,9 +30,6 @@ function moreButton(s: TodayScreen, c: CounterToday): HTMLElement {
   ]) }, ic("dots", 14));
   return more;
 }
-
-/** Milli to text: up to 3 decimals, no trailing zeros. */
-export const fmtAmt = (milli: number): string => String(Math.round(milli) / 1000);
 
 export function counterTile(s: TodayScreen, c: CounterToday): HTMLElement {
   const ok = isWritable();

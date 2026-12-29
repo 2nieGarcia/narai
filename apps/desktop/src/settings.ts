@@ -10,7 +10,7 @@ import { drawSky } from "./ui/sky.js";
 import { dress } from "./ui/dress.js";
 import { appearance } from "./theme.js";
 import { toast } from "./ui/toast.js";
-import { fmtAmt } from "./tiles/counter.js";
+import { fmtAmt } from "./ui/fmt.js";
 import type { TodayScreen } from "./types.js";
 
 export const ACCENTS: [string, string][] = [["painting", "From the painting"], ["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];

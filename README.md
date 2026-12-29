@@ -19,7 +19,8 @@ plain text files in a folder you pick.
   app on your list is in front for 20 seconds, a card lands on top of it and asks you back. Those minutes
   are never logged as work, and nothing is blocked.
 - **Habits without streaks.** Tick off what you did today. Miss a day and every other box stays filled,
-  because losing a streak is how people quit. The whole year is one grid.
+  because losing a streak is how people quit. The whole year is one grid. A habit can have a target, such
+  as 3 problems or 30 minutes on a bucket, and ticks itself when you reach it.
 - **Tasks in buckets.** School, work and home sit side by side, each with its own colour. Tasks can have a
   date and steps, and Ctrl+Alt+N adds one from any other app.
 - **Counters** for anything you count in a day, such as glasses of water or pages.

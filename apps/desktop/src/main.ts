@@ -4,11 +4,12 @@ import "./theme.js";
 import { fetchScreen, invoke, refreshScreen, show, view } from "./app.js";
 import { onFocusFinished, onTimerClosed } from "./tiles/hero.js";
 import { initNotes } from "./notes.js";
+import { onHabitTicked } from "./tiles/habits.js";
 import { initHistory } from "./tiles/history.js";
 import { startGlass } from "./ui/glass.js";
 import { toast } from "./ui/toast.js";
 import { welcomeActive } from "./welcome.js";
-import type { Screen } from "./types.js";
+import type { HabitTicked, Screen } from "./types.js";
 
 /** Re-read the files, unless that would throw away something the user is typing. */
 function refresh(): void {
@@ -28,6 +29,7 @@ const listen = <T>(name: string, fn: (e: { payload: T }) => void) => window.__TA
 void listen<{ minutes: number; discarded: boolean; waiting: boolean; error: string | null }>("focus-finished", (e) => onFocusFinished(e.payload));
 // A shortcut pressed during the welcome (step 6 teaches them) must not swap it for Today.
 void listen<unknown>("focus-changed", () => void (welcomeActive() || refreshScreen()));
+void listen<HabitTicked>("habit-ticked", (e) => onHabitTicked(e.payload));
 void listen<unknown>("timer-closed", () => onTimerClosed());
 void listen<string>("focus-error", (e) => {
   toast({ kind: "err", title: e.payload });

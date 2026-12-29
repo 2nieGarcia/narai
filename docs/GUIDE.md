@@ -37,6 +37,9 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   Rename one and its history still counts; archive one and nothing is deleted. Restore an archived
   habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
   keep it archived so they still count.
+  A habit can also have a target: a count, such as 3 problems, or minutes of focus on a bucket. Its
+  row shows how far you are, with buttons to count up or down, and a count can follow one of your
+  counters instead. The habit ticks itself when you reach the target, and **Undo** takes the tick back.
 - **Tasks.** Four views of the same tasks, picked from the **View** menu in the card header:
   **Board** (a card per task, a coloured column per bucket), **Folders** (a column per level, like a file
   browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
