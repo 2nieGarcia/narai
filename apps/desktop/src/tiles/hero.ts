@@ -21,8 +21,6 @@ let customLen = "";
 /** What the next lock-in is for, as typed; kept across renders. */
 let nextLabel = "";
 let breakingDown = false;
-/** The clock is in its own window (`timer_open`) until that window says it closed. */
-let poppedOut = false;
 
 /** Called when a fresh Screen arrives. */
 export function anchorFocus(s: TodayScreen): void {
@@ -99,8 +97,19 @@ export function onFocusFinished(p: { minutes: number; discarded: boolean; waitin
   void fetchScreen();
 }
 export function onTimerClosed(): void {
-  poppedOut = false;
   void fetchScreen();
+}
+
+async function togglePopOut(out: boolean): Promise<void> {
+  if (out) return void invoke("timer_close"); // `timer-closed` redraws
+  try {
+    await invoke("timer_open");
+  } catch (e) {
+    toast({ kind: "err", title: String(e) });
+  }
+  await fetchScreen();
+  // The label changed, so focus cannot be found again by name.
+  document.querySelector<HTMLElement>("[data-focus='popout']")?.focus({ preventScroll: true });
 }
 
 // ---------- hero ----------
@@ -153,6 +162,7 @@ export function hero(s: TodayScreen): HTMLElement {
           : h("button", { class: "btn accent", "data-focus": "timer", onclick: () => void act("focus_pause") }, ic("pause", 14), "Pause"),
         h("button", { class: "btn", "data-focus": "timer", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"),
       ];
+  const popLabel = s.popped_out ? "Bring the clock back" : "Pop the clock out";
   return h("section", { class: `hero clock-${s.prefs.shelf.clock}`, "aria-label": "Timer" },
     pins(s, "left"),
     h("div", { class: "timer" },
@@ -171,7 +181,8 @@ export function hero(s: TodayScreen): HTMLElement {
           bucketPicker(s)),
         h("div", { class: "timer-acts" },
           buttons,
-          h("button", { class: "btn", type: "button", "data-opens": "timer", "aria-label": `Timer options: ${down ? `count down, ${hm(f?.planned_minutes ?? idleLength(s))}` : "count up"}`, title: "Count up or down, length, pop out", onclick: () => openPanel("timer") },
+          h("button", { class: "btn icon", type: "button", "data-focus": "popout", "aria-label": popLabel, title: popLabel, "aria-pressed": String(s.popped_out), onclick: () => void togglePopOut(s.popped_out) }, ic("popout", 16)),
+          h("button", { class: "btn", type: "button", "data-opens": "timer", "aria-label": `Timer options: ${down ? `count down, ${hm(f?.planned_minutes ?? idleLength(s))}` : "count up"}`, title: "Count up or down, length", onclick: () => openPanel("timer") },
             down ? hm(f?.planned_minutes ?? idleLength(s)) : "Count up", ic("chev", 12))))),
     pins(s, "right"),
     f && nudgeBox(f, writable));
@@ -206,10 +217,6 @@ export function timerOptions(s: TodayScreen): Child[] {
       })),
     tick("Keep Narai on top", "The Narai window stays above other windows", s.prefs.keel_on_top, "keel_on_top"),
     tick("Floating timer pill", "A small clock above every other window", s.prefs.floating_timer, "floating_timer"),
-    h("button", { class: "btn", type: "button", disabled: !f, title: f ? null : "Start the timer first", onclick: () => {
-      if (poppedOut) return void invoke("timer_close");
-      invoke("timer_open").then(() => { poppedOut = true; }, (e) => toast({ kind: "err", title: String(e) })).finally(() => render());
-    } }, poppedOut ? "Bring the clock back" : "Pop the clock out"),
   ];
 }
 

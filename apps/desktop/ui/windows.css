@@ -50,10 +50,12 @@ html.skin, html.skin body { height: 100%; margin: 0; overflow: hidden; backgroun
 .w-clock { display: flex; justify-content: center; gap: 0.24em; font: var(--nw) min(18cqw, 36cqh)/1 var(--num); }
 .w-task { padding: 0 14px; text-align: center; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 160ms; }
 .w-low:has(> .w-task:empty) { visibility: hidden; }
-.w-empty { color: var(--muted); }
 .w-ctl { position: absolute; inset: auto 0 10px; display: flex; gap: 8px; justify-content: center; opacity: 0; transition: opacity 160ms; }
 .w-timer:hover .w-ctl, .w-timer:focus-within .w-ctl { opacity: 1; }
 .w-timer:hover .w-task, .w-timer:focus-within .w-task { opacity: 0; }
+/* A start error stays readable: the buttons move off it. */
+.w-timer:has(.w-task.err) .w-task { opacity: 1; }
+.w-timer:has(.w-task.err) .w-ctl { top: 8px; bottom: auto; }
 .w-prog { position: absolute; inset: 0; pointer-events: none; }
 .w-ring, .w-marks { display: none; }
 .w-ring circle { fill: none; stroke: var(--edge); stroke-width: 2.4; }

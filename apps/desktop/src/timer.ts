@@ -22,6 +22,12 @@ interface Focus {
 const root = document.getElementById("timer")!;
 const face = document.getElementById("face")!;
 let focus: Focus | null = null;
+/** With no lock-in: what a new one starts from. `minutes` is null when counting up. */
+let idle: { minutes: number | null; read_only: boolean } | null = null;
+/** Why the last start failed. */
+let failed = "";
+/** What is on the face now, so an unchanged answer keeps an open question, picker or button focus. */
+let painted = "";
 /** When the clock hits zero, in this page's clock; reset on every answer from Rust. */
 let endsAt = 0;
 /** When the last answer arrived; count-up time is measured from here. */
@@ -47,8 +53,10 @@ const elapsed = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : Date.now(
 function shown(f: Focus): string[] {
   const ms = f.planned_minutes === null ? logged * 60000 + elapsed(f) : stopped(f) ? f.remaining_ms : endsAt - Date.now();
   const t = Math.max(0, f.planned_minutes === null ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
-  return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map(pad);
+  return parts(t);
 }
+
+const parts = (s: number): string[] => [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(pad);
 
 const hm = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`);
 
@@ -77,13 +85,19 @@ async function load(): Promise<void> {
     }),
     invoke<number>("focus_logged_today").catch(() => logged),
   ]);
+  const next = status ? null : await invoke<typeof idle>("timer_idle").catch(() => idle);
   if (mine !== seq) return;
-  const same = focus !== null && status !== null && logged === total && JSON.stringify({ ...focus, elapsed_ms: 0, remaining_ms: 0 }) === JSON.stringify({ ...status, elapsed_ms: 0, remaining_ms: 0 });
+  const key = JSON.stringify([status && { ...status, elapsed_ms: 0, remaining_ms: 0 }, total, next]);
+  const same = key === painted;
+  painted = key;
+  idle = next;
   focus = status;
   logged = total;
   anchorAt = at;
-  if (focus) endsAt = anchorAt + focus.remaining_ms;
-  else asking = null;
+  if (focus) {
+    endsAt = anchorAt + focus.remaining_ms;
+    failed = "";
+  } else asking = null;
   if (same) tick(); // nothing but the clock moved: keep an open question or picker
   else render();
 }
@@ -92,6 +106,15 @@ async function load(): Promise<void> {
 function act(cmd: string): void {
   asking = null;
   invoke(cmd).catch(() => undefined).finally(load);
+}
+
+function start(): void {
+  if (!idle || idle.read_only) return;
+  failed = "";
+  invoke("focus_start", { minutes: idle.minutes, label: null }).then(load, (e) => {
+    failed = String(e);
+    render();
+  });
 }
 
 /** The stop question, inline: this window is too small for a popover. */
@@ -120,7 +143,19 @@ function render(): void {
   root.classList.toggle("asking", !!f && !!asking);
   if (!f) {
     progress(0);
-    face.replaceChildren(h("div", { class: "w-in" }, h("p", { class: "w-top w-empty" }, "No lock-in running.")), h("div", { class: "w-ctl" }, close));
+    root.style.setProperty("--p", "0");
+    const readOnly = idle?.read_only ?? false;
+    const go = btn("Start (Space)", "play", start, "main");
+    go.disabled = !idle || readOnly;
+    if (readOnly) go.title = "This vault is read-only.";
+    const [hh, mm, ss] = parts((idle?.minutes ?? logged) * 60);
+    face.replaceChildren(
+      h("div", { class: "w-in" },
+        progressMarks(),
+        h("div", { class: "w-top" },
+          h("p", { class: "w-clock", role: "timer", title: idle?.minutes == null ? "Total today" : "Length" }, h("span", {}, hh), h("span", {}, mm), h("span", {}, ss))),
+        h("div", { class: "w-low" }, h("p", { class: failed ? "w-task err" : "w-task", role: "status", title: failed }, failed))),
+      h("div", { class: "w-ctl" }, go, close));
     return;
   }
   if (asking) {
@@ -148,9 +183,15 @@ function render(): void {
   tick();
 }
 
-// Space pauses and resumes; Esc backs out of the stop question.
+// Space starts, pauses and resumes; Esc backs out of the stop question.
 addEventListener("keydown", (e) => {
-  if (!focus) return;
+  if (!focus) {
+    if (e.key === " " && !e.repeat && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      start();
+    }
+    return;
+  }
   if (e.key === "Escape" && asking) {
     asking = null;
     render();

@@ -157,6 +157,7 @@ export interface TodayScreen {
   unreadable: string[];
   read_only: boolean;
   autostart: boolean;
+  popped_out: boolean;
   focus: Focus | null;
   prefs: Prefs;
   drift_available: boolean;

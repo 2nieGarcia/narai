@@ -699,6 +699,8 @@ enum Screen {
         prefs: Box<Settings>,
         /// False on Wayland, which never shows Narai the window in front.
         drift_available: bool,
+        /// The clock is in its own window.
+        popped_out: bool,
         /// The What's new page has not been read yet.
         notes_new: bool,
         /// The background of each small window, by `WINDOWS` name.
@@ -766,6 +768,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                     .map(|s| s.status(Instant::now())),
                 prefs: Box::new(prefs),
                 drift_available: focus::drift_available(),
+                popped_out: app.get_webview_window(TIMER).is_some(),
             }
         }
     }
@@ -1876,6 +1879,8 @@ async fn focus_start(
     label: Option<String>,
 ) -> Result<Screen, String> {
     start_focus(&app, minutes, label)?;
+    // The pop-out timer can start one too, so every window has to hear of it.
+    let _ = app.emit("focus-changed", ());
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
 
@@ -2017,6 +2022,28 @@ async fn focus_logged_today(app: AppHandle) -> u32 {
         .vault()
         .and_then(|v| keel_fs::load(&v, today).ok())
         .map_or(0, |s| today_view(&s.vault, today).focus_minutes)
+}
+
+/// What the pop-out timer's idle face needs. `minutes` is None when counting up.
+#[derive(Serialize)]
+struct TimerIdle {
+    minutes: Option<u64>,
+    read_only: bool,
+}
+
+// Not `build_screen`: that tells the pop-out to load again, which would call this forever.
+#[tauri::command]
+async fn timer_idle(app: AppHandle) -> TimerIdle {
+    let keel = app.state::<Keel>();
+    let read_only = keel
+        .vault()
+        .and_then(|v| keel_fs::load(&v, keel_fs::today()).ok())
+        .is_some_and(|s| s.read_only);
+    let s = keel.settings.lock().unwrap();
+    TimerIdle {
+        minutes: (s.timer_mode == "down").then_some(s.default_length),
+        read_only,
+    }
 }
 
 const TIMER: &str = "timer";
@@ -3868,6 +3895,7 @@ fn main() {
             focus_logged_today,
             timer_open,
             timer_close,
+            timer_idle,
             set_preference,
             suggest_steps,
             add_steps,

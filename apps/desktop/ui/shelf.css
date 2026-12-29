@@ -112,6 +112,7 @@ html:not(.narrow) .hero:has(> .nudge-box) { z-index: 7; }
 
 .timer-do { max-width: 100%; }
 .timer-do .btn { flex: none; }
+.main .timer-do .btn.icon { width: 2.4rem; }
 .timer-do .bucket-pick { flex: 0 1 auto; min-width: 5rem; }
 
 /* The label gets its own line. */
