@@ -35,13 +35,16 @@ function load(): void {
 }
 
 /** The first event that has not ended yet, for the pinned calendar. */
-export function nextEvent(): string | null {
+export function nextEvent(s: TodayScreen): string | null {
+  keepFresh(s);
+  if (data?.google_ended) return "Google sign-in has ended";
   const now = new Date().getHours() * 60 + new Date().getMinutes();
   const e = data?.events.find((x) => (x.end ?? x.start ?? 1440) > now);
   return e ? `${e.start === null ? "" : clock(e.start) + " "}${e.title}` : null;
 }
 
-export function eventsTile(s: TodayScreen): HTMLElement | null {
+/** Fetch when the sources changed, then every 15 minutes. False when there are none. */
+function keepFresh(s: TodayScreen): boolean {
   const sources = [...s.prefs.calendars, ...s.prefs.google_calendars];
   const key = sources.join("\n");
   if (key !== fetchedFor) {
@@ -51,7 +54,11 @@ export function eventsTile(s: TodayScreen): HTMLElement | null {
     timer = sources.length ? window.setInterval(load, REFRESH_MS) : undefined;
     if (sources.length) load();
   }
-  if (!sources.length || !data) return null;
+  return sources.length > 0;
+}
+
+export function eventsTile(s: TodayScreen): HTMLElement | null {
+  if (!keepFresh(s) || !data) return null;
   return h("section", { class: "tile", "aria-label": "Today's events" },
     h("div", { class: "tile-head" }, h("span", { class: "tile-title" }, "Today's events")),
     data.events.length

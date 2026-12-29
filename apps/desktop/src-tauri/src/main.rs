@@ -5330,6 +5330,7 @@ mod tests {
         has(10, 0);
         delete("00:01");
         has(0, 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -5355,6 +5356,7 @@ mod tests {
                 .unwrap()
                 .contains("- 25m — 00:00\n")
         );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

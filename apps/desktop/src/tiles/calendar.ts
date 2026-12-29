@@ -67,7 +67,7 @@ export function weekStrip(s: TodayScreen): HTMLElement {
   const now = parseIso(s.today.date);
   const first = addDays(now, -((now.getDay() - start + 7) % 7));
   const due = s.today.tasks.filter((t) => !t.done && t.due === s.today.date).length;
-  const next: Child = nextEvent() ?? (due ? `${due} due today` : "Nothing due today");
+  const next: Child = nextEvent(s) ?? (due ? `${due} due today` : "Nothing due today");
   return h("div", { class: "week-strip" },
     h("div", { class: "week-days" }, weekdayNames(start).map((name, i) => {
       const day = addDays(first, i);
