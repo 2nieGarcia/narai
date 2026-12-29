@@ -128,6 +128,12 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   folder and settings.
 - **Calendar feeds.** Narai fetches only the iCal URLs you add in Settings, over HTTPS. They are
   read-only and never stored in your vault.
+- **Google Calendar.** In Settings, Calendars, click **Connect Google Calendar**, sign in in your
+  browser and tick both boxes. Today's events show with those of your feeds; switch each calendar on
+  or off there. Narai can only read. The sign-in is kept in the Windows Credential Manager and
+  today's events in a small file in Narai's cache folder, never in your vault. **Disconnect** removes
+  both and tells Google to end the sign-in. Windows only; on Linux use a calendar feed. A copy of
+  Narai built without a Google client does not show the button.
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and

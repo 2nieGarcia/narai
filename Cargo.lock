@@ -2029,6 +2029,7 @@ dependencies = [
  "auto-launch",
  "keel-core",
  "keel-fs",
+ "ring",
  "serde",
  "serde_json",
  "tauri",

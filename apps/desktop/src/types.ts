@@ -152,6 +152,8 @@ export interface Prefs {
   current_bucket: string | null;
   /** iCal feed URLs (secret addresses). */
   calendars: string[];
+  /** Ids of the connected Google calendars that are shown. */
+  google_calendars: string[];
   /** System-wide shortcuts, e.g. "Ctrl+Alt+K"; "" = off. */
   shortcut_timer: string;
   shortcut_pause: string;

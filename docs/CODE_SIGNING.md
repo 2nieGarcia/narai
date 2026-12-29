@@ -53,6 +53,7 @@ The only requests Narai makes over the internet:
 | You click **Download** after that | `github.com`, in your browser | An ordinary browser download |
 | You chose a reader for the prompt box and pressed Enter in it | Anthropic, directly or through your Claude Code or OpenCode (which may use another provider you set up) | The sentence and today's list (tasks, habits, counters) |
 | You added a calendar feed | The address you added | An ordinary HTTPS request, every 15 minutes while Narai is open |
+| You connected Google Calendar | `accounts.google.com` (in your browser), `oauth2.googleapis.com` and `www.googleapis.com` | Your sign-in token and requests for your calendar list and today's events, when Settings or today's events are shown and every 15 minutes after. Disconnect asks Google to revoke the token |
 
 Those services see your IP address, as with any web request, and their own privacy policies apply.
 Narai has no account, telemetry, analytics or crash reporting.

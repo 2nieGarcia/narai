@@ -25,6 +25,8 @@ tauri-plugin-single-instance = "=2.5.4"
 # Talks to a local model server (Ollama on 127.0.0.1), and over HTTPS (rustls with ring) to
 # GitHub ("Check for updates"), the calendar feeds and, with an API key, the prompt box.
 ureq = { version = "=3.4.3", default-features = false, features = ["rustls"] }
+# SHA-256 and random bytes for the Google sign-in; already in the build through rustls.
+ring = "0.17.14"
 
 # Read-only probes for lock-ins (idle time, front window title), and the pipe of `narai --mcp`.
 [target.'cfg(windows)'.dependencies]

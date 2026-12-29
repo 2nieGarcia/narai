@@ -459,7 +459,10 @@ pub fn api(key: String, system: &str, user: &str, cancel: &AtomicBool) -> Result
 
 /// The API key, in the Windows Credential Manager and nowhere else.
 pub mod key {
-    /// An Anthropic key is about 100 characters; this only keeps a wrong paste out.
+    /// The name the Anthropic key is stored under.
+    pub const API_KEY: &str = "anthropic-api-key";
+
+    /// An Anthropic key is about 100 characters, a Google token at most 512; this only keeps a wrong paste out.
     const MAX_KEY: usize = 512;
 
     fn checked(key: &str) -> Result<&str, String> {
@@ -471,20 +474,20 @@ pub mod key {
     }
 
     #[cfg(windows)]
-    fn target(identifier: &str) -> Vec<u16> {
-        format!("{identifier}/anthropic-api-key")
+    fn target(identifier: &str, name: &str) -> Vec<u16> {
+        format!("{identifier}/{name}")
             .encode_utf16()
             .chain([0])
             .collect()
     }
 
     #[cfg(windows)]
-    pub fn set(identifier: &str, key: &str) -> Result<(), String> {
+    pub fn set(identifier: &str, name: &str, key: &str) -> Result<(), String> {
         use windows_sys::Win32::Security::Credentials::{
             CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredWriteW,
         };
         let key = checked(key)?;
-        let mut name = target(identifier);
+        let mut name = target(identifier, name);
         let mut blob = key.as_bytes().to_vec();
         // SAFETY: zero is valid for every field; the two pointers outlive the call.
         let ok = unsafe {
@@ -504,11 +507,11 @@ pub mod key {
     }
 
     #[cfg(windows)]
-    pub fn get(identifier: &str) -> Option<String> {
+    pub fn get(identifier: &str, name: &str) -> Option<String> {
         use windows_sys::Win32::Security::Credentials::{
             CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW,
         };
-        let name = target(identifier);
+        let name = target(identifier, name);
         let mut found: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: `name` ends in a zero; on success `found` is valid until CredFree, and the blob
         // is copied out before that.
@@ -531,10 +534,10 @@ pub mod key {
     }
 
     #[cfg(windows)]
-    pub fn clear(identifier: &str) -> Result<(), String> {
+    pub fn clear(identifier: &str, name: &str) -> Result<(), String> {
         use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
         use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW};
-        let name = target(identifier);
+        let name = target(identifier, name);
         // SAFETY: `name` ends in a zero; the error is read right after the call.
         unsafe {
             if CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) == 0
@@ -547,18 +550,18 @@ pub mod key {
     }
 
     #[cfg(not(windows))]
-    pub fn set(_: &str, key: &str) -> Result<(), String> {
+    pub fn set(_: &str, _: &str, key: &str) -> Result<(), String> {
         checked(key)?;
         Err("Narai can't keep an API key safely on Linux yet. Use Claude Code or OpenCode.".into())
     }
 
     #[cfg(not(windows))]
-    pub fn get(_: &str) -> Option<String> {
+    pub fn get(_: &str, _: &str) -> Option<String> {
         None
     }
 
     #[cfg(not(windows))]
-    pub fn clear(_: &str) -> Result<(), String> {
+    pub fn clear(_: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
 

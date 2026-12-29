@@ -4,6 +4,7 @@ import { act, invoke, render, saveUi, ui, view } from "./app.js";
 import { layoutChoices } from "./shelf.js";
 import { openNotes } from "./notes.js";
 import { linkedFolders } from "./tiles/tasks-parts.js";
+import { googleSettings } from "./tiles/google.js";
 import { PAINTINGS } from "./ui/paintings.js";
 import { BACKGROUNDS, lookOf, progressMarks, shapeOf, STYLES, WINDOWS, type StyleId, type WinId } from "./ui/backgrounds.js";
 import { h, ic, type Child } from "./ui/dom.js";
@@ -343,6 +344,7 @@ export function settingsPane(s: TodayScreen): Node[] {
           ...linkedFolders(),
     ],
     Calendars: () => [
+          googleSettings(),
           calendarsView(p.calendars),
     ],
     Shortcuts: () => [

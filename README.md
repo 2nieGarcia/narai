@@ -64,11 +64,14 @@ Narai has no account, no server and no telemetry. It goes online only for what y
 
 - **Check for updates** asks GitHub for the latest version number, and only when you click it.
 - **Calendar feeds** are fetched from the addresses you add yourself.
+- **Google Calendar**, only if you connect it: Narai reads the names of your calendars and today's
+  events, straight from Google to your PC, and can change nothing there.
 - **The prompt box**, off until you choose who reads it, sends your sentence and today's tasks,
   habits and counters to Claude Code, OpenCode or Anthropic, using your account there.
 
 If you turn on assistants, what an assistant reads goes to the company behind it. Narai itself only
-talks to programs on your PC and opens no network port.
+talks to programs on your PC and opens no network port, except while you sign in to Google, when it
+waits on your own PC for your browser to come back.
 
 To notice that you are distracted, Narai reads the title of the window in front. It does that only during a
 session, and never saves or sends it.

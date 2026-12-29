@@ -121,7 +121,7 @@ fn reply(
         "claude" => ask::program(Program::Claude, &home()?, system, user, cancel),
         "opencode" => ask::program(Program::OpenCode, &home()?, system, user, cancel),
         "api" => {
-            let key = ask::key::get(&app.config().identifier)
+            let key = ask::key::get(&app.config().identifier, ask::key::API_KEY)
                 .ok_or("Save your Anthropic API key in Settings, Assistants.")?;
             ask::api(key, system, user, cancel)
         }
@@ -448,24 +448,24 @@ pub async fn prompt_providers(app: AppHandle) -> Providers {
         claude: Program::Claude.find().is_some(),
         opencode: Program::OpenCode.find().is_some(),
         api: cfg!(windows),
-        key: ask::key::get(&app.config().identifier).is_some(),
+        key: ask::key::get(&app.config().identifier, ask::key::API_KEY).is_some(),
         test: cfg!(debug_assertions),
     }
 }
 
 #[tauri::command]
 pub fn set_api_key(app: AppHandle, key: String) -> Result<(), String> {
-    ask::key::set(&app.config().identifier, &key)
+    ask::key::set(&app.config().identifier, ask::key::API_KEY, &key)
 }
 
 #[tauri::command]
 pub fn clear_api_key(app: AppHandle) -> Result<(), String> {
-    ask::key::clear(&app.config().identifier)
+    ask::key::clear(&app.config().identifier, ask::key::API_KEY)
 }
 
 #[tauri::command]
 pub fn has_api_key(app: AppHandle) -> bool {
-    ask::key::get(&app.config().identifier).is_some()
+    ask::key::get(&app.config().identifier, ask::key::API_KEY).is_some()
 }
 
 #[cfg(test)]

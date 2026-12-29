@@ -229,6 +229,14 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **Calendar feeds are another.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
+- **Google Calendar is one more, only once connected** (`google.rs`, Windows only). OAuth for desktop
+  apps: the browser signs in and comes back to a listener on 127.0.0.1 that exists only for that
+  moment and answers only a request carrying the random `state`; the code is traded with PKCE. The
+  scopes are `calendar.calendarlist.readonly` and `calendar.events.readonly`. Only the refresh token
+  is stored (Credential Manager), the chosen calendar ids are in settings.json, and today's events
+  are kept in one file in the cache folder for when there is no network. The client id and secret
+  come from `NARAI_GOOGLE_CLIENT_ID` and `NARAI_GOOGLE_CLIENT_SECRET` at build time; without them
+  there is no button. Google does not treat a desktop app's secret as confidential.
 
 ### The screen is a set of small modules
 

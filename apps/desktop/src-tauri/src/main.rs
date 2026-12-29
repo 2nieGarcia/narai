@@ -11,6 +11,7 @@ mod breakdown;
 mod bridge;
 mod focus;
 mod goals;
+mod google;
 mod mcp;
 mod popout;
 mod prompt;
@@ -225,6 +226,9 @@ struct Settings {
     /// iCal feed URLs (secret addresses). Fetched over HTTPS only; never written to the vault.
     // shortcut: feed URLs sit in settings.json in plain text; move to Windows Credential Manager (keyring crate) before release
     calendars: Vec<String>,
+    /// The connected Google calendars whose events are shown, by id. The sign-in itself is in the
+    /// Windows Credential Manager.
+    google_calendars: Vec<String>,
 }
 
 /// A timer mode from the page: "up" or "down".
@@ -588,6 +592,7 @@ impl Default for Settings {
             default_length: 25,
             daily_goal_hours: 8,
             calendars: Vec::new(),
+            google_calendars: Vec::new(),
             mode: "system".into(),
             painting: "snow".into(),
             window_style: STYLES[0].0.into(),
@@ -1909,8 +1914,8 @@ fn set_shortcut(
     Ok(build_screen(&app, &keel))
 }
 
-/// Today's events from every saved feed. Never fails: when a feed can't be read, the last good
-/// events come back with `offline: true`.
+/// Today's events from every saved feed and the connected Google account. Never fails: when one
+/// can't be read, its last good events come back with `offline: true`.
 #[tauri::command]
 async fn calendar_today(app: AppHandle) -> serde_json::Value {
     let urls = app
@@ -1922,7 +1927,7 @@ async fn calendar_today(app: AppHandle) -> serde_json::Value {
         .clone();
     let today = keel_fs::today();
     let offset = keel_fs::utc_offset_minutes();
-    let (events, offline) = tauri::async_runtime::spawn_blocking(move || {
+    let (events, offline, google_ended) = tauri::async_runtime::spawn_blocking(move || {
         CALENDAR_CACHE
             .lock()
             .unwrap()
@@ -1950,16 +1955,20 @@ async fn calendar_today(app: AppHandle) -> serde_json::Value {
                 }
             }
         }
+        let google = google::events(&app);
+        events.extend(google.events);
+        offline |= google.offline;
         events.sort_by(|a, b| (a.start_minute, &a.title).cmp(&(b.start_minute, &b.title)));
-        (events, offline)
+        (events, offline, google.ended)
     })
     .await
-    .unwrap_or_else(|_| (Vec::new(), true));
+    .unwrap_or_else(|_| (Vec::new(), true, false));
     serde_json::json!({
         "events": events.iter().map(|e| serde_json::json!({
             "start": e.start_minute, "end": e.end_minute, "title": e.title,
         })).collect::<Vec<_>>(),
         "offline": offline,
+        "google_ended": google_ended,
     })
 }
 
@@ -4545,6 +4554,11 @@ fn main() {
             set_shortcut,
             calendar_remove,
             calendar_today,
+            google::google_status,
+            google::google_connect,
+            google::google_cancel,
+            google::google_disconnect,
+            google::google_choose,
             check_updates,
             download_update,
             assistants::assistant_setup,
