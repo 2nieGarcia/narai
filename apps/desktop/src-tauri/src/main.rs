@@ -35,7 +35,7 @@ use keel_core::dates::{
     parse_time_of_day, parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
-use keel_core::habit::{Habit, Schedule, habit_keys, normalise_key};
+use keel_core::habit::{Goal, Habit, Schedule, habit_keys, normalise_key};
 use keel_core::tasks::extract_due;
 use keel_core::vault::{
     DayHabits, Stats, TodayView, habit_has_history, history_start, stats, today_view,
@@ -90,6 +90,9 @@ struct CounterKeys {
 struct LinkedFolder {
     bucket: String,
     folder: PathBuf,
+    /// The name habit files know this list by, once it was renamed here (#100).
+    #[serde(default)]
+    habit_name: Option<String>,
 }
 
 /// The list a session of today was on: the daily note does not say, and editing the session has to
@@ -768,6 +771,24 @@ impl Keel {
         links
     }
 
+    /// (name in habit files, name here) of each renamed linked list. An old name that another
+    /// list has now belongs to that list.
+    fn habit_names(&self, vault: &Path, buckets: &[String]) -> Vec<(String, String)> {
+        let links = self.links();
+        let settings = self.settings.lock().unwrap();
+        settings
+            .linked_folders
+            .iter()
+            .filter_map(|l| Some((l.habit_name.clone()?, l.bucket.clone())))
+            .filter(|(saved, now)| {
+                let taken = buckets.iter().chain(links.iter().map(|o| &o.bucket));
+                links.iter().any(|o| o.bucket == *now)
+                    && !keel_fs::clashes(vault, now)
+                    && !taken.filter(|b| *b != now).any(|b| same_name(b, saved))
+            })
+            .collect()
+    }
+
     /// Change the settings and save them; nothing changes if the save fails.
     fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
         let mut settings = self.settings.lock().unwrap();
@@ -838,6 +859,18 @@ fn load_all(
     let links = keel.links();
     let mut snapshot = keel_fs::load(vault, since)?;
     let states = keel_fs::load_links(&mut snapshot, vault, &links);
+    // From here on, habits name linked lists as this PC does.
+    let names = keel.habit_names(vault, &snapshot.vault.buckets);
+    let goals = snapshot
+        .vault
+        .habits
+        .iter_mut()
+        .filter_map(|h| h.goal.as_mut());
+    for bucket in goals.filter_map(|g| g.bucket.as_mut()) {
+        if let Some((_, now)) = names.iter().find(|(saved, _)| saved == bucket) {
+            bucket.clone_from(now);
+        }
+    }
     let views = links
         .into_iter()
         .zip(states)
@@ -854,6 +887,18 @@ fn load_all(
         })
         .collect();
     Ok((snapshot, views))
+}
+
+/// A goal as the habit file takes it: the reverse of what `load_all` does.
+fn stored_goal(keel: &Keel, vault: &Path, buckets: &[String], mut goal: Goal) -> Goal {
+    let names = keel.habit_names(vault, buckets);
+    let found = names
+        .into_iter()
+        .find(|(_, now)| Some(now) == goal.bucket.as_ref());
+    if let Some((saved, _)) = found {
+        goal.bucket = Some(saved);
+    }
+    goal
 }
 
 fn shown(path: &Path) -> String {
@@ -1428,6 +1473,8 @@ fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
         keel.update(|s| {
             for l in &mut s.linked_folders {
                 if ours && l.bucket == from {
+                    let known = l.habit_name.take().unwrap_or_else(|| from.clone());
+                    l.habit_name = Some(known).filter(|n| *n != to);
                     l.bucket.clone_from(&to);
                 }
             }
@@ -1447,7 +1494,10 @@ fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
                 w.bucket = moved(&w.bucket);
             }
         })?;
-        goals::follow_rename(&vault, &snapshot.vault.habits, &from, &to)?;
+        // A linked list's name is this PC's alone: the habit files, which sync, stay as they are.
+        if !ours {
+            goals::follow_rename(&vault, &snapshot.vault.habits, &from, &to)?;
+        }
     }
     Ok(())
 }
@@ -2052,7 +2102,7 @@ struct HabitItem {
 #[tauri::command]
 fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
-    let snapshot = keel_fs::load(&vault, keel_fs::today()).map_err(|e| e.to_string())?;
+    let (snapshot, _) = load_all(&keel, &vault, keel_fs::today()).map_err(|e| e.to_string())?;
     let name_of = |day: &Weekday| {
         WEEKDAYS
             .iter()
@@ -2137,7 +2187,8 @@ fn save_habit(
             parse_time_of_day(t).ok_or("Write the time of day as HH:MM, from 00:00 to 23:59.")?,
         ),
     };
-    let goal = goals::wanted(goal, slug.as_deref(), &name, &snapshot.vault)?;
+    let goal = goals::wanted(goal, slug.as_deref(), &name, &snapshot.vault)?
+        .map(|g| stored_goal(&keel, &vault, &snapshot.vault.buckets, g));
     let fields = edits::HabitFields {
         goal,
         name,
@@ -3990,7 +4041,13 @@ fn add_link(keel: &Keel, folder: &str) -> Result<(), String> {
             .chain(links.iter().map(|l| &l.bucket));
         taken.any(|b| same_name(b, name)) || keel_fs::clashes(&vault, name)
     });
-    keel.update(|s| s.linked_folders.push(LinkedFolder { bucket, folder }))
+    keel.update(|s| {
+        s.linked_folders.push(LinkedFolder {
+            bucket,
+            folder,
+            habit_name: None,
+        })
+    })
 }
 
 /// Whether the folder about to be linked already has its `narai.md`.
@@ -5298,6 +5355,85 @@ mod tests {
                 .unwrap()
                 .contains("- 25m — 00:00\n")
         );
+    }
+
+    #[test]
+    fn habits_keep_counting_a_linked_list_renamed_on_this_pc() {
+        let dir = temp_root("linked-rename");
+        let vault = dir.join("vault");
+        let project = dir.join("code/Site");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        let file = vault.join("habits/build.md");
+        let text = "---\r\ntype: habit\r\nname: Build\r\ntarget: 500\r\nbucket: Site\r\n---\r\n";
+        fs::write(&file, text).unwrap();
+        // Saved before the field existed.
+        let old = serde_json::json!({
+            "vault": vault,
+            "linked_folders": [{ "bucket": "Site", "folder": project }],
+        });
+        fs::write(dir.join("settings.json"), old.to_string()).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        let today = keel_fs::today();
+        let note = || fs::read_to_string(vault.join(format!("daily/{today}.md"))).unwrap();
+        let counted = |n: u32| {
+            let note = note();
+            assert!(note.contains(&format!("- Build: {n} min\n")), "{note}");
+        };
+        let log = |start: &str, bucket: &str| {
+            let session = WaitingSession {
+                date: today.to_string(),
+                minutes: 10,
+                label: None,
+                start: Some(start.into()),
+                bucket: Some(bucket.into()),
+            };
+            log_focus(&keel, &session).unwrap();
+        };
+        let kept = || {
+            keel.settings.lock().unwrap().linked_folders[0]
+                .habit_name
+                .clone()
+        };
+        let shown = || {
+            let (_, snapshot) = writable_vault(&keel).unwrap();
+            let goal = snapshot.vault.habits[0].goal.clone().unwrap();
+            let saved = stored_goal(&keel, &vault, &snapshot.vault.buckets, goal.clone());
+            (goal.bucket.unwrap(), saved.bucket.unwrap())
+        };
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        log("00:00", "Site");
+        assert_eq!(kept(), None);
+
+        move_bucket(&keel, "Site", "Web").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        assert_eq!(kept().as_deref(), Some("Site"));
+        log("00:01", "Web");
+        counted(20);
+        // The screen shows the present name, the form saves the one the file has.
+        assert_eq!(shown(), pair("Web", "Site"));
+
+        move_bucket(&keel, "Web", "Docs").unwrap();
+        assert_eq!(kept().as_deref(), Some("Site"));
+        // A session remembered before the renames still moves the count.
+        let first = parse_daily(&note(), today).focus.remove(0);
+        drop_focus(&keel, first.line_index, first.minutes, first.label).unwrap();
+        counted(10);
+
+        // An ordinary list with the old name has the habits to itself.
+        make_bucket(&keel, "Site").unwrap();
+        assert_eq!(shown(), pair("Site", "Site"));
+        log("00:02", "Docs");
+        counted(10);
+        log("00:03", "Site");
+        counted(20);
+        fs::remove_file(vault.join("tasks/Site.md")).unwrap();
+
+        move_bucket(&keel, "Docs", "Site").unwrap();
+        assert_eq!(kept(), None);
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        assert_eq!(shown(), pair("Site", "Site"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
