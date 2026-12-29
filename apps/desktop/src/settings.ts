@@ -96,7 +96,7 @@ function accelFrom(e: KeyboardEvent): string {
 
 /** Click a box, press the new keys. Backspace turns the shortcut off, Escape keeps it. */
 export function shortcutInput(action: string, cur: string, label: string, onSet?: () => void): HTMLElement {
-  const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, style: "width:9.5rem;text-align:center;cursor:pointer" });
+  const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, "data-shortcut": "", style: "width:9.5rem;text-align:center;cursor:pointer" });
   input.onfocus = (): void => { input.value = "Press keys…"; };
   input.onblur = (): void => { input.value = cur || "Off"; };
   input.onkeydown = (e: KeyboardEvent): void => {
@@ -118,6 +118,9 @@ export function shortcutInput(action: string, cur: string, label: string, onSet?
   };
   return input;
 }
+
+/** The sizes of the main window in percent, smallest first. Mirrors `TEXT_SIZES` in main.rs. */
+export const TEXT_SIZES = [80, 90, 100, 110, 125, 150] as const;
 
 const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Folder and updates"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -193,7 +196,7 @@ export function settingsPane(s: TodayScreen): Node[] {
   const open: Record<Section, () => Child[]> = {
     Appearance: () => [
           row("Mode", "Applies at once to every Narai window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
-          row("Text size", "Makes everything in this window larger.", seg(p.text_size, [[100, "100%"], [110, "110%"], [125, "125%"], [150, "150%"]], "Text size", (v) => set("text_size", v))),
+          row("Text size", "Makes everything in this window larger or smaller. Ctrl and plus, minus or 0 work too.", seg(p.text_size, TEXT_SIZES.map((n): [number, string] => [n, `${n}%`]), "Text size", (v) => set("text_size", v))),
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },

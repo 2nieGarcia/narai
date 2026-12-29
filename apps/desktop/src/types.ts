@@ -116,7 +116,7 @@ export interface Prefs {
   now_scale: 80 | 100 | 125 | 150;
   keel_on_top: boolean;
   /** Zoom of the main window in percent. */
-  text_size: 100 | 110 | 125 | 150;
+  text_size: 80 | 90 | 100 | 110 | 125 | 150;
   week_start: "mon" | "sun";
   /** Hour a new day starts, 0-11. */
   day_start: number;

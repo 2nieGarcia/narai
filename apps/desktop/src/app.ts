@@ -12,7 +12,7 @@ import { anchorFocus, hero, paintClocks } from "./tiles/hero.js";
 import { habitsTile, openHabitDialog, refreshList } from "./tiles/habits.js";
 import { counterStrip, openCounterDialog } from "./tiles/counter.js";
 import { tasksTile } from "./tiles/tasks.js";
-import { settingsPane } from "./settings.js";
+import { settingsPane, TEXT_SIZES } from "./settings.js";
 import { applyFit, chips, closePanel, glide, isRaised, openPanel, panelView, placePanel, raise, sheet, shelfSnapshot } from "./shelf.js";
 import { missingView, setupView } from "./welcome.js";
 
@@ -77,9 +77,9 @@ export const view: {
 
 // ---------- commands ----------
 /** Run a command that answers with a Screen. On failure: an error toast, then the latest state. */
-export async function act(cmd: string, args?: Record<string, unknown>): Promise<boolean> {
+export async function act(cmd: string, args?: Record<string, unknown>, unasked = false): Promise<boolean> {
   try {
-    show(await invoke<Screen>(cmd, args));
+    show(await invoke<Screen>(cmd, args), unasked);
     return true;
   } catch (error) {
     toast({ kind: "err", title: String(error) });
@@ -176,6 +176,32 @@ document.addEventListener("keydown", (e) => {
   if (view.panel) closePanel();
   else if (isRaised() && !(e.target instanceof Element && e.target.closest("input, textarea"))) raise(false);
 });
+
+// Ctrl with plus, minus or 0 sizes this window. Caught on the way down, so typing boxes and popovers cannot swallow it.
+let wantedSize: number | null = null; // asked for but not yet answered: the next press steps from here
+let sizing = 0;
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return; // AltGr is Ctrl+Alt
+  if (e.target instanceof HTMLElement && "shortcut" in e.target.dataset) return; // a box that is binding keys
+  const step = e.key === "+" || e.key === "=" || e.code === "NumpadAdd" ? 1
+    : e.key === "-" || e.key === "_" || e.code === "NumpadSubtract" ? -1
+    : e.key === "0" || e.code === "Numpad0" ? 0
+    : null;
+  if (step === null) return;
+  e.preventDefault();
+  const s = today();
+  if (!s) return;
+  const from = wantedSize ?? s.prefs.text_size;
+  const at = (TEXT_SIZES as readonly number[]).indexOf(from);
+  const value = step === 0 ? 100 : TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, at + step))]!;
+  if (value === from) return;
+  wantedSize = value;
+  sizing++;
+  void act("set_preference", { key: "text_size", value }, true).then((ok) => {
+    if (!--sizing) wantedSize = null;
+    if (ok) announce(`Text size ${value}%`);
+  });
+}, true);
 
 /** "+ New": the things that can be added, in one place that is always on screen. */
 function newMenu(): HTMLElement {

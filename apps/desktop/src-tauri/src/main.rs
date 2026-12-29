@@ -279,7 +279,7 @@ const SPOTS: [&str; 7] = [
     "bottom-right",
 ];
 const SCALES: [u32; 4] = [80, 100, 125, 150];
-const TEXT_SIZES: [u32; 4] = [100, 110, 125, 150];
+const TEXT_SIZES: [u32; 6] = [80, 90, 100, 110, 125, 150];
 const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
 /// The arrangement of the main screen: where the clock sits, how high the sheet of glass stands, and
 /// whether each small panel is "pin" (on screen), "chip" (a button in the header) or "off".
@@ -3190,7 +3190,7 @@ fn set_preference(
                 .as_u64()
                 .and_then(|n| u32::try_from(n).ok())
                 .filter(|n| TEXT_SIZES.contains(n))
-                .ok_or("Use 100, 110, 125 or 150.")?;
+                .ok_or("Use 80, 90, 100, 110, 125 or 150.")?;
             keel.update(|s| s.text_size = n)?;
             if let Some(w) = app.get_webview_window("main") {
                 w.set_zoom(f64::from(n) / 100.0)

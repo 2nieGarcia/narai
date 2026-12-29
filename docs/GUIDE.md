@@ -94,7 +94,7 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the
   painting (Snow night, Handscroll, Mist, or Range, whose ridges are your year of habits), the accent
   colour (the painting's own, any hex colour, or Mono), text
-  size (100 to 150%) and motion (System, Full, Subtle or Off; Off turns the animations away entirely).
+  size (80 to 150%; Ctrl with plus, minus or 0 changes it from the keyboard) and motion (System, Full, Subtle or Off; Off turns the animations away entirely).
   Small windows: one of six styles for the pop-out timer, the pill, the Now window, quick add, the drift
   card and the count pop-up, a background for each (a painting, snow, glass, night sky, northern lights,
   ink, paper or plain), and their size and place. The glass backgrounds show your painting on Linux, or when Windows transparency effects are off.
