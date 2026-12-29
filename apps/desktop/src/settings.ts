@@ -189,7 +189,7 @@ function promptSetup(chosen: string): HTMLElement {
     h("div", { class: "set" },
       h("div", { class: "l" }, h("span", {}, "Prompt box"),
         h("small", {}, "Type “gym done, essay due Friday” in a box any app can open. Narai lists the changes, and nothing is written until you apply them."),
-        chosen !== "off" && h("small", {}, `Your sentence and today's list (tasks, habits, counters) go to ${PROMPT_NAMES[chosen]}, using your account there.`),
+        chosen !== "off" && h("small", {}, `Your sentence and today's tasks, habits and counters go to ${PROMPT_NAMES[chosen]}, using your account there.`),
         status && h("small", {}, status)),
       h("select", { class: "input", "aria-label": "Prompt box", onchange: (e) => void act("set_preference", { key: "prompt_provider", value: e.target.value }) },
         options.map(([v, l]) => h("option", { value: v, selected: chosen === v }, l)))),
@@ -200,7 +200,7 @@ function promptSetup(chosen: string): HTMLElement {
       h("small", {}, "Kept in the Windows Credential Manager, never in your folder or in Narai's settings file.")));
 }
 
-const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Assistants", "Folder and updates"] as const;
+const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying focused", "Tasks and calendar", "Calendars", "Shortcuts", "Assistants", "Folder and updates"] as const;
 type Section = (typeof SECTIONS)[number];
 let section: Section = "Appearance";
 
@@ -294,9 +294,9 @@ export function settingsPane(s: TodayScreen): Node[] {
             h("select", { class: "input", "aria-label": `${name} background`, onchange: (e) => set("window_background", { window: win, background: e.target.value }) },
               BACKGROUNDS.map(([v, l]) => h("option", { value: v, selected: s.backgrounds[win] === v }, l)))))),
           h("h4", {}, "Size and place"),
-          row("Floating timer pill", `A small clock that stays above other windows.${p.shortcut_timer ? ` ${p.shortcut_timer} shows or hides it.` : ""}`, sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
-          row("Pill position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Pill position")),
-          row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
+          row("Floating clock", `A small clock that stays above other windows.${p.shortcut_timer ? ` ${p.shortcut_timer} shows or hides it.` : ""}`, sw(p.floating_timer, "Floating clock", (v) => set("floating_timer", v))),
+          row("Floating clock position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Floating clock position")),
+          row("Floating clock size", null, seg(p.pill_scale, SIZES, "Floating clock size", (v) => set("pill_scale", v))),
           row("Now window position", `The small window with your next tasks and habits.${p.shortcut_now ? ` ${p.shortcut_now} opens it.` : ""}`, spot("now_spot", p.now_spot, "Now window position")),
           row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v))),
@@ -307,7 +307,7 @@ export function settingsPane(s: TodayScreen): Node[] {
     Timer: () => [
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
-          row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
+          row("Daily goal", "Hours of focus you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
           row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
     ],
     Notifications: () => [
@@ -318,16 +318,16 @@ export function settingsPane(s: TodayScreen): Node[] {
             h("button", { class: "btn sm", onclick: () => toast({ kind: "info", title: "Sync conflict copy found", body: "tasks (DESKTOP-7Q2).md" }) }, "Info"),
             h("button", { class: "btn sm", onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => void invoke("open_vault") } }) }, "Error"))),
     ],
-    "Staying locked in": () => [
+    "Staying focused": () => [
           row("Ask “still working?” after", "Idle minutes, anywhere on the PC. 0 is off.", num("idle_minutes", p.idle_minutes, 0, 240, "Idle minutes")),
           row("Ask to resume after a pause of", "Minutes. 0 is off.", num("pause_minutes", p.pause_minutes, 0, 120, "Pause minutes")),
-          row("Pull me back after", "Seconds in a distraction. 0 is at once.", num("drift_seconds", p.drift_seconds, 0, 600, "Drift seconds")),
-          row("Pause the timer while drifted", null, sw(p.pause_on_drift, "Pause while drifted", (v) => set("pause_on_drift", v))),
+          row("Pull me back after", "Seconds in a distraction. 0 is at once.", num("drift_seconds", p.drift_seconds, 0, 600, "Distraction seconds")),
+          row("Pause the timer while distracted", null, sw(p.pause_on_drift, "Pause while distracted", (v) => set("pause_on_drift", v))),
           h("div", { class: "set stackd" },
             h("div", { class: "l" }, h("span", {}, "Distractions"),
               h("small", {}, s.drift_available
-                ? "Words in a window title. Only checked during a lock-in; nothing is saved."
-                : "Drift detection isn't available on Wayland: it doesn't let apps read other windows' titles.")),
+                ? "Words in a window title. Only checked during a focus session; nothing is saved."
+                : "Narai can't notice distractions on Wayland: it doesn't let apps read other windows' titles.")),
             h("div", { class: "chips" },
               p.distractions.map((w, i) => h("span", { class: "chip" }, w, h("button", { "aria-label": `Remove ${w}`, onclick: () => set("distractions", p.distractions.filter((_, j) => j !== i).join(", ")) }, "×"))),
               distractionInput)),
@@ -339,14 +339,14 @@ export function settingsPane(s: TodayScreen): Node[] {
             h("select", { class: "input", "aria-label": "Day starts at", onchange: (e) => set("day_start", Number(e.target.value)) },
               Array.from({ length: 12 }, (_, i) => h("option", { value: String(i), selected: p.day_start === i }, `${String(i).padStart(2, "0")}:00`)))),
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
-          row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); })),
+          row("Lists inside lists", "Inside keeps each project in one column; Own columns lays every list side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Lists inside lists on the board", (v) => { ui.boardNest = v; saveUi(); render(); })),
           ...linkedFolders(),
     ],
     Calendars: () => [
           calendarsView(p.calendars),
     ],
     Shortcuts: () => [
-          row("Show or hide the pill", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Pill")),
+          row("Show or hide the floating clock", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Floating clock")),
           row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
           row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
           row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now")),
@@ -366,7 +366,7 @@ export function settingsPane(s: TodayScreen): Node[] {
       loadProviders(p.prompt_provider);
       return [
         promptSetup(p.prompt_provider),
-        row("Let assistants change Narai", "An assistant on this PC can read today's list and change your tasks, habits, counters and timer. It can't delete anything. What it reads goes to the company behind it.",
+        row("Let assistants change Narai", "An assistant on this PC can read today's tasks, habits and counters, change them, and run your timer. It can't delete anything. What it reads goes to the company behind it.",
           sw(p.assistants, "Let assistants change Narai", (v) => set("assistants", v))),
         p.assistants && assistantSetup(),
       ];
@@ -380,8 +380,8 @@ export function settingsPane(s: TodayScreen): Node[] {
                 if (picked) await act("use_vault", { path: picked, autostart: s.autostart });
               } }, "Use another folder…"))),
           row("Open Narai when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
-          row("Close button", "In the tray, shortcuts and the pill keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
-          row("Quit Narai now", "A running lock-in is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
+          row("Close button", "In the tray, shortcuts and the floating clock keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
+          row("Quit Narai now", "A running focus session is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
           updatesView(),
     ],
   };

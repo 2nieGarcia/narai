@@ -40,10 +40,10 @@ export function foldersView(): HTMLElement {
       childBuckets(at).map(folderCard),
       st.newBucketIn === at && isWritable()
         ? h("div", { class: "fcard newf" }, newBucketRow(at))
-        : addBtn("fcard addf", at, ic("folderPlus", 18), at ? "New bucket inside" : "New bucket")),
+        : addBtn("fcard addf", at, ic("folderPlus", 18), at ? "New list inside" : "New list")),
     !rootEmpty(at) && [
-    h("div", { class: "fsec-head" }, at ? `Tasks in ${leaf(at)}` : "Tasks with no bucket", h("span", { class: "count" }, String(tasksIn(g).length))),
-    inFilter(at) ? [taskList(g, true), newRow(g)] : h("p", { class: "faint" }, "Hidden by the bucket filter.")]);
+    h("div", { class: "fsec-head" }, at ? `Tasks in ${leaf(at)}` : "Tasks with no list", h("span", { class: "count" }, String(tasksIn(g).length))),
+    inFilter(at) ? [taskList(g, true), newRow(g)] : h("p", { class: "faint" }, "Hidden by the list filter.")]);
 }
 
 /** 2. Columns: like a Finder column view. Every level of the path stays on screen, left to right. */
@@ -59,7 +59,7 @@ function millerCol(p: string, selected: string | undefined): HTMLElement {
         st.renaming !== b && bucketTools(b),
         h("span", { class: "chev", "aria-hidden": "true" }, ic("right", 14))),
     ]),
-    st.newBucketIn === p && isWritable() ? newBucketRow(p) : addBtn("newrow", p, ic("folderPlus", 14), "New bucket"),
+    st.newBucketIn === p && isWritable() ? newBucketRow(p) : addBtn("newrow", p, ic("folderPlus", 14), "New list"),
     !rootEmpty(p) && [
     h("div", { class: "mdiv", "aria-hidden": "true" }),
     inFilter(p) && [taskList(g, false), newRow(g)]]);
@@ -95,7 +95,7 @@ export function projectsView(): HTMLElement {
   const secs = childBuckets(at);
   const w = isWritable();
   return h("div", { class: "xview projects" },
-    h("aside", { class: "ptree", "aria-label": "Buckets" },
+    h("aside", { class: "ptree", "aria-label": "Lists" },
       h("div", { class: `prow ${at === "" ? "on" : ""}`, role: "button", tabindex: "0", "data-bucket-drop": "", "data-drop-group": inFilter("") ? "b:" : null, onclick: () => goTo(""), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && goTo("") },
         h("span", { class: "tw-sp" }), ic("folder", 15), h("span", { class: "fname" }, "All tasks"), h("span", { class: "count" }, String(openTasks().length))),
       topBuckets().map((b) => treeRows(b, 0, at))),
@@ -105,7 +105,7 @@ export function projectsView(): HTMLElement {
         at && st.renaming !== at && bucketTools(at)),
       h("div", { class: "board" },
         !rootEmpty(at) && (inFilter(at) || !secs.length) && h("div", { class: "bcol" },
-          h("div", { class: "bcol-head", "data-drop-group": inFilter(at) ? g.key : null }, h("span", { class: "bname" }, at ? "No section" : "No bucket"), h("span", { class: "count" }, String(tasksIn(g).length))),
+          h("div", { class: "bcol-head", "data-drop-group": inFilter(at) ? g.key : null }, h("span", { class: "bname" }, at ? "No section" : "No list"), h("span", { class: "count" }, String(tasksIn(g).length))),
           inFilter(at) && [taskList(g, true), newRow(g)]),
         secs.map((b) => {
           const sg = groupByPath(b);
@@ -118,7 +118,7 @@ export function projectsView(): HTMLElement {
             inFilter(b) && [taskList(sg, true), newRow(sg)]);
         }),
         st.newBucketIn === at && w
-          ? h("div", { class: "bcol newcol" }, h("div", { class: "bcol-head" }, ic("folderPlus", 14), at ? "New bucket inside" : "New bucket"), newBucketRow(at))
-          : addBtn("bcol addcol", at, ic("folderPlus", 15), at ? "New bucket inside" : "New bucket"))));
+          ? h("div", { class: "bcol newcol" }, h("div", { class: "bcol-head" }, ic("folderPlus", 14), at ? "New list inside" : "New list"), newBucketRow(at))
+          : addBtn("bcol addcol", at, ic("folderPlus", 15), at ? "New list inside" : "New list"))));
 }
 

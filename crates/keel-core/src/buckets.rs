@@ -18,7 +18,7 @@ pub fn parse_bucket(path: &str) -> Result<Vec<String>, String> {
     let segments: Vec<&str> = path.split('/').map(str::trim).collect();
     if segments.len() > MAX_SEGMENTS {
         return Err(format!(
-            "A bucket can't be nested more than {MAX_SEGMENTS} levels."
+            "A list can't be nested more than {MAX_SEGMENTS} levels."
         ));
     }
     segments.into_iter().map(segment).collect()
@@ -26,20 +26,20 @@ pub fn parse_bucket(path: &str) -> Result<Vec<String>, String> {
 
 fn segment(s: &str) -> Result<String, String> {
     if s.is_empty() {
-        return Err("A bucket name can't be empty.".into());
+        return Err("A list name can't be empty.".into());
     }
     if s.is_empty() || s == "." || s == ".." {
-        return Err("A bucket name can't be a dot.".into());
+        return Err("A list name can't be a dot.".into());
     }
     if s.chars().any(|c| "<>:\"\\|?*".contains(c) || c < '\u{20}') {
-        return Err("A bucket name can't contain < > : \" \\ | ? *".into());
+        return Err("A list name can't contain < > : \" \\ | ? *".into());
     }
     if s.ends_with('.') {
-        return Err("A bucket name can't end with a dot.".into());
+        return Err("A list name can't end with a dot.".into());
     }
     if s.chars().count() > MAX_SEGMENT_CHARS {
         return Err(format!(
-            "A bucket name can't be longer than {MAX_SEGMENT_CHARS} characters."
+            "A list name can't be longer than {MAX_SEGMENT_CHARS} characters."
         ));
     }
     let stem = s.split('.').next().unwrap_or(s).to_ascii_uppercase();
@@ -134,7 +134,7 @@ mod tests {
         for p in ["a//b", "/a", "a/", "a/ /b"] {
             assert_eq!(
                 parse_bucket(p),
-                Err("A bucket name can't be empty.".to_string()),
+                Err("A list name can't be empty.".to_string()),
                 "{p}"
             );
         }
@@ -157,7 +157,7 @@ mod tests {
             let p = format!("a{c}b");
             assert_eq!(
                 parse_bucket(&p),
-                Err("A bucket name can't contain < > : \" \\ | ? *".to_string()),
+                Err("A list name can't contain < > : \" \\ | ? *".to_string()),
                 "{c:?}"
             );
         }

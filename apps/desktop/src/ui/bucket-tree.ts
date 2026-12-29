@@ -2,7 +2,7 @@
 // Values: null = no bucket, "" = root Tasks, "A/B" = nested bucket.
 import { h } from "./dom.js";
 
-export const bucketLabel = (b: string | null): string => (b === null ? "No bucket" : b === "" ? "Tasks" : b.replaceAll("/", " › "));
+export const bucketLabel = (b: string | null): string => (b === null ? "No list" : b === "" ? "Tasks" : b.replaceAll("/", " › "));
 
 export interface BucketTreeOptions {
   anchor: HTMLElement;
@@ -35,7 +35,7 @@ export function openBucketTree(o: BucketTreeOptions): void {
   build();
   idx = Math.max(0, rows.indexOf(o.current));
 
-  const pop = h("div", { class: "bt-pop", role: "listbox", tabindex: "-1", "aria-label": "Bucket" });
+  const pop = h("div", { class: "bt-pop", role: "listbox", tabindex: "-1", "aria-label": "List" });
   const name = (v: string | null): string => (v === null ? "None" : v === "" ? "Tasks" : v.slice(v.lastIndexOf("/") + 1));
 
   let closed = false;

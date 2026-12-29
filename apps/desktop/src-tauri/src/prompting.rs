@@ -15,7 +15,7 @@ use crate::assistants::Assistants;
 use crate::{Keel, prompt};
 
 const MAX_SENTENCE: usize = 2000;
-const GONE: &str = "That list is gone. Ask again.";
+const GONE: &str = "Those changes are gone. Ask again.";
 pub const PROVIDERS: &[&str] = &[
     "off",
     "claude",

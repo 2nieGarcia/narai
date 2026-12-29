@@ -56,7 +56,7 @@ use tauri_plugin_opener::OpenerExt;
 /// the version, because 0.7.0 went out twice and the first one lost its page to a stray click (#86).
 const NOTES: &str = "0.7.1";
 const TASKS_FILE: &str = "# Tasks\n";
-const NO_BUCKETS_IN_LINK: &str = "A linked folder can't hold buckets.";
+const NO_BUCKETS_IN_LINK: &str = "A linked folder can't hold lists.";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
 const TASK_MOVED: &str =
@@ -1280,14 +1280,14 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 fn already_a_bucket(name: &str) -> String {
-    format!("There's already a bucket called {name}.")
+    format!("There's already a list called {name}.")
 }
 
 /// True when bucket `to` sits below bucket `from`.
 /// "Tasks" is what the screen calls the tasks with no bucket; a second one would be confusing.
 fn not_the_root(path: &str) -> Result<(), String> {
     if path.eq_ignore_ascii_case("tasks") {
-        return Err("Tasks is already the name for tasks with no bucket.".into());
+        return Err("Tasks is already the name for tasks with no list.".into());
     }
     Ok(())
 }
@@ -1323,7 +1323,7 @@ fn make_bucket(keel: &Keel, path: &str) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
     let segs = parse_bucket(path)?;
     if segs.is_empty() {
-        return Err("Name the bucket first.".into());
+        return Err("Name the list first.".into());
     }
     not_the_root(&segs.join("/"))?;
     let links = keel.links();
@@ -1340,7 +1340,7 @@ fn make_bucket(keel: &Keel, path: &str) -> Result<(), String> {
     let (file, initial) = bucket_target(&links, &vault, Some(path))?;
     let initial = initial.unwrap_or_default();
     if !keel_fs::create_file(&file, &initial).map_err(|e| e.to_string())? {
-        return Err(format!("There's already a bucket called {}.", path.trim()));
+        return Err(format!("There's already a list called {}.", path.trim()));
     }
     Ok(())
 }
@@ -1362,11 +1362,11 @@ fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
     let from = parse_bucket(from)?.join("/");
     let to = parse_bucket(to)?.join("/");
     if from.is_empty() || to.is_empty() {
-        return Err("Name the bucket first.".into());
+        return Err("Name the list first.".into());
     }
     not_the_root(&to)?;
     if inside(&from, &to) {
-        return Err("A bucket can't go inside itself.".into());
+        return Err("A list can't go inside itself.".into());
     }
     if from != to {
         let links = keel.links();
@@ -1447,10 +1447,10 @@ fn reorder_bucket(
     let (loaded, _) = load_all(&keel, &vault, history_start(today)).map_err(|e| e.to_string())?;
     let buckets = loaded.vault.buckets;
     if !buckets.contains(&path) || !(parent.is_empty() || buckets.contains(&parent)) {
-        return Err("That bucket isn't there any more.".into());
+        return Err("That list isn't there any more.".into());
     }
     if parent == path || inside(&path, &parent) {
-        return Err("A bucket can't go inside itself.".into());
+        return Err("A list can't go inside itself.".into());
     }
     let leaf = path.rsplit('/').next().unwrap_or(&path);
     let to = if parent.is_empty() {
@@ -1474,7 +1474,7 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
     let (vault, _) = writable_vault(&keel)?;
     let mut segs = parse_bucket(&path)?;
     if segs.is_empty() {
-        return Err("Name the bucket first.".into());
+        return Err("Name the list first.".into());
     }
     let links = keel.links();
     if linked(&links, &vault, &segs.join("/")).is_some() {
@@ -1489,7 +1489,7 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
     let initial = initial.unwrap_or_default();
     keel_fs::delete_bucket(&file, &dir, &parent, &initial).map_err(|e| match e {
         keel_fs::Error::NotEmpty(p) if p == dir => {
-            format!("Move or delete the buckets inside {path} first.")
+            format!("Move or delete the lists inside {path} first.")
         }
         keel_fs::Error::NotEmpty(_) => {
             format!("{path} has notes Narai can't move. Edit its file first.")
@@ -2242,7 +2242,7 @@ async fn focus_start(
 
 fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> Result<(), String> {
     if minutes.is_some_and(|m| !(1..=600).contains(&m)) {
-        return Err("A lock-in lasts between 1 and 600 minutes.".into());
+        return Err("A focus session lasts between 1 and 600 minutes.".into());
     }
     let keel = app.state::<Keel>();
     writable_vault(&keel)?;
@@ -2869,7 +2869,7 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
         (s.timer_on_top, s.pill_window, s.pill_spot, s.pill_scale)
     };
     let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
-        .title("Narai pill")
+        .title("Narai floating clock")
         .inner_size(170.0, 34.0)
         .decorations(false)
         .transparent(true)
@@ -3901,7 +3901,7 @@ fn create_linked_file(app: AppHandle, keel: State<Keel>, bucket: String) -> Resu
 fn start_linked_file(keel: &Keel, bucket: &str) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
     let links = keel.links();
-    let link = linked(&links, &vault, bucket).ok_or("That bucket isn't linked.")?;
+    let link = linked(&links, &vault, bucket).ok_or("That list isn't linked.")?;
     match keel_fs::link_state(&vault, link) {
         // The folder is there, so nothing but the file gets created.
         keel_fs::LinkState::NoFile => {}
@@ -4050,7 +4050,7 @@ fn set_taskbar_icon(window: &WebviewWindow, png: &'static [u8]) {
 /// The tray menu; the prompt box is in it only while it is on.
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, "open", "Open Narai", true, None::<&str>)?;
-    let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
+    let lock_in = MenuItem::with_id(app, "lock_in", "Focus for 25 minutes", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quickadd", "Quick add task", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Narai", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &lock_in, &quick, &quit])?;

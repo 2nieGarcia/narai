@@ -20,7 +20,7 @@ Installing Narai over Keel removes Keel and keeps your settings and your folder.
 ## The main screen
 
 Everything is on one screen: a large clock on a painting, and under it one glass sheet with today's
-habits, your task board and your counters. Drag the sheet's handle to give the clock or the lists
+habits, your task board and your counters. Drag the sheet's handle to give the clock or the sheet
 more room, or click it to raise the sheet over the clock for a moment. The calendar, your time and
 the year are buttons in the header; open one, or **Pin** it beside the clock.
 
@@ -37,30 +37,30 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   Rename one and its history still counts; archive one and nothing is deleted. Restore an archived
   habit, or delete its file for good. A habit with ticks in the last 30 days can't be deleted:
   keep it archived so they still count.
-  A habit can also have a target: a count, such as 3 problems, or minutes of focus on a bucket. Its
+  A habit can also have a target: a count, such as 3 problems, or minutes of focus on a list. Its
   row shows how far you are, with buttons to count up or down, and a count can follow one of your
   counters instead. The habit ticks itself when you reach the target, and **Undo** takes the tick back.
 - **Tasks.** Four views of the same tasks, picked from the **View** menu in the card header:
-  **Board** (a card per task, a coloured column per bucket), **Folders** (a column per level, like a file
-  browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
-  by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
+  **Board** (a card per task, a coloured column per list), **Folders** (a column per level, like a file
+  browser), **Columns** and **Projects** (a tree of lists beside the tasks). Group by list or
+  by due date. Sort tasks into **lists** (School, School/Math); each is a file under `tasks/`.
   Write `#quick` or any other `#word` in a task's name to tag it. Click a tag under a task to show only
   the tasks that have it, and click it again to show the rest.
-  Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
-  bucket onto another to nest it. To put buckets in your own order, drag one to the edge of another or
+  Drag a task onto another list or group to move it, drag to reorder tasks and steps, and drag a
+  list onto another to nest it. To put lists in your own order, drag one to the edge of another or
   press Alt+Up or Alt+Down; the order is kept on this PC. Set a due date from a small calendar with quick picks (Today,
-  Tomorrow, Weekend, Next week). Open a task to rename it, add steps, change its date or bucket, or
+  Tomorrow, Weekend, Next week). Open a task to rename it, add steps, change its date or list, or
   delete it; a delete asks first. Ticks, moves, new dates, renames and task deletes offer **Undo** in
   the notification, and Ctrl+Z does the same while it shows.
-  In Settings, sub-buckets on the board either sit inside their parent's column (the default) or
+  In Settings, lists inside lists on the board either sit inside their parent's column (the default) or
   get columns of their own.
-- **Linked folders.** A project folder can be a bucket: its tasks live in a `narai.md` file inside it.
+- **Linked folders.** A project folder can be a list: its tasks live in a `narai.md` file inside it.
   Choose **Link a folder…** under **+ New** or in Settings. Narai reads and writes only that file, and
   creates it only when you say so. Changes made to it elsewhere show up within a few seconds. A linked
-  bucket holds no buckets inside it, and **Unlink** leaves the file where it is. The list of linked
+  folder holds no other lists inside it, and **Unlink** leaves the file where it is. The list of linked
   folders is kept on this PC. **If the folder is a public repository and you commit `narai.md`, anyone
   can read those tasks.**
-- **Timer.** Count up with no end (the dashboard and the floating pill both show your total for
+- **Timer.** Count up with no end (the dashboard and the floating clock both show your total for
   today), toward a daily goal of 1 to 16 hours you set in Settings, or
   count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Say what you are
   working on if you like; the session is saved with that label. It is a plain timer: it does not pick a task for you. Pauses don't count toward
@@ -71,10 +71,10 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   "Throw away N minutes?". **Pop the clock out** into its own
   window you can drag to a second monitor (it reopens where you left it), or keep it **on top** of
   other apps.
-- **Pull me back.** During a timer, Narai checks the title of the window in front against a short
-  list you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
+- **Pull me back.** During a timer, Narai checks the title of the window in front against a few words
+  you set in Settings (`instagram, facebook` by default). On a match it flashes its taskbar
   icon. After 20 seconds a small card appears on top of Instagram, on the screen your mouse is
-  on, saying "You drifted to Instagram. Back to work?", along with a Windows notification. Narai's
+  on, saying "You got distracted by Instagram. Back to work?", along with a Windows notification. Narai's
   own window stays where it is. From then on the clock is paused, counting from the moment you
   switched, until you click **Back to work** or **Resume**, so time on a distraction is never
   logged as focus. Nothing is blocked, closed, saved or sent anywhere, and nothing is checked
@@ -88,7 +88,7 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   typing, or with a global shortcut. **Reset** sets today's count back to 0, after asking; past days
   are never touched.
 - **Session rhythm and Today's sessions.** A chart of today's sessions through the day: each
-  session climbs to its length and drops, and a running one grows live. Below it, the list, newest
+  session climbs to its length and drops, and a running one grows live. Below it, the sessions, newest
   or longest first. Edit a session's minutes or label, or delete it (only today's: past days are
   read-only). Sessions logged without a start time are listed but left off the chart.
 - **Consistency.** A GitHub-style grid for the last year, 26 weeks or 12 weeks. It shows all
@@ -97,25 +97,25 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   per habit; click one to show just that habit. There are no streaks, on purpose.
 - **Small windows.** Each has a global shortcut you can change in Settings: the floating clock
   (Ctrl+Alt+K), quick add (Ctrl+Alt+N) and the **Now window** (Ctrl+Alt+J), which lists the open tasks
-  in your current bucket (all of them with no bucket), soonest due first, then today's habits. In quick add and in the Tasks card's add boxes, `/fri`,
-  `/tomorrow` or `/2026-12-31` sets a day and `/School` a bucket; a `/word` it doesn't know is
+  in your current list (all of them with no list), soonest due first, then today's habits. In quick add and in the Tasks card's add boxes, `/fri`,
+  `/tomorrow` or `/2026-12-31` sets a day and `/School` picks a list; `/list Name` in quick add makes a new one. A `/word` it doesn't know is
   questioned before it is saved as text.
 - **Notifications.** Short messages for what just happened, bottom right by default; Settings can
-  move them to a pill on the floating timer or to the top, and set how long they stay (errors
+  move them to the top, and set how long they stay (errors
   stay until closed).
 - **Settings.** Everything is yours to change, and changes apply to every Narai window at once.
   Appearance: mode (System, the default, follows Windows light or dark; or Light or Dark), the
   painting (Snow night, Handscroll, Mist, or Range, whose ridges are your year of habits), the accent
   colour (the painting's own, any hex colour, or Mono), text
   size (80 to 150%; Ctrl with plus, minus or 0 changes it from the keyboard) and motion (System, Full, Subtle or Off; Off turns the animations away entirely).
-  Small windows: one of six styles for the pop-out timer, the pill, the Now window, quick add, the drift
+  Small windows: one of six styles for the pop-out timer, the floating clock, the Now window, quick add, the distraction
   card and the count pop-up, a background for each (a painting, snow, glass, night sky, northern lights,
   ink, paper or plain), and their size and place. The glass backgrounds show your painting on Linux, or when Windows transparency effects are off.
   Timer: count up or down, default length, daily goal and keeping Narai on top.
-  Staying locked in: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
-  pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you drift (on) and the
+  Staying focused: the idle check (default 5 minutes, 0 = off), the pause limit (5 minutes), the
+  pull-back delay (20 seconds, 0 = at once), whether the timer pauses while you are distracted (on) and the
   distraction words. Tasks and calendar: the date a new task starts with (No date or Today), the
-  first day of the week, how sub-buckets show on the board, and **Day starts at**: work past
+  first day of the week, how lists inside lists show on the board, and **Day starts at**: work past
   midnight and, until the hour you pick, everything still counts for the day before. Also the
   folder, opening at sign-in, and what the close button does.
 - **Step suggestions are on hold.** Narai used to suggest first steps for a new task using a small
@@ -126,8 +126,8 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   when you click it, never at startup or in the background. If a newer version exists,
   **Download** opens its installer in your browser; running it installs over Narai and keeps your
   folder and settings.
-- **Calendar feeds.** Besides the update check, calendar feeds are the one thing Narai fetches from the
-  network: only from iCal URLs you add in Settings, over HTTPS, read-only, and never stored in your vault.
+- **Calendar feeds.** Narai fetches only the iCal URLs you add in Settings, over HTTPS. They are
+  read-only and never stored in your vault.
 
 There are no streak counters. A number that resets to zero is the mechanism that turns one missed
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
@@ -135,7 +135,7 @@ disappears the moment you're back.
 
 ## Prompt box
 
-Type "gym done, read 30 minutes, essay due Friday" and Narai lists the changes it understood. It is
+Type "gym done, read 30 minutes, essay due Friday" and Narai shows the changes it understood. It is
 off until you turn it on.
 
 1. Open Settings, **Assistants**, and choose who reads it under **Prompt box**:
@@ -146,20 +146,20 @@ off until you turn it on.
      Anthropic account is billed for each use.
 2. Press **Ctrl+Alt+A** in any app (change it in Settings, **Shortcuts**), or pick **Prompt box** in
    the tray menu.
-3. Type, press Enter, read the list, press Enter again to apply. Nothing is written before that.
-   **Undo** takes the whole list back. It cannot take back starting, pausing or stopping the timer,
+3. Type, press Enter, read the changes, press Enter again to apply. Nothing is written before that.
+   **Undo** takes them all back. It cannot take back starting, pausing or stopping the timer,
    and it leaves alone any file that changed since.
 
 If a part is unclear, the box asks. A sentence that adds a task and then changes it ("add essay and
 tick it") can't be done in one go. It cannot delete anything.
 
-Your sentence and today's list (tasks, habits, counters) go to the one you chose, using your account
+Your sentence and today's tasks, habits and counters go to the one you chose, using your account
 there.
 
 ## Assistants
 
-An assistant on this PC, such as Claude Code or OpenCode, can read today's list and change your
-tasks, habits, counters and timer. "Gym done, essay due Friday" becomes those two changes. It cannot
+An assistant on this PC, such as Claude Code or OpenCode, can read today's tasks, habits and
+counters, change them, and run your timer. "Gym done, essay due Friday" becomes those two changes. It cannot
 delete anything. What it reads goes to the company behind it.
 
 1. Open Settings, **Assistants**, and turn on **Let assistants change Narai**.
@@ -180,10 +180,10 @@ It depends on the desktop:
 
 - **Idle check:** works on GNOME and KDE Plasma (it asks the desktop over D-Bus). On other
   desktops it may never fire.
-- **Pull me back (drift):** works on X11 only. **Wayland does not let apps read other apps'
+- **Pull me back (distractions):** works on X11 only. **Wayland does not let apps read other apps'
   window titles**, so on a Wayland session Narai cannot see that you switched to a distraction and
   says so in Settings. Choose an "on Xorg" session at the login screen if you want it.
-- **Drift card and pop-out timer:** some Wayland compositors ignore "always on top" and window
+- **Distraction card and pop-out timer:** some Wayland compositors ignore "always on top" and window
   positions, so the card may open behind other windows and the pop-out may not reopen where you
   left it.
 - The tray icon needs `libayatana-appindicator`, which the .deb and .rpm pull in. GNOME hides tray

@@ -307,7 +307,7 @@ export function openHabitDialog(habit: HabitItem | null): void {
     h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:12px" }, field("Amount", amount), unitField),
     counterOptions.length > 1 && pick("Follow a counter", counterOptions, counter, (v) => { counter = v; unitField.hidden = !!v; }));
   const timeBox = h("div", { hidden: kind !== "time" }, field("Minutes", minutes),
-    pick("Bucket", bucketOptions, bucket, (v) => { bucket = v; }, "Focus sessions on this bucket count towards it."));
+    pick("List", bucketOptions, bucket, (v) => { bucket = v; }, "Focus sessions on this list count towards it."));
   const target = h("div", { class: "field" }, h("span", {}, "Target (optional)"),
     h("div", { class: "seg", role: "group", "aria-label": "Target", style: "align-self:flex-start" }, ([["none", "None"], ["count", "Count"], ["time", "Time"]] as const).map(([v, l]) => h("button", {
       type: "button", "aria-pressed": String(v === kind),

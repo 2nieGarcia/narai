@@ -266,7 +266,7 @@ pub fn toast(alert: Option<&Alert>, nudge: Option<&Nudge>) -> Option<String> {
     let name: String = name.next().map_or(String::new(), |first| {
         first.to_uppercase().chain(name).collect()
     });
-    Some(format!("You drifted to {name}. Back to work?"))
+    Some(format!("You got distracted by {name}. Back to work?"))
 }
 
 /// Top-left corner, in physical pixels, that centres a `card` on a monitor at `origin` of `size`.
@@ -586,7 +586,7 @@ mod tests {
         assert_eq!(at(12, &mut s), None, "still inside the grace");
         assert_eq!(
             at(22, &mut s),
-            Some("You drifted to Instagram. Back to work?".into())
+            Some("You got distracted by Instagram. Back to work?".into())
         );
         assert_eq!(at(30, &mut s), None, "one toast per drift, not every check");
 

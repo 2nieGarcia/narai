@@ -141,7 +141,7 @@ pub fn wanted(
                 }
                 if let Some(b) = &goal.bucket {
                     if !kept(|g| &g.bucket) && b != "Tasks" && !vault.buckets.contains(b) {
-                        return Err("That bucket is not there any more.".into());
+                        return Err("That list is not there any more.".into());
                     }
                     if target % 1000 != 0 || target > 1_440_000 {
                         return Err("Use whole minutes, at most 1440.".into());
@@ -197,7 +197,7 @@ pub fn follow_rename(root: &Path, habits: &[Habit], from: &str, to: &str) -> Res
         return Ok(());
     }
     Err(format!(
-        "The bucket was renamed, but these habits still count the old one: {}. Pick the bucket again in each.",
+        "The list was renamed, but these habits still count the old one: {}. Pick the list again in each.",
         failed.join(", ")
     ))
 }

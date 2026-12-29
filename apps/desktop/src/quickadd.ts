@@ -1,8 +1,8 @@
-// Quick-add pill: keyboard only. Type a task; "/word" picks a bucket or a due day; Tab opens the
-// bucket picker, the arrow keys step through buckets; "/bucket Name" makes a bucket inside the
-// current one; Enter adds; Escape (or the shortcut again) closes.
+// Quick-add pill: keyboard only. Type a task; "/word" picks a list or a due day; Tab opens the
+// list picker, the arrow keys step through lists; "/list Name" (or "/bucket Name") makes a list inside
+// the current one; Enter adds; Escape (or the shortcut again) closes.
 import "./ui/small.js";
-import { parseLine, slug, unknownWarning, type DueWords, type Parsed } from "./ui/add-line.js";
+import { hasList, newListName, parseLine, slug, unknownWarning, type DueWords, type Parsed } from "./ui/add-line.js";
 import { openBucketTree } from "./ui/bucket-tree.js";
 import { parseIso } from "./ui/fmt.js";
 import { enterTakesTag, tagSuggestions } from "./ui/tags.js";
@@ -22,12 +22,10 @@ const label = (b: string): string => (b ? b.replaceAll("/", " › ") : "Tasks");
 /** Sent by Rust, counted from the app's today, which a late day start keeps behind the clock. */
 let dueWords: DueWords = [];
 
-/** "/bucket Name" -> the new bucket's full path under the picked bucket; "" when the name is missing; null when not a /bucket line. */
+/** The new list's full path under the picked one; "" when the name is missing; null when not a new-list line. */
 function newBucket(): string | null {
-  const m = /^\s*\/bucket(?:\s+(.*))?$/i.exec(text.value);
-  if (!m) return null;
-  const name = (m[1] ?? "").trim();
-  return name ? (picked ? `${picked}/${name}` : name) : "";
+  const name = newListName(text.value, buckets);
+  return name && picked ? `${picked}/${name}` : name;
 }
 
 const parse = (): Parsed => parseLine(text.value, { buckets, picked, dueWords });
@@ -37,7 +35,7 @@ const dueLong = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "nume
 function paint(): void {
   const nb = newBucket();
   if (nb !== null) {
-    chip.textContent = nb ? "New bucket: " + label(nb) : "New bucket: type a name";
+    chip.textContent = nb ? "New list: " + label(nb) : "New list: type a name";
     dueChip.hidden = true;
     return;
   }
@@ -64,7 +62,7 @@ function step(by: number): void {
   paint();
 }
 
-// ---- Autocomplete: the "/word" under the caret lists due commands and buckets, a "#word" lists tags. ----
+// ---- Autocomplete: the "/word" under the caret lists due commands and lists, a "#word" lists tags. ----
 const listEl = document.getElementById("list") as HTMLElement;
 const ghostEl = document.getElementById("ghost") as HTMLElement;
 interface Sugg {
@@ -87,7 +85,7 @@ function candidates(): Sugg[] {
     bucket: false,
   }));
   const bs = buckets.map((b) => ({ cmd: slug(b), right: label(b), bucket: true }));
-  return [{ cmd: "bucket", right: "New bucket here", bucket: false }, ...due, ...bs];
+  return [{ cmd: hasList(buckets) ? "bucket" : "list", right: "New list here", bucket: false }, ...due, ...bs];
 }
 
 function refresh(): void {
@@ -133,7 +131,7 @@ function renderList(): void {
       if (c.bucket) {
         const tag = document.createElement("span");
         tag.className = "qa-tag";
-        tag.textContent = "bucket";
+        tag.textContent = "list";
         row.append(tag);
       }
       row.addEventListener("mousedown", (ev) => {

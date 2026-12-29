@@ -117,7 +117,7 @@ function showList(view: View & { state: "list" }): void {
   });
   paint(
     [
-      ...(view.changed ? [line("Your files changed, so nothing was run. Here is the list now.", "pb-bad")] : []),
+      ...(view.changed ? [line("Your files changed, so nothing was run. Here are the changes now.", "pb-bad")] : []),
       h("ul", {}, view.lines.map((l) => h("li", { class: l.problem ? "pb-bad" : "" },
         l.problem ? `Can't do this: ${l.text}` : l.undoable ? l.text : `${l.text} (no undo)`))),
     ],

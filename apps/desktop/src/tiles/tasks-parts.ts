@@ -107,8 +107,8 @@ function peek(t: Task): HTMLElement {
         w && h("button", { class: "btn icon", style: "width:24px;height:24px", "aria-label": `Delete step ${s.text}`, onclick: () => void deleteStep(t, s.text) }, ic("x", 12))))),
     w && stepIn,
     w && !t.done && S().today.buckets.length > 0 && listbox(
-      [{ value: "", label: "Tasks", hint: "no bucket" }, ...S().today.buckets.map((b) => ({ value: b, label: leaf(b), depth: b.split("/").length }))],
-      { label: "Move to bucket", prefix: "In", value: t.bucket, onChange: (b) => void moveTo(t, groupByPath(b), Infinity) }),
+      [{ value: "", label: "Tasks", hint: "no list" }, ...S().today.buckets.map((b) => ({ value: b, label: leaf(b), depth: b.split("/").length }))],
+      { label: "Move to list", prefix: "In", value: t.bucket, onChange: (b) => void moveTo(t, groupByPath(b), Infinity) }),
     h("div", { class: "peek-acts" },
       duePicker(t.due, dueCtx(!w), (k) => void setDue(t, k)),
       w && h("button", {
@@ -193,9 +193,9 @@ export function bucketTools(path: string): HTMLElement | null {
   const stop = (fn: (e: Event) => void) => (e: Event): void => { e.preventDefault(); e.stopPropagation(); fn(e); };
   const name = pretty(path);
   return h("span", { class: "btools" },
-    h("button", { class: "btn icon", title: "Feed the Now list", "aria-label": `Toggle ${name} as a priority`, onclick: stop(() => void act("priority_toggle", { bucket: path })) }, S().prefs.priority_buckets.includes(path) ? "★" : "☆"),
+    h("button", { class: "btn icon", title: "Feed the Now window", "aria-label": `Toggle ${name} as a priority`, onclick: stop(() => void act("priority_toggle", { bucket: path })) }, S().prefs.priority_buckets.includes(path) ? "★" : "☆"),
     h("button", { class: "btn icon", title: "New task here", "aria-label": `New task in ${name}`, onclick: stop(() => newTaskHere(path)) }, ic("plus", 14)),
-    !linkOf(path) && h("button", { class: "btn icon", title: "New bucket inside", "aria-label": `New bucket inside ${name}`, onclick: stop(() => newBucketHere(path)) }, ic("folderPlus", 15)),
+    !linkOf(path) && h("button", { class: "btn icon", title: "New list inside", "aria-label": `New list inside ${name}`, onclick: stop(() => newBucketHere(path)) }, ic("folderPlus", 15)),
     h("button", { class: "btn icon", title: "More", "aria-label": `More for ${name}`, "aria-haspopup": "menu", onclick: stop((e) => bucketMenu(e.currentTarget as HTMLElement, path)) }, ic("dots", 15)));
 }
 function newTaskHere(path: string): void {
@@ -216,7 +216,7 @@ function bucketMenu(anchor: HTMLElement, path: string): void {
   const linked = linkOf(path);
   menu(anchor, pretty(path), [
     { label: "New task here", icon: "plus", run: () => newTaskHere(path) },
-    ...(linked ? [] : [{ label: "New bucket inside", icon: "folderPlus" as const, run: () => newBucketHere(path) }]),
+    ...(linked ? [] : [{ label: "New list inside", icon: "folderPlus" as const, run: () => newBucketHere(path) }]),
     { label: "Rename", icon: "edit", run: () => { st.renaming = path; render(); } },
     ...(at > 0 ? [{ label: "Move up", icon: "up" as const, run: () => stepBucket(path, -1) }] : []),
     ...(at < all.length - 1 ? [{ label: "Move down", icon: "chev" as const, run: () => stepBucket(path, 1) }] : []),
@@ -229,7 +229,7 @@ function bucketMenu(anchor: HTMLElement, path: string): void {
 
 /** The inline name field for a new bucket or a rename. `onDone(null)` = cancelled. */
 function bucketNameField(label: string, value: string, onDone: (v: string | null, blurred?: boolean) => void): HTMLInputElement {
-  const inp = h("input", { class: "input", value, placeholder: "Bucket name, then Enter", "aria-label": label, style: "height:30px;width:100%" });
+  const inp = h("input", { class: "input", value, placeholder: "List name, then Enter", "aria-label": label, style: "height:30px;width:100%" });
   inp.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
   inp.addEventListener("keydown", (e) => {
     e.stopPropagation(); // Space must not toggle the bucket around it
@@ -244,7 +244,7 @@ export function newBucketRow(parent: string): HTMLElement | null {
   if (st.newBucketIn !== parent || !isWritable() || linkOf(parent)) return null;
   let finished = false;
   return h("div", { class: "newbucket" }, ic("folderPlus", 14),
-    bucketNameField(parent ? `Name of the new bucket inside ${pretty(parent)}` : "Name of the new bucket", "", (v, blurred) => {
+    bucketNameField(parent ? `Name of the new list inside ${pretty(parent)}` : "Name of the new list", "", (v, blurred) => {
       if (finished) return;
       // A bad name keeps the field open so it can be fixed; clicking away from one just cancels.
       if (v === null || (blurred && bucketNameError(v, parent))) {
@@ -327,7 +327,7 @@ const LINK_STATES: Record<LinkedFolder["state"], string> = {
   no_folder: "Folder not found",
   no_file: "No narai.md here",
   unreadable: "narai.md can't be read",
-  clash: "Another bucket has this name. Rename one to see the folder's tasks.",
+  clash: "Another list has this name. Rename one to see the folder's tasks.",
 };
 
 /** The linked folders as Settings lists them. */
@@ -335,7 +335,7 @@ export function linkedFolders(): Child[] {
   return [
     h("h4", {}, "Linked folders"),
     h("div", { class: "set stackd" },
-      h("small", {}, "A project folder as a bucket. Narai reads and writes only the narai.md inside it."),
+      h("small", {}, "A project folder as a list of tasks. Narai reads and writes only the narai.md inside it."),
       S().links.map((l) => h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px" },
         h("div", { class: "l", style: "flex:1;min-width:10rem;display:grid;gap:2px" }, h("span", {}, l.bucket), h("code", { class: "path" }, l.folder), l.state !== "ok" && h("small", {}, LINK_STATES[l.state])),
         l.state === "no_file" && h("button", { class: "btn sm", "aria-label": `Create narai.md for ${l.bucket}`, onclick: () => createFile(l.bucket) }, "Create narai.md"),
@@ -347,7 +347,7 @@ export function linkedFolders(): Child[] {
 function askDeleteBucket(anchor: HTMLElement, path: string): void {
   const kids = kidsOf(path).length;
   if (kids) {
-    toast({ kind: "err", title: `Move or delete the ${kids} bucket${kids > 1 ? "s" : ""} inside ${leaf(path)} first.` });
+    toast({ kind: "err", title: `Move or delete the ${kids} list${kids > 1 ? "s" : ""} inside ${leaf(path)} first.` });
     return;
   }
   const n = S().today.tasks.filter((t) => t.bucket === path).length;
@@ -378,9 +378,9 @@ export function bucketFilter(): HTMLElement {
   const tf = ui.tagFilter;
   const many = f.length > 1 || tf.length > 1;
   const label = [
-    f.length === 1 ? pretty(f[0] ?? "") : f.length > 1 && `${f.length} buckets`,
+    f.length === 1 ? pretty(f[0] ?? "") : f.length > 1 && `${f.length} lists`,
     tf.length > 0 && (many ? `${tf.length} tag${tf.length > 1 ? "s" : ""}` : `#${tf[0]}`),
-  ].filter(Boolean).join(", ") || "All buckets";
+  ].filter(Boolean).join(", ") || "All lists";
   const trigger = h("button", { type: "button", class: `lb-trigger ${f.length || tf.length ? "on" : ""}`, "aria-haspopup": "dialog", "aria-label": `Filter tasks: ${label}` },
     ic("filter", 14), h("span", { class: "v" }, label), ic("chev", 14));
   trigger.onclick = () => {
@@ -392,7 +392,7 @@ export function bucketFilter(): HTMLElement {
     const pickedTags = new Set(tags.filter(tagPicked));
     const tagsBefore = JSON.stringify([...pickedTags]);
     const rows = h("div", { class: "fl-list" });
-    const paint = (): void => rows.replaceChildren(...([["", "Tasks (no bucket)"], ...S().today.buckets.map((b) => [b, leaf(b)])] as [string, string][]).map(([v, l]) => {
+    const paint = (): void => rows.replaceChildren(...([["", "Tasks (no list)"], ...S().today.buckets.map((b) => [b, leaf(b)])] as [string, string][]).map(([v, l]) => {
       const depth = v ? v.split("/").length : 1;
       const covered = !!v && [...picked].some((p) => p && v.startsWith(p + "/"));
       return h("label", { class: `fl-row ${covered ? "covered" : ""}`, style: `padding-left:${8 + (depth - 1) * 16}px` },
@@ -402,9 +402,9 @@ export function bucketFilter(): HTMLElement {
       h("input", { type: "checkbox", checked: pickedTags.has(t), onchange: (e) => { if (e.target.checked) pickedTags.add(t); else pickedTags.delete(t); } }), `#${t}`))] : []));
     paint();
     popover(trigger, h("div", { class: "fl", role: "dialog", "aria-label": "Filter tasks" },
-      h("div", { class: "fl-head" }, h("b", {}, "Show buckets"), h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); pickedTags.clear(); paint(); } }, "All")),
+      h("div", { class: "fl-head" }, h("b", {}, "Show lists"), h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); pickedTags.clear(); paint(); } }, "All")),
       rows,
-      h("div", { class: "fl-foot" }, h("span", { class: "faint" }, "A bucket includes the ones inside it."), h("button", { class: "btn accent sm", onclick: () => closePop() }, "Done"))),
+      h("div", { class: "fl-foot" }, h("span", { class: "faint" }, "A list includes the lists inside it."), h("button", { class: "btn accent sm", onclick: () => closePop() }, "Done"))),
     { onClose: () => {
       const next = [...picked].filter((v) => !(v && [...picked].some((p) => p && v.startsWith(p + "/"))));
       const nextTags = tags.filter((t) => pickedTags.has(t));

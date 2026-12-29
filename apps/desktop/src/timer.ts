@@ -124,7 +124,7 @@ function question(f: Focus): HTMLElement {
   const a: Ask = asking === "discard"
     ? { title: `Throw away ${hm(m)}?`, detail: "Nothing gets logged. This can't be undone.", confirm: "Throw away", danger: true, cancel: "Keep going", onConfirm: () => act("focus_discard"), onCancel: back }
     : {
-        title: "Stop the lock-in?",
+        title: "Stop the focus session?",
         detail: m > 0 ? `${hm(m)} so far.` : "Less than a minute so far, so nothing gets logged.",
         confirm: m > 0 ? `Log ${hm(m)}` : "Stop",
         cancel: "Keep going",
@@ -164,10 +164,10 @@ function render(): void {
   }
   // Only a pause gets a word: a running clock says enough by moving.
   const subject = f.nudge !== null ? "Narai is asking something in the main window."
-    : f.drift_paused ? "Paused while you drifted"
+    : f.drift_paused ? "Paused while distracted"
     : f.paused ? "Paused"
     : [f.label, f.bucket !== null ? bucketLabel(f.bucket) : null].filter(Boolean).join(", ");
-  const pick: HTMLButtonElement = btn(`Bucket: ${bucketLabel(f.bucket)}`, "folder", () =>
+  const pick: HTMLButtonElement = btn(`List: ${bucketLabel(f.bucket)}`, "folder", () =>
     openBucketTree({ anchor: pick, buckets: buckets ?? [], current: f.bucket, allowNone: true, onPick: (b) => void invoke("focus_bucket", { bucket: b }) }));
   face.replaceChildren(
     h("div", { class: "w-in" },

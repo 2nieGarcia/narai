@@ -148,9 +148,9 @@ function focusView(w: WelcomeState): Child[] {
       },
     }, capitalised(app))));
   return [
-    ...heading("Stay on track", "A lock-in is a stretch of focus time. If you wander to a distracting site or app during one, Narai shows a small card to bring you back."),
+    ...heading("Stay on track", "A focus session is time set aside to work. If you wander to a distracting site or app during one, Narai shows a small card to bring you back."),
     h("div", { class: "wel-rows" },
-      switchRow(p.distractions.length > 0, "Bring me back when I wander", "Reads window titles during a lock-in, on this PC only. Nothing is stored.", (on) =>
+      switchRow(p.distractions.length > 0, "Bring me back when I wander", "Reads window titles during a focus session, on this PC only. Nothing is stored.", (on) =>
         void pref("distractions", on ? "youtube, reddit, instagram" : "")),
       p.distractions.length > 0 && prefRow("Distractions", chips),
       p.distractions.length > 0 && prefRow("When that happens", seg(p.pause_on_drift, [[false, "Show the card"], [true, "Also pause the timer"]], "When that happens", "pause_on_drift")),

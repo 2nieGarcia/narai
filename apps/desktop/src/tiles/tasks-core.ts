@@ -118,11 +118,11 @@ export function bucketStats(b: string) {
 
 export function bucketNameError(name: string, parent: string, except?: string): string | null {
   const n = name.trim();
-  if (!n) return "Name the bucket first.";
-  if (/[\\/:*?"<>|]/.test(n)) return "A bucket name can't contain / \\ : * ? \" < > |";
+  if (!n) return "Name the list first.";
+  if (/[\\/:*?"<>|]/.test(n)) return "A list name can't contain / \\ : * ? \" < > |";
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(n) || /[. ]$/.test(n)) return "Windows doesn't allow that name.";
   const path = parent ? `${parent}/${n}` : n;
-  if (S().today.buckets.some((b) => b !== except && b.toLowerCase() === path.toLowerCase())) return `There's already a bucket called ${n} in ${pretty(parent)}.`;
+  if (S().today.buckets.some((b) => b !== except && b.toLowerCase() === path.toLowerCase())) return `There's already a list called ${n} in ${pretty(parent)}.`;
   return null;
 }
 
@@ -224,7 +224,7 @@ export async function addTask(text: string, due: string | null, bucket: string):
   st.whole.add("b:" + bucket); // it goes to the end, which a long list leaves out
   const ok = await act("add_task", { text, due: due || null, bucket: bucket || null });
   if (ok) {
-    const by = !inFilter(bucket) ? "bucket" : !hasPickedTag(tagsOf(text)) ? "tag" : null;
+    const by = !inFilter(bucket) ? "list" : !hasPickedTag(tagsOf(text)) ? "tag" : null;
     const name = withoutTags(text);
     toast({
       kind: "ok",
@@ -411,7 +411,7 @@ export async function createBucket(parent: string, name: string): Promise<boolea
   saveUi();
   toast({
     kind: "ok",
-    title: "Bucket created",
+    title: "List created",
     body: pretty(path),
     undo: () => {
       if (!S().today.tasks.some((t) => t.bucket === path) && !kidsOf(path).length) void act("delete_bucket", { path });
@@ -444,7 +444,7 @@ export async function renameBucket(path: string, name: string): Promise<boolean>
 
 export async function deleteBucket(path: string): Promise<void> {
   if (kidsOf(path).length) {
-    toast({ kind: "err", title: `Move or delete the buckets inside ${leaf(path)} first.` });
+    toast({ kind: "err", title: `Move or delete the lists inside ${leaf(path)} first.` });
     return;
   }
   const up = parentOf(path);
@@ -463,7 +463,7 @@ export async function deleteBucket(path: string): Promise<void> {
 
 export async function moveBucket(from: string, parent: string): Promise<boolean> {
   if (parent === from || parent.startsWith(from + "/")) {
-    toast({ kind: "err", title: "A bucket can't go inside itself." });
+    toast({ kind: "err", title: "A list can't go inside itself." });
     return false;
   }
   if (parentOf(from) === parent) return false;
@@ -489,7 +489,7 @@ async function placeBucket(from: string, parent: string, index: number): Promise
   const at = siblingsOf(was).indexOf(from);
   if (parent === was && index === at) return false;
   if (parent === from || parent.startsWith(from + "/")) {
-    toast({ kind: "err", title: "A bucket can't go inside itself." });
+    toast({ kind: "err", title: "A list can't go inside itself." });
     return false;
   }
   const name = leaf(from);
@@ -551,7 +551,7 @@ export function bucketKey(e: KeyboardEvent, path: string): void {
   } else {
     const siblings = siblingsOf(up);
     const above = siblings[siblings.indexOf(path) - 1];
-    if (!above) return announce(`No bucket above ${pretty(path)} to move it into.`);
+    if (!above) return announce(`No list above ${pretty(path)} to move it into.`);
     parent = above;
   }
   const to = parent ? `${parent}/${leaf(path)}` : leaf(path);

@@ -1,4 +1,4 @@
-// A typed task line: "/word" picks a bucket or a due day, the rest is the title. No DOM here.
+// A typed task line: "/word" picks a list or a due day, the rest is the title. No DOM here.
 
 /** The words for a day and the date each means, from `due_words` in keel-core. */
 export type DueWords = [string, string][];
@@ -22,6 +22,16 @@ function bucketsFor(word: string, buckets: string[]): string[] {
   const starts = buckets.filter((b) => slug(b).split("/").pop()!.startsWith(w));
   return [...starts, ...buckets.filter((b) => slug(b).includes(w) && !starts.includes(b))];
 }
+
+/** "/list Name" or "/bucket Name" -> the new list's name, "" when missing, else null. A list
+ * already called "list" keeps "/list" for itself. */
+export function newListName(text: string, buckets: string[]): string | null {
+  const m = /^\s*\/(bucket|list)(?:\s+(.*))?$/i.exec(text);
+  if (!m || (m[1]!.toLowerCase() === "list" && hasList(buckets))) return null;
+  return (m[2] ?? "").trim();
+}
+
+export const hasList = (buckets: string[]): boolean => buckets.some((b) => slug(b).split("/").pop() === "list");
 
 /** A real YYYY-MM-DD date: 30 February is not one. */
 const isDate = (w: string): boolean => {
@@ -53,4 +63,4 @@ export function parseLine(text: string, o: { buckets: string[]; picked: string; 
 }
 
 export const unknownWarning = (words: string[]): string =>
-  `No bucket or day called ${words.join(" or ")}. Fix it, or press Enter again to keep it as text.`;
+  `No list or day called ${words.join(" or ")}. Fix it, or press Enter again to keep it as text.`;

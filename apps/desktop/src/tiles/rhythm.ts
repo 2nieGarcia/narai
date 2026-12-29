@@ -47,7 +47,7 @@ function chart(s: TodayScreen): HTMLElement[] {
   const at = (x: number, y: number, text: string, pos = ""): HTMLElement =>
     h("span", { class: `axis ${pos}`, style: `left:${(x / W) * 100}%;top:${(y / H) * 100}%` }, text);
   const labels = [...grid.map((g) => at(0, Y(g), `${g}m`)), at(L, H - B / 2, fmtClock.format(new Date(x0)), "x0"), at(W - 8, H - B / 2, fmtClock.format(new Date(x1)), "x1")];
-  return [h("div", { class: "chart-svg", html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Lock-in sessions through the day">
+  return [h("div", { class: "chart-svg", html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Focus sessions through the day">
     ${grid.map((g) => `<line x1="${L}" x2="${W - 8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("")}
     <path class="area" d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)" stroke="none"/>
     <path class="line" pathLength="1" stroke-dasharray="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>

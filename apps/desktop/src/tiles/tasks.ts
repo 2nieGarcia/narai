@@ -18,7 +18,7 @@ import { columnsView, foldersView, projectsView } from "./tasks-views.js";
 let dragReady = false;
 
 const VIEWS: [typeof ui.taskView, string][] = [["board", "Board"], ["folders", "Folders"], ["columns", "Columns"], ["projects", "Projects"]];
-const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "Bucket"], ["due", "Due"]];
+const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "List"], ["due", "Due"]];
 
 export function tasksTile(s: TodayScreen): HTMLElement {
   if (!dragReady) {
@@ -93,7 +93,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
         listbox(VIEWS.map(([value, label]) => ({ value, label })), { label: "View", prefix: "View", value: ui.taskView, onChange: (v) => { ui.taskView = v; saveUi(); swapRender(".col-tasks"); } }),
         board && h("div", { class: "seg", role: "group", "aria-label": "Group by" }, GROUPS.map(([v, l]) =>
           h("button", { "aria-pressed": String(ui.taskGroup === v), onclick: () => { ui.taskGroup = v; saveUi(); swapRender(".col-tasks"); } }, l))),
-        w && h("button", { class: "btn icon", "aria-label": "New bucket", title: "New bucket", onclick: () => {
+        w && h("button", { class: "btn icon", "aria-label": "New list", title: "New list", onclick: () => {
           st.newBucketIn = "";
           if (byDueNow()) { ui.taskGroup = "bucket"; saveUi(); }
           render();
@@ -108,13 +108,13 @@ function quickAdd(): HTMLElement {
   const due = st.addDue ?? (s.prefs.default_due === "today" ? s.today.date : "");
   const bucket = s.today.buckets.includes(st.addBucket) ? st.addBucket : "";
   const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task", value: st.draft });
-  const opts: ListOption[] = [{ value: "", label: "Tasks", hint: "no bucket" }, ...s.today.buckets.map((b) => ({ value: b, label: b.split("/").pop() ?? b, depth: b.split("/").length }))];
+  const opts: ListOption[] = [{ value: "", label: "Tasks", hint: "no list" }, ...s.today.buckets.map((b) => ({ value: b, label: b.split("/").pop() ?? b, depth: b.split("/").length }))];
   // The pickers show what the typed words mean; they are swapped alone so the box keeps its caret.
   const pickers = (): HTMLElement[] => {
     const p = parseAdd(st.draft, bucket);
     return [
       duePicker(p.due ?? due, dueCtx(), (k) => { st.addDue = k; render(); }),
-      listbox(opts, { label: "Bucket", prefix: "In", value: p.bucket, onChange: (v) => { st.addBucket = v; render(); } }),
+      listbox(opts, { label: "List", prefix: "In", value: p.bucket, onChange: (v) => { st.addBucket = v; render(); } }),
     ];
   };
   let pair = pickers();
@@ -158,7 +158,7 @@ function boardCols(cols: Group[], mk: (g: Group) => HTMLElement, byBucket: boole
     if (last >= 0) at = last + 1;
   }
   out.splice(at, 0, h("div", { class: "bcol newcol", "data-flip": "col:new" },
-    h("div", { class: "bcol-head" }, ic("folderPlus", 14), p ? `Inside ${pretty(p)}` : "New bucket"),
+    h("div", { class: "bcol-head" }, ic("folderPlus", 14), p ? `Inside ${pretty(p)}` : "New list"),
     newBucketRow(p)));
   return out;
 }

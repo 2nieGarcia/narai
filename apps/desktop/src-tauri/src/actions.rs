@@ -104,11 +104,11 @@ pub fn schemas() -> Value {
         })
     };
     let task = || text("The name of the task, or a part of it.");
-    let in_bucket = || text("The bucket the task is in, to tell two tasks apart.");
+    let in_bucket = || text("The list the task is in, to tell two tasks apart.");
     json!([
         one(
             "get_today",
-            "Read today's habits, open tasks, counters, buckets, sessions and timer.",
+            "Read today's habits, open tasks, counters, lists, sessions and timer.",
             json!({}),
             &[],
         ),
@@ -117,20 +117,20 @@ pub fn schemas() -> Value {
             "Add a task.",
             json!({
                 "text": text("What has to be done."),
-                "bucket": text("An existing bucket; leave out for Tasks."),
+                "bucket": text("An existing list; leave out for Tasks."),
                 "due": text("YYYY-MM-DD, today, tomorrow or a weekday."),
             }),
             &["text"],
         ),
         one(
             "edit_task",
-            "Change an open task's name, due date or bucket.",
+            "Change an open task's name, due date or list.",
             json!({
                 "task": task(),
                 "bucket": in_bucket(),
                 "new_text": text("The new name."),
                 "new_due": text("YYYY-MM-DD, today, tomorrow, a weekday, or none to clear it."),
-                "new_bucket": text("The existing bucket to move it to."),
+                "new_bucket": text("The existing list to move it to."),
             }),
             &["task"],
         ),
@@ -179,11 +179,11 @@ pub fn schemas() -> Value {
         ),
         one(
             "start_timer",
-            "Start a lock-in session.",
+            "Start a focus session.",
             json!({
                 "minutes": minutes("How long; leave out to count up."),
                 "label": text("What the session is for."),
-                "bucket": text("The existing bucket to work in."),
+                "bucket": text("The existing list to work in."),
             }),
             &[],
         ),
@@ -500,12 +500,12 @@ fn find_bucket(buckets: &[String], wanted: &str) -> Result<String, String> {
     };
     find_one(wanted, &all, names).cloned().map_err(|e| match e {
         NoMatch::NotFound => format!(
-            "There's no bucket called \"{}\". Buckets: {}.",
+            "There's no list called \"{}\". Lists: {}.",
             wanted.trim(),
             list(all.iter().collect())
         ),
         NoMatch::Ambiguous(found) => format!(
-            "More than one bucket matches \"{}\": {}.",
+            "More than one list matches \"{}\": {}.",
             wanted.trim(),
             list(found)
         ),
@@ -683,7 +683,7 @@ fn change_task(
 ) -> Result<Answer, String> {
     // Everything is checked before the first write.
     if new_text.is_none() && new_due.is_none() && new_bucket.is_none() {
-        return Err("Say what to change: the name, the due date or the bucket.".into());
+        return Err("Say what to change: the name, the due date or the list.".into());
     }
     let new_text = new_text.map(|t| clean(&t, "A task")).transpose()?;
     if let Some(t) = &new_text {
@@ -708,7 +708,7 @@ fn change_task(
         // Where it is now too: two tasks can have one name.
         let name = format!("\"{}\" in {}", t.text, bucket_name(&t.bucket));
         return said(match (&new_text, new_due, &to) {
-            (None, None, None) => format!("{name} is already in that bucket, so nothing changes"),
+            (None, None, None) => format!("{name} is already in that list, so nothing changes"),
             (None, None, Some(to)) => format!("Move {name} to {}", bucket_name(to)),
             (None, Some(Some(d)), None) => format!("Move {name} to {}", day(d)),
             (None, Some(None), None) => format!("Clear the due date of {name}"),
@@ -787,7 +787,7 @@ fn change_task(
         changed.push(format!("moved it to {}", bucket_name(to)));
     }
     if changed.is_empty() {
-        return said(format!("\"{}\" is already in that bucket.", t.text));
+        return said(format!("\"{}\" is already in that list.", t.text));
     }
     said(format!(
         "For \"{}\" Narai {}.",
