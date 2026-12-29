@@ -45,6 +45,16 @@ pub fn parse_time_of_day(s: &str) -> Option<String> {
     (h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
 }
 
+/// Minutes from `start` to `now`, both `HH:MM`. A start still to come belongs to the evening before.
+pub fn minutes_since(start: &str, now: &str) -> Option<u32> {
+    let minute = |s| {
+        let t = parse_time_of_day(s)?;
+        let (h, m) = t.split_once(':')?;
+        Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
+    };
+    Some((minute(now)? + 24 * 60 - minute(start)?) % (24 * 60))
+}
+
 pub fn is_iso_date(value: &str) -> bool {
     parse_iso_date(value).is_some()
 }

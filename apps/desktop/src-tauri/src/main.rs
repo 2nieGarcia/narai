@@ -9,6 +9,7 @@ mod focus;
 mod popout;
 mod update;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,8 @@ use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::counters;
 use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
-    Datelike, NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
+    Datelike, NaiveDate, WEEKDAYS, Weekday, minutes_since, parse_iso_date, parse_time_of_day,
+    parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
@@ -2777,6 +2779,12 @@ fn edit_session(
     }
 }
 
+/// The longest a session may be made, when `new` would end it after `now`. Shortening always works.
+fn over_present(start: Option<&str>, now: &str, current: u32, new: u32) -> Option<u32> {
+    let max = minutes_since(start?, now)?.max(1);
+    (new > max && new > current).then_some(max)
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn edit_focus(
@@ -2797,9 +2805,30 @@ fn edit_focus(
             "Start the label with a word: a time there would read as the start time.".into(),
         );
     }
+    let refused = Cell::new(None);
     edit_session(&keel, line, minutes, label.as_deref(), |file, i| {
+        // The start is read from the line itself: the page's copy is not to be trusted.
+        let start = parse_daily(file, keel_fs::today())
+            .focus
+            .into_iter()
+            .find(|e| e.line_index == i)
+            .and_then(|e| e.start);
+        let now = keel_fs::now_hhmm();
+        refused.set(over_present(start.as_deref(), &now, minutes, new_minutes));
+        if refused.get().is_some() {
+            return EditResult {
+                text: file.to_string(),
+                changed: false,
+            };
+        }
         edits::set_focus(file, i, new_minutes, new_label.as_deref())
     })?;
+    if let Some(max) = refused.get() {
+        let unit = if max == 1 { "minute" } else { "minutes" };
+        return Err(format!(
+            "That would end in the future. Use {max} {unit} or less."
+        ));
+    }
     Ok(build_screen(&app, &keel))
 }
 
@@ -3923,6 +3952,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_session_cannot_be_stretched_past_the_present() {
+        let at = |new| over_present(Some("09:00"), "09:45", 30, new);
+        assert_eq!(at(46), Some(45));
+        assert_eq!(at(45), None);
+        assert_eq!(over_present(Some("09:00"), "09:00", 1, 5), Some(1));
+        // An odd line can still be relabelled or shortened.
+        assert_eq!(over_present(Some("09:00"), "09:45", 90, 90), None);
+        assert_eq!(over_present(Some("09:00"), "09:45", 90, 60), None);
+        assert_eq!(over_present(None, "09:45", 30, 600), None);
     }
 
     #[test]

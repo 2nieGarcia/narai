@@ -1,5 +1,5 @@
 use keel_core::daily::{SectionName, find_section, parse_daily, split_note};
-use keel_core::dates::{NaiveDate, Weekday, parse_iso_date, parse_time_of_day};
+use keel_core::dates::{NaiveDate, Weekday, minutes_since, parse_iso_date, parse_time_of_day};
 use keel_core::frontmatter::{Value, parse_frontmatter};
 use keel_core::habit::{Habit, Schedule, find_duplicate_keys, parse_habit};
 use keel_core::resolve::resolve_entries;
@@ -311,4 +311,13 @@ fn parse_tasks_finds_tasks_under_any_heading_the_user_invents_and_skips_subtasks
     let text = "# Tasks\n- [ ] A\n\n## Someday\n- [ ] B\n    - [ ] not a task\n";
     let texts: Vec<String> = parse_tasks(text).into_iter().map(|t| t.text).collect();
     assert_eq!(texts, vec!["A", "B"]);
+}
+
+#[test]
+fn minutes_since_wraps_past_midnight() {
+    assert_eq!(minutes_since("09:00", "09:45"), Some(45));
+    assert_eq!(minutes_since("23:30", "01:10"), Some(100));
+    assert_eq!(minutes_since("09:00", "09:00"), Some(0));
+    assert_eq!(minutes_since("noon", "09:00"), None);
+    assert_eq!(minutes_since("09:00", ""), None);
 }
