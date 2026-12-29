@@ -422,6 +422,7 @@ body.main main.welcome.wel { position: absolute; inset: 3vh max(1.4rem, calc(50v
 .thumb { position: relative; display: block; flex: none; overflow: hidden; border-radius: 0.5rem; background: var(--solid); }
 .bg-pick { display: flex; align-items: center; gap: 0.7rem; }
 .bg-pick select { width: 11rem; }
+.set > select { flex: none; width: auto; }
 .narrow .prefs { flex-direction: column; width: calc(100vw - 1rem); height: calc(100vh - 1rem); }
 .narrow .prefs aside { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
 .narrow .prefs nav { flex-direction: row; padding-bottom: 0.6rem; }

@@ -12,7 +12,7 @@ const MAX_TEXT: usize = 500;
 const MAX_STEPS: usize = 20;
 const MAX_AMOUNT: f64 = 1_000_000_000.0;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     // Braces, not a unit variant: serde lets a unit variant take any field.
@@ -216,6 +216,79 @@ pub fn schemas() -> Value {
     ])
 }
 
+/// What one change of a list would do, worked out without writing.
+#[derive(Debug)]
+pub struct Planned {
+    /// A proposal in plain words, or why it can't be done.
+    pub text: String,
+    pub problem: bool,
+    /// False for the timer and the current bucket: no file holds them.
+    pub undoable: bool,
+    /// The files it may write.
+    pub files: Vec<PathBuf>,
+    /// The two files of a move, which are undone together.
+    pub together: Vec<PathBuf>,
+}
+
+/// What `perform` would do with each, in the same order. Nothing is written.
+pub fn plan(keel: &Keel, list: &[Action]) -> Result<Vec<Planned>, String> {
+    let (vault, _) = writable_vault(keel)?;
+    let links = keel.links();
+    let today = keel_fs::today();
+    // Today's note, and its neighbours in case the day turns while the list runs.
+    let notes: Vec<PathBuf> = [today.pred_opt(), Some(today), today.succ_opt()]
+        .into_iter()
+        .flatten()
+        .map(|d| vault.join("daily").join(format!("{d}.md")))
+        .collect();
+    Ok(list
+        .iter()
+        .map(|action| {
+            let undoable = !matches!(
+                action,
+                Action::StartTimer { .. } | Action::ControlTimer { .. }
+            );
+            let mut buckets = Vec::new();
+            let planned = perform(keel, action.clone(), Some(&mut buckets)).and_then(|answer| {
+                let files = (buckets.iter())
+                    .map(|b| bucket_target(&links, &vault, Some(b)).map(|t| t.0))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((answer.text, files))
+            });
+            match planned {
+                Ok((text, mut files)) => {
+                    let together = match files.len() {
+                        0 | 1 => Vec::new(),
+                        _ => files.clone(),
+                    };
+                    files.extend(notes.iter().cloned());
+                    Planned {
+                        text: shown_plainly(&text),
+                        problem: false,
+                        undoable,
+                        files,
+                        together,
+                    }
+                }
+                Err(text) => Planned {
+                    text: shown_plainly(&text),
+                    problem: true,
+                    undoable,
+                    files: Vec::new(),
+                    together: Vec::new(),
+                },
+            }
+        })
+        .collect())
+}
+
+/// "Friday 1 Jan", with the year when it is past or nearly a year off.
+fn day(date: NaiveDate) -> String {
+    let away = (date - keel_fs::today()).num_days();
+    let year = if (0..300).contains(&away) { "" } else { " %Y" };
+    date.format(&format!("%A %-d %b{year}")).to_string()
+}
+
 /// Do one action. The open windows reload afterwards.
 pub fn run(app: &AppHandle, action: Action) -> Result<Answer, String> {
     let keel = app.state::<Keel>();
@@ -225,14 +298,16 @@ pub fn run(app: &AppHandle, action: Action) -> Result<Answer, String> {
             minutes,
             label,
             bucket,
-        } => start_timer(&keel, minutes, label, bucket, |m, l| start_focus(app, m, l)),
+        } => start_timer(&keel, minutes, label, bucket, None, |m, l| {
+            start_focus(app, m, l)
+        }),
         Action::ControlTimer {
             command: TimerCommand::Stop,
         } => stop_timer(&keel, || finish_focus(app, true)),
         Action::ControlTimer {
             command: TimerCommand::Resume,
-        } => hold_timer(&keel, false).inspect(|_| close_card(app)),
-        other => perform(&keel, other),
+        } => hold_timer(&keel, false, false).inspect(|_| close_card(app)),
+        other => perform(&keel, other, None),
     };
     // Also after a failure: an edit can stop halfway.
     goals::announce(app);
@@ -242,11 +317,17 @@ pub fn run(app: &AppHandle, action: Action) -> Result<Answer, String> {
     answer
 }
 
-/// Every action that needs no window.
-fn perform(keel: &Keel, action: Action) -> Result<Answer, String> {
+#[cfg(test)]
+pub fn perform_for_tests(keel: &Keel, action: Action) -> Result<Answer, String> {
+    perform(keel, action, None)
+}
+
+/// Every action that needs no window. With `plan`, nothing is written: the answer says what would
+/// happen and `plan` gets the buckets whose files would change. Timer actions can only be planned.
+fn perform(keel: &Keel, action: Action, plan: Option<&mut Vec<String>>) -> Result<Answer, String> {
     match action {
         Action::GetToday {} => get_today(keel),
-        Action::AddTask { text, bucket, due } => add(keel, &text, bucket, due),
+        Action::AddTask { text, bucket, due } => add(keel, &text, bucket, due, plan),
         Action::EditTask {
             task,
             bucket,
@@ -260,10 +341,21 @@ fn perform(keel: &Keel, action: Action) -> Result<Answer, String> {
             new_text,
             new_due,
             new_bucket,
+            plan,
         ),
         Action::SetTaskDone { task, bucket, done } => {
             let (_, snapshot) = writable_vault(keel)?;
             let t = find_task(&snapshot, &task, bucket.as_deref(), !done)?;
+            if let Some(touched) = plan {
+                touched.push(t.bucket.clone());
+                let (verb, again) = if done {
+                    ("Tick off", "")
+                } else {
+                    ("Open", " again")
+                };
+                let place = bucket_name(&t.bucket);
+                return said(format!("{verb} \"{}\"{again} in {place}", t.text));
+            }
             edit_task(
                 keel,
                 Some(&t.bucket),
@@ -289,6 +381,17 @@ fn perform(keel: &Keel, action: Action) -> Result<Answer, String> {
                 .collect::<Result<Vec<_>, _>>()?;
             let (_, snapshot) = writable_vault(keel)?;
             let t = find_task(&snapshot, &task, bucket.as_deref(), false)?;
+            let s = if steps.len() == 1 { "step" } else { "steps" };
+            if let Some(touched) = plan {
+                touched.push(t.bucket.clone());
+                let list = steps.join(", ");
+                let place = bucket_name(&t.bucket);
+                return said(format!(
+                    "Add {} {s} to \"{}\" in {place}: {list}",
+                    steps.len(),
+                    t.text
+                ));
+            }
             edit_task(
                 keel,
                 Some(&t.bucket),
@@ -296,27 +399,39 @@ fn perform(keel: &Keel, action: Action) -> Result<Answer, String> {
                 &t.raw_text,
                 |file, i| edits::add_steps(file, i, &steps),
             )?;
-            let s = if steps.len() == 1 { "step" } else { "steps" };
             said(format!("Added {} {s} to \"{}\".", steps.len(), t.text))
         }
-        Action::SetHabitDone { habit, done } => habit_done(keel, &habit, done),
-        Action::AddToCounter { counter, amount } => count(keel, &counter, amount),
+        Action::SetHabitDone { habit, done } => habit_done(keel, &habit, done, plan),
+        Action::AddToCounter { counter, amount } => count(keel, &counter, amount, plan),
         Action::LogTime {
             minutes,
             label,
             start,
-        } => log_time(keel, minutes, label, start),
+        } => log_time(keel, minutes, label, start, plan),
         Action::EditSession {
             start,
             minutes,
             label,
-        } => change_session(keel, &start, minutes, label),
+        } => change_session(keel, &start, minutes, label, plan),
         Action::ControlTimer {
             command: TimerCommand::Pause,
-        } => hold_timer(keel, true),
+        } => hold_timer(keel, true, plan.is_some()),
         Action::ControlTimer {
             command: TimerCommand::Resume,
-        } => hold_timer(keel, false),
+        } => hold_timer(keel, false, plan.is_some()),
+        Action::StartTimer {
+            minutes,
+            label,
+            bucket,
+        } if plan.is_some() => start_timer(keel, minutes, label, bucket, plan, |_, _| Ok(())),
+        Action::ControlTimer {
+            command: TimerCommand::Stop,
+        } if plan.is_some() => {
+            if keel.session.lock().unwrap().is_none() {
+                return Err("No session is running.".into());
+            }
+            said("Stop the session and log it".into())
+        }
         Action::StartTimer { .. }
         | Action::ControlTimer {
             command: TimerCommand::Stop,
@@ -324,9 +439,24 @@ fn perform(keel: &Keel, action: Action) -> Result<Answer, String> {
     }
 }
 
+/// Characters that change how a line reads without being seen: direction marks and zero widths. The
+/// joiners stay, since emoji and some scripts need them.
+fn is_hidden(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
+/// Text for the prompt box, where a hidden character has to be seen.
+pub fn shown_plainly(text: &str) -> String {
+    text.replace(is_hidden, "\u{fffd}")
+}
+
 /// A typed field: one trimmed line, not empty, not huge.
 fn clean(text: &str, what: &str) -> Result<String, String> {
-    let line = text.replace("\r\n", " ").replace(char::is_control, " ");
+    let line = text
+        .replace("\r\n", " ")
+        .replace(char::is_control, " ")
+        .replace(is_hidden, "");
     let line = line.trim();
     if line.is_empty() {
         return Err(format!("{what} can't be empty."));
@@ -432,7 +562,7 @@ fn read_due(word: &str) -> Result<NaiveDate, String> {
     })
 }
 
-fn get_today(keel: &Keel) -> Result<Answer, String> {
+pub fn get_today(keel: &Keel) -> Result<Answer, String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     let today = keel_fs::today();
     // Not writable_vault: a folder that can only be read can still be read.
@@ -517,6 +647,7 @@ fn add(
     text: &str,
     bucket: Option<String>,
     due: Option<String>,
+    plan: Option<&mut Vec<String>>,
 ) -> Result<Answer, String> {
     let text = clean(text, "A task")?;
     let due = due.as_deref().map(read_due).transpose()?;
@@ -525,6 +656,13 @@ fn add(
         &snapshot.vault.buckets,
         bucket.as_deref().unwrap_or("Tasks"),
     )?;
+    if let Some(touched) = plan {
+        named_task(&text)?;
+        let due = due.map_or(String::new(), |d| format!(", due {}", day(d)));
+        let place = bucket_name(&bucket);
+        touched.push(bucket.clone());
+        return said(format!("Add \"{text}\" to {place}{due}"));
+    }
     let due = due.map(|d| d.to_string());
     new_task(keel, &text, due.as_deref(), Some(&bucket))?;
     let due = due.map_or(String::new(), |d| format!(", due {d}"));
@@ -541,6 +679,7 @@ fn change_task(
     new_text: Option<String>,
     new_due: Option<String>,
     new_bucket: Option<String>,
+    plan: Option<&mut Vec<String>>,
 ) -> Result<Answer, String> {
     // Everything is checked before the first write.
     if new_text.is_none() && new_due.is_none() && new_bucket.is_none() {
@@ -562,6 +701,34 @@ fn change_task(
         .map(|b| find_bucket(&snapshot.vault.buckets, &b))
         .transpose()?
         .filter(|b| *b != t.bucket);
+
+    if let Some(touched) = plan {
+        touched.push(t.bucket.clone());
+        touched.extend(to.clone());
+        // Where it is now too: two tasks can have one name.
+        let name = format!("\"{}\" in {}", t.text, bucket_name(&t.bucket));
+        return said(match (&new_text, new_due, &to) {
+            (None, None, None) => format!("{name} is already in that bucket, so nothing changes"),
+            (None, None, Some(to)) => format!("Move {name} to {}", bucket_name(to)),
+            (None, Some(Some(d)), None) => format!("Move {name} to {}", day(d)),
+            (None, Some(None), None) => format!("Clear the due date of {name}"),
+            _ => {
+                let mut will = Vec::new();
+                if let Some(new) = &new_text {
+                    will.push(format!("rename it to \"{new}\""));
+                }
+                match new_due {
+                    Some(Some(d)) => will.push(format!("set it due {}", day(d))),
+                    Some(None) => will.push("clear its due date".to_string()),
+                    None => {}
+                }
+                if let Some(to) = &to {
+                    will.push(format!("move it to {}", bucket_name(to)));
+                }
+                format!("For {name}: {}", will.join(", "))
+            }
+        });
+    }
 
     let mut changed = Vec::new();
     let raw = std::cell::RefCell::new(t.raw_text.clone());
@@ -629,7 +796,12 @@ fn change_task(
     ))
 }
 
-fn habit_done(keel: &Keel, wanted: &str, done: bool) -> Result<Answer, String> {
+fn habit_done(
+    keel: &Keel,
+    wanted: &str,
+    done: bool,
+    plan: Option<&mut Vec<String>>,
+) -> Result<Answer, String> {
     let (_, snapshot) = writable_vault(keel)?;
     let today = keel_fs::today();
     let listed = today_view(&snapshot.vault, today).habits;
@@ -659,11 +831,20 @@ fn habit_done(keel: &Keel, wanted: &str, done: bool) -> Result<Answer, String> {
     if habit.done == done {
         return said(format!("{} is already {state} today.", habit.name));
     }
+    if plan.is_some() {
+        let verb = if done { "Tick" } else { "Untick" };
+        return said(format!("{verb} {}", habit.name));
+    }
     tick_habit(keel, today, &habit.name, done)?;
     said(format!("Marked {} {state} today.", habit.name))
 }
 
-fn count(keel: &Keel, wanted: &str, amount: f64) -> Result<Answer, String> {
+fn count(
+    keel: &Keel,
+    wanted: &str,
+    amount: f64,
+    plan: Option<&mut Vec<String>>,
+) -> Result<Answer, String> {
     let milli = amount * 1000.0;
     if !amount.is_finite() || amount == 0.0 || amount.abs() > MAX_AMOUNT {
         return Err("Give an amount other than 0, and not a huge one.".into());
@@ -696,6 +877,19 @@ fn count(keel: &Keel, wanted: &str, amount: f64) -> Result<Answer, String> {
         };
         format!("\"{}\" {lead}: {found}.", wanted.trim())
     })?;
+    if plan.is_some() {
+        let n = counters::format_amount(milli.round().abs() as u64);
+        let unit = counter
+            .unit
+            .as_deref()
+            .map_or(String::new(), |u| format!(" {u}"));
+        let (verb, to) = if amount > 0.0 {
+            ("Add", "to")
+        } else {
+            ("Take", "from")
+        };
+        return said(format!("{verb} {n}{unit} {to} {}", counter.name));
+    }
     let (title, _) = bump_today(keel, &counter.slug, milli.round() as i64)?;
     said(format!("Today's count is now {title}."))
 }
@@ -705,6 +899,7 @@ fn start_timer(
     minutes: Option<u64>,
     label: Option<String>,
     bucket: Option<String>,
+    plan: Option<&mut Vec<String>>,
     start: impl FnOnce(Option<u64>, Option<String>) -> Result<(), String>,
 ) -> Result<Answer, String> {
     if keel.session.lock().unwrap().is_some() {
@@ -716,8 +911,18 @@ fn start_timer(
     let label = label.map(|l| clean(&l, "A label")).transpose()?;
     let (_, snapshot) = writable_vault(keel)?;
     // A lock-in works in the current bucket, as picked on the screen.
+    let bucket = bucket
+        .map(|b| find_bucket(&snapshot.vault.buckets, &b))
+        .transpose()?;
+    if plan.is_some() {
+        let what = label.map_or(String::new(), |l| format!(" for \"{l}\""));
+        let place = bucket.map_or(String::new(), |b| format!(" in {}", bucket_name(&b)));
+        return said(match minutes {
+            Some(m) => format!("Start a {m} minute session{what}{place}"),
+            None => format!("Start a session{what}{place}, counting up"),
+        });
+    }
     if let Some(bucket) = bucket {
-        let bucket = find_bucket(&snapshot.vault.buckets, &bucket)?;
         keel.update(|s| s.current_bucket = Some(bucket))?;
     }
     start(minutes, label.clone())?;
@@ -728,7 +933,7 @@ fn start_timer(
     })
 }
 
-fn hold_timer(keel: &Keel, pause: bool) -> Result<Answer, String> {
+fn hold_timer(keel: &Keel, pause: bool, dry: bool) -> Result<Answer, String> {
     let mut session = keel.session.lock().unwrap();
     let s = session.as_mut().ok_or("No session is running.")?;
     let held = s.is_paused() || s.is_drift_paused();
@@ -736,11 +941,17 @@ fn hold_timer(keel: &Keel, pause: bool) -> Result<Answer, String> {
         if s.is_paused() {
             return Err("The session is already paused.".into());
         }
+        if dry {
+            return said("Pause the session".into());
+        }
         s.pause(Instant::now());
         said("Paused the session.".into())
     } else {
         if !held {
             return Err("The session is already running.".into());
+        }
+        if dry {
+            return said("Resume the session".into());
         }
         s.resume(Instant::now());
         said("Resumed the session.".into())
@@ -797,17 +1008,25 @@ fn log_time(
     minutes: u32,
     label: Option<String>,
     start: Option<String>,
+    plan: Option<&mut Vec<String>>,
 ) -> Result<Answer, String> {
     session_minutes(minutes)?;
     let label = label.map(|l| clean(&l, "A label")).transpose()?;
     let (vault, _) = writable_vault(keel)?;
     let today = keel_fs::today();
     let day_start = keel.settings.lock().unwrap().day_start.min(11);
+    // A start worked out from the clock is not shown: it moves while the list is being read.
+    let asked = start.is_some();
     let start = logged_start(&keel_fs::now_hhmm(), day_start, minutes, start.as_deref())?;
     if !edits::label_reads_back(label.as_deref(), start.as_deref()) {
         return Err(
             "Start the label with a word: a time there would read as the start time.".into(),
         );
+    }
+    if plan.is_some() {
+        let what = label.map_or(String::new(), |l| format!(" for \"{l}\""));
+        let at = (start.filter(|_| asked)).map_or(String::new(), |s| format!(", starting at {s}"));
+        return said(format!("Log {minutes} minutes{what}{at}"));
     }
     let path = vault.join("daily").join(format!("{today}.md"));
     keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
@@ -824,6 +1043,7 @@ fn change_session(
     start: &str,
     minutes: Option<u32>,
     label: Option<String>,
+    plan: Option<&mut Vec<String>>,
 ) -> Result<Answer, String> {
     let start = parse_time_of_day(start).ok_or("Start times are written HH:MM.")?;
     if minutes.is_none() && label.is_none() {
@@ -851,6 +1071,12 @@ fn change_session(
     };
     let new_minutes = minutes.unwrap_or(entry.minutes);
     let new_label = label.or_else(|| entry.label.clone());
+    if plan.is_some() {
+        let what = (new_label.as_ref()).map_or(String::new(), |l| format!(" for \"{l}\""));
+        return said(format!(
+            "Change the session at {start} to {new_minutes} minutes{what}"
+        ));
+    }
     change_focus(
         keel,
         entry.line_index,
@@ -910,7 +1136,7 @@ mod tests {
 
         fn run(&self, action: Value) -> Result<String, String> {
             let action = serde_json::from_value(action).map_err(|e| e.to_string())?;
-            perform(&self.keel, action).map(|a| a.text)
+            perform(&self.keel, action, None).map(|a| a.text)
         }
     }
 
@@ -1196,13 +1422,14 @@ mod tests {
         assert!(control("pause").is_err());
         assert!(stop_timer(&f.keel, || Ok(0)).is_err());
         let never = |_, _| panic!("must not start");
-        assert!(start_timer(&f.keel, Some(601), None, None, never).is_err());
-        assert!(start_timer(&f.keel, None, None, Some("Nowhere".into()), never).is_err());
+        assert!(start_timer(&f.keel, Some(601), None, None, None, never).is_err());
+        assert!(start_timer(&f.keel, None, None, Some("Nowhere".into()), None, never).is_err());
         let started = start_timer(
             &f.keel,
             Some(25),
             Some("Essay".into()),
             Some("school".into()),
+            None,
             |m, l| {
                 let planned = m.map(|m| Duration::from_secs(m * 60));
                 *f.keel.session.lock().unwrap() = Some(Session::new(1, l, planned, Instant::now()));
@@ -1217,7 +1444,7 @@ mod tests {
             f.keel.settings.lock().unwrap().current_bucket.as_deref(),
             Some("School")
         );
-        assert!(start_timer(&f.keel, None, None, None, never).is_err());
+        assert!(start_timer(&f.keel, None, None, None, None, never).is_err());
         assert!(control("resume").is_err());
         control("pause").unwrap();
         assert!(control("pause").is_err());
@@ -1229,6 +1456,50 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_says_what_would_happen_and_writes_nothing() {
+        let f = Folder::new("plan");
+        let list: Vec<Action> = serde_json::from_value(json!([
+            { "action": "set_habit_done", "habit": "gym", "done": true },
+            { "action": "add_task", "text": "Lab", "bucket": "school", "due": "today" },
+            { "action": "edit_task", "task": "report", "new_bucket": "school" },
+            { "action": "add_to_counter", "counter": "water", "amount": -2 },
+            { "action": "set_task_done", "task": "ess", "done": true },
+            { "action": "set_task_done", "task": "Lab", "done": true },
+            { "action": "log_time", "minutes": 1, "label": "Notes" },
+            { "action": "start_timer", "bucket": "school" },
+            { "action": "control_timer", "command": "stop" },
+        ]))
+        .unwrap();
+        let before = (f.read("tasks.md"), f.read("tasks/School.md"));
+        let plan = plan(&f.keel, &list).unwrap();
+        let text: Vec<&str> = plan.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(text[0], "Tick Gym");
+        assert_eq!(
+            text[1],
+            format!("Add \"Lab\" to School, due {}", day(keel_fs::today()))
+        );
+        assert_eq!(text[2], "Move \"Report\" in Work/School to School");
+        assert_eq!(text[3], "Take 2 glasses from Water");
+        assert!(text[4].contains("More than one"), "{}", text[4]);
+        // A later change can't build on an earlier one: the task is not there yet.
+        assert!(text[5].starts_with("No open task"), "{}", text[5]);
+        assert_eq!(text[6], "Log 1 minutes for \"Notes\"");
+        assert_eq!(text[7], "Start a session in School, counting up");
+        assert_eq!(text[8], "No session is running.");
+        let problems: Vec<bool> = plan.iter().map(|p| p.problem).collect();
+        assert_eq!(
+            problems,
+            [false, false, false, false, true, true, false, false, true]
+        );
+        assert_eq!((plan[2].together.len(), plan[2].files.len()), (2, 5));
+        assert!(!plan[7].undoable && plan[0].undoable);
+
+        assert_eq!(before, (f.read("tasks.md"), f.read("tasks/School.md")));
+        assert!(!f.dir.join("vault/daily").exists());
+        assert!(f.keel.settings.lock().unwrap().current_bucket.is_none());
+    }
+
+    #[test]
     fn today_is_reported_and_a_newer_folder_can_only_be_read() {
         let f = Folder::new("today");
         fs::write(
@@ -1236,7 +1507,7 @@ mod tests {
             "---\nformat_version: 9\n---\n",
         )
         .unwrap();
-        let answer = perform(&f.keel, Action::GetToday {}).unwrap();
+        let answer = perform(&f.keel, Action::GetToday {}, None).unwrap();
         let data = answer.data.unwrap();
         assert_eq!(data["habits"][0], json!({ "name": "Gym", "done": false }));
         assert_eq!(data["tasks"].as_array().unwrap().len(), 3);

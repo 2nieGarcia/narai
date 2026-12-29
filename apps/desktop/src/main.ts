@@ -43,6 +43,14 @@ void listen<{ text: string }>("assistant-did", (e) => {
   did = [...did, e.payload.text].slice(-5);
   toast({ kind: "info", title: "Assistant", body: did.join("\n"), key: "assistant" });
 });
+// What the prompt box applied, with its one Undo.
+void listen<{ id: number; title: string; undo: boolean }>("prompt-did", (e) => {
+  const { id, title, undo } = e.payload;
+  const back = (): void => void invoke<string>("prompt_undo", { id }).then(
+    (said) => toast({ kind: "info", title: said, key: "prompt" }),
+    (error) => toast({ kind: "err", title: String(error) }));
+  toast({ kind: "ok", title, key: "prompt", undo: undo ? back : undefined });
+});
 // shortcut: no file watcher; the view can be up to 60 s stale, writes stay correct regardless.
 setInterval(() => document.visibilityState === "visible" && refresh(), 60_000);
 

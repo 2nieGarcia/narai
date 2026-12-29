@@ -208,7 +208,7 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   later open is instant. The first close says so once in a notification, and Settings can make the
   close button quit instead. Every way of quitting goes through `quit_narai`, which logs a running
   lock-in first.
-- **One request goes over the network, and only on click.** No telemetry, no background or
+- **The update check goes over the network only on click.** No telemetry, no background or
   startup check. The **Check for updates** button in Settings sends one HTTPS
   `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with
   `User-Agent: Narai/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
@@ -225,7 +225,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   start (issue #86).
 - **The logo follows the date.** From December 1 to January 7 the taskbar button and the tray icon wear
   snow (`set_logo`, checked every hour). The exe, the installer and shortcuts keep the everyday one.
-- **Calendar feeds are the other network use.** Narai fetches only the iCal URLs the user adds, over
+- **The prompt box is the third network use, off by default** (below).
+- **Calendar feeds are another.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
 
@@ -285,6 +286,24 @@ running timer and would not refresh the screen. A local HTTP server would be a n
 web pages can reach. It is off by default, and nothing else depends on it. `mcp.rs` is the protocol,
 `bridge*.rs` the transport (all its unsafe code is in `bridge_windows.rs`), `assistants.rs` joins
 them to the app. No new dependency.
+
+### The prompt box proposes, the user applies
+
+A sentence goes to a model the user chose: Claude Code or OpenCode already on the PC, or Anthropic's
+API with the user's key. No model ships with Narai and no server of Narai's exists, so this is the
+only way to read free text without either. Decisions:
+
+- **The reply is only a list of [actions](ACTIONS.md)** (`prompt.rs`, strict), planned by the code
+  that performs them, without writing (`actions::plan`). The window gets the lines and an id; Rust
+  keeps the list, plans it again on apply and shows it again if a line reads differently. Text in the
+  vault can steer a model, so the list on screen is the protection, and nothing can be deleted.
+- **The installed program gets no tools** and runs in an empty folder of Narai's own (`ask.rs`).
+  The prompt goes in on stdin, never as an argument, because an npm `.cmd` goes through cmd.exe.
+  One request at a time, 60 s, 1 MiB, and Cancel ends the process and its children (a job object).
+- **The API key is in the Windows Credential Manager only.** It never returns to the screen. Linux
+  has no such choice yet, to avoid a new dependency.
+- **One Undo for the list** (`keel_fs::keep`): the bytes of each file before, put back only where
+  the file still holds what the list wrote. The two files of a move go back together or not at all.
 
 ## Roadmap
 

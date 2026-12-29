@@ -251,3 +251,12 @@ html[data-win="count"] .w { position: fixed; right: 4px; bottom: 4px; max-width:
 @container (max-aspect-ratio: 13/10) { [data-style="ink"] .w-in { --clock: min(22cqw, 30cqh); } }
 
 @media (prefers-reduced-motion: reduce) { .w *, #cp-n.pulse { transition: none; } #cp-n.pulse { animation: none; } }
+
+/* ---------- Prompt box: quick add's card, with the list it understood ---------- */
+.pb-body { max-height: 230px; overflow: auto; overflow-wrap: anywhere; }
+.pb-body ul { margin: 0; padding-left: 18px; }
+.pb-body li { padding: 2px 0; }
+.pb-note { color: var(--muted); font-size: 13px; }
+.pb-bad { color: var(--warn); }
+.pb-acts { display: flex; gap: 8px; padding-top: 8px; }
+.pb-acts:empty { display: none; }

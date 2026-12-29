@@ -133,6 +133,29 @@ There are no streak counters. A number that resets to zero is the mechanism that
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
 disappears the moment you're back.
 
+## Prompt box
+
+Type "gym done, read 30 minutes, essay due Friday" and Narai lists the changes it understood. It is
+off until you turn it on.
+
+1. Open Settings, **Assistants**, and choose who reads it under **Prompt box**:
+   - **Claude Code** or **OpenCode**, if installed and signed in on this PC. Narai starts it with every
+     tool off and never sees your sign-in. OpenCode uses its default model: your own OpenCode settings
+     are not read.
+   - **Anthropic API key** (Windows): paste a key. It is kept in the Windows Credential Manager. Your
+     Anthropic account is billed for each use.
+2. Press **Ctrl+Alt+A** in any app (change it in Settings, **Shortcuts**), or pick **Prompt box** in
+   the tray menu.
+3. Type, press Enter, read the list, press Enter again to apply. Nothing is written before that.
+   **Undo** takes the whole list back. It cannot take back starting, pausing or stopping the timer,
+   and it leaves alone any file that changed since.
+
+If a part is unclear, the box asks. A sentence that adds a task and then changes it ("add essay and
+tick it") can't be done in one go. It cannot delete anything.
+
+Your sentence and today's list (tasks, habits, counters) go to the one you chose, using your account
+there.
+
 ## Assistants
 
 An assistant on this PC, such as Claude Code or OpenCode, can read today's list and change your

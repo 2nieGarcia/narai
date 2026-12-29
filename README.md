@@ -60,10 +60,12 @@ was called up to 0.5.0.
 
 ## Privacy
 
-Narai has no account, no server and no telemetry. It goes online for two things only:
+Narai has no account, no server and no telemetry. It goes online only for what you ask of it:
 
 - **Check for updates** asks GitHub for the latest version number, and only when you click it.
 - **Calendar feeds** are fetched from the addresses you add yourself.
+- **The prompt box**, off until you choose who reads it, sends your sentence and today's list (tasks,
+  habits, counters) to Claude Code, OpenCode or Anthropic, using your account there.
 
 If you turn on assistants, what an assistant reads goes to the company behind it. Narai itself only
 talks to programs on your PC and opens no network port.

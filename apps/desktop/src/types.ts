@@ -121,6 +121,9 @@ export interface Prefs {
   pause_on_drift: boolean;
   close_quits: boolean;
   assistants: boolean;
+  /** Who reads the prompt box: "off" | "claude" | "opencode" | "api" | "test". */
+  prompt_provider: string;
+  shortcut_prompt: string;
   timer_mode: "up" | "down";
   default_length: number;
   daily_goal_hours: number;

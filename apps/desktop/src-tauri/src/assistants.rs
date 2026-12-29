@@ -3,7 +3,7 @@
 
 use std::io::{Write, stdin, stdout};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -85,6 +85,14 @@ pub fn stdio(identifier: &str) {
     }
 }
 
+impl Assistants {
+    /// Held while an assistant or the prompt box changes things, so the two never interleave.
+    pub fn turn(&self) -> MutexGuard<'_, ()> {
+        // A panic in one call must not stop the next.
+        self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 fn listen(app: &AppHandle) -> std::io::Result<bridge::Listener> {
     let config = app.path().app_config_dir().map_err(std::io::Error::other)?;
     let addresses = bridge::addresses(&app.config().identifier, &config)?;
@@ -119,8 +127,7 @@ pub fn apply(app: &AppHandle) {
 
 fn call(app: &AppHandle, arguments: Value) -> Result<Answer, String> {
     let state = app.state::<Assistants>();
-    // A panic in one call must not stop the next.
-    let _one = state.busy.lock().unwrap_or_else(PoisonError::into_inner);
+    let _one = state.turn();
     // Checked on every call: a connection can outlive the switch.
     if !app.state::<Keel>().settings.lock().unwrap().assistants {
         return Err(OFF.into());

@@ -6,11 +6,13 @@
 //! copies surfaced and never touched, and no file held open longer than one read or write.
 
 mod bucket_ops;
+mod kept;
 mod links;
 
 pub use bucket_ops::{
     MoveError, create_file, delete_bucket, move_task, move_task_at, rename_bucket,
 };
+pub use kept::{Kept, keep};
 pub use links::{LINKED_FILE, Link, LinkState, clashes, link_state, load_links};
 
 use std::collections::BTreeSet;
@@ -18,8 +20,8 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -366,6 +368,13 @@ fn walk_buckets(
     }
 }
 
+// A shortcut, the timer and the screen can save at the same moment: one at a time, or a check
+// and its rename could straddle another thread's write.
+fn one_writer() -> MutexGuard<'static, ()> {
+    static ONE_WRITER: Mutex<()> = Mutex::new(());
+    ONE_WRITER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Apply `intent` to the file at `path` and save the result. Returns whether anything was written.
 ///
 /// `initial` is the content to start from when the file does not exist yet; it is only written if
@@ -377,10 +386,7 @@ pub fn edit(
     initial: Option<&str>,
     mut intent: impl FnMut(&str) -> EditResult,
 ) -> Result<bool, Error> {
-    // A shortcut, the timer and the screen can save at the same moment: one at a time, or the check
-    // below and the rename could straddle another thread's write.
-    static ONE_WRITER: Mutex<()> = Mutex::new(());
-    let _guard = ONE_WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = one_writer();
     for _ in 0..MAX_ATTEMPTS {
         let before = read_bytes(path)?;
         let text = match &before {

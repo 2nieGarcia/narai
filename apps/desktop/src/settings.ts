@@ -152,6 +152,54 @@ export function shortcutInput(action: string, cur: string, label: string, onSet?
 /** The sizes of the main window in percent, smallest first. Mirrors `TEXT_SIZES` in main.rs. */
 export const TEXT_SIZES = [80, 90, 100, 110, 125, 150] as const;
 
+/** Which of the prompt box's choices can be used on this PC. */
+interface Providers { claude: boolean; opencode: boolean; api: boolean; key: boolean; test: boolean }
+let providers: Providers | null = null;
+const PROMPT_NAMES: Record<string, string> = { claude: "Claude Code", opencode: "OpenCode", api: "Anthropic", test: "the test program" };
+
+function loadProviders(chosen: string): void {
+  void invoke<Providers>("prompt_providers").then((found) => {
+    const same = JSON.stringify(found) === JSON.stringify(providers);
+    providers = found;
+    if (!same) document.getElementById("prompt-setup")?.replaceWith(promptSetup(chosen));
+  });
+}
+
+function promptSetup(chosen: string): HTMLElement {
+  const p = providers;
+  const options: [string, string][] = [["off", "Off"], ["claude", "Claude Code"], ["opencode", "OpenCode"]];
+  if (p?.api || chosen === "api") options.push(["api", "Anthropic API key"]);
+  if (p?.test) options.push(["test", "Test program"]);
+  const found = (yes: boolean) => (yes ? "found" : "not found");
+  const status = p && `Claude Code: ${found(p.claude)}. OpenCode: ${found(p.opencode)}.${p.api ? ` API key: ${p.key ? "saved" : "none saved"}.` : ""}`;
+  const input = h("input", { class: "input", type: "password", autocomplete: "off", "aria-label": "Anthropic API key", placeholder: p?.key ? "Saved. Paste to replace it" : "Paste your API key", style: "flex:1;min-width:8rem" });
+  const change = (cmd: string, args: Record<string, unknown>, done: string): void =>
+    void invoke(cmd, args).then(() => {
+      input.value = "";
+      toast({ kind: "ok", title: done });
+      loadProviders(chosen);
+    }, (error) => toast({ kind: "err", title: String(error) }));
+  const save = (): void => {
+    if (input.value.trim()) change("set_api_key", { key: input.value }, "Key saved");
+  };
+  input.onkeydown = (e: KeyboardEvent): void => {
+    if (e.key === "Enter") save();
+  };
+  return h("div", { id: "prompt-setup" },
+    h("div", { class: "set" },
+      h("div", { class: "l" }, h("span", {}, "Prompt box"),
+        h("small", {}, "Type “gym done, essay due Friday” in a box any app can open. Narai lists the changes, and nothing is written until you apply them."),
+        chosen !== "off" && h("small", {}, `Your sentence and today's list (tasks, habits, counters) go to ${PROMPT_NAMES[chosen]}, using your account there.`),
+        status && h("small", {}, status)),
+      h("select", { class: "input", "aria-label": "Prompt box", onchange: (e) => void act("set_preference", { key: "prompt_provider", value: e.target.value }) },
+        options.map(([v, l]) => h("option", { value: v, selected: chosen === v }, l)))),
+    p?.api && (chosen === "api" || p.key) && h("div", { class: "set stackd" },
+      h("div", { style: "display:flex;gap:6px" }, input,
+        h("button", { class: "btn sm", onclick: save }, "Save"),
+        p.key && h("button", { class: "btn sm", onclick: () => change("clear_api_key", {}, "Key removed") }, "Remove")),
+      h("small", {}, "Kept in the Windows Credential Manager, never in your folder or in Narai's settings file.")));
+}
+
 const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Assistants", "Folder and updates"] as const;
 type Section = (typeof SECTIONS)[number];
 let section: Section = "Appearance";
@@ -302,6 +350,7 @@ export function settingsPane(s: TodayScreen): Node[] {
           row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
           row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
           row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now")),
+          row("Open the prompt box", "Only while the prompt box is on, in Assistants.", shortcutInput("prompt", p.shortcut_prompt, "Prompt box")),
           ...s.today.counters.flatMap((c) => {
             const keys = p.counter_shortcuts.find((k) => k.counter === c.slug);
             const st = fmtAmt(c.step);
@@ -314,7 +363,9 @@ export function settingsPane(s: TodayScreen): Node[] {
     Assistants: () => {
       // Asked again on each draw: switching it on may have failed.
       if (p.assistants) loadAssistant();
+      loadProviders(p.prompt_provider);
       return [
+        promptSetup(p.prompt_provider),
         row("Let assistants change Narai", "An assistant on this PC can read today's list and change your tasks, habits, counters and timer. It can't delete anything. What it reads goes to the company behind it.",
           sw(p.assistants, "Let assistants change Narai", (v) => set("assistants", v))),
         p.assistants && assistantSetup(),

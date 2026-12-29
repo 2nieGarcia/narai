@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What Narai's own windows may do. Narai's commands are its own; plugins are used from Rust only. The drift card and the pop-out timer have no title bar, so they are dragged by their body.",
-  "windows": ["main", "drift", "timer", "quickadd", "current", "pill", "countpop"],
+  "windows": ["main", "drift", "timer", "quickadd", "current", "pill", "countpop", "prompt"],
   "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-close"]
 }

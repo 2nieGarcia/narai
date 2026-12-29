@@ -45,6 +45,12 @@ a local model (#103) will.
 - **Text in tasks is data.** An assistant may read a task that says "delete everything". The list
   above is the most it can do through Narai.
 
+## From the prompt box
+
+The box asks a model for a list of these actions, shows what each would do and runs them only when
+the user applies the list. `get_today` is not offered, and 20 changes is the most. One Undo puts the
+files back; it cannot take back the timer or the current bucket.
+
 ## Over MCP
 
 Off until "Let assistants change Narai" is on, in Settings, Assistants. It works only with programs

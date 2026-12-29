@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod ask;
 mod assistants;
 mod breakdown;
 mod bridge;
@@ -12,6 +13,8 @@ mod focus;
 mod goals;
 mod mcp;
 mod popout;
+mod prompt;
+mod prompting;
 mod update;
 
 use std::cell::Cell;
@@ -167,6 +170,10 @@ struct Settings {
     close_hint_shown: bool,
     /// Let assistants on this PC read today and change things, through `narai --mcp` (#101).
     assistants: bool,
+    /// Who reads the prompt box: one of `prompting::PROVIDERS` (#102). The API key is not here.
+    prompt_provider: String,
+    /// System-wide shortcut that opens the prompt box, registered while a provider is chosen.
+    shortcut_prompt: String,
     /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
     shortcut_timer: String,
     /// System-wide shortcut that pauses or resumes the running lock-in. Empty = off.
@@ -602,6 +609,8 @@ impl Default for Settings {
             close_quits: false,
             close_hint_shown: false,
             assistants: false,
+            prompt_provider: "off".into(),
+            shortcut_prompt: "Ctrl+Alt+A".into(),
             shortcut_timer: "Ctrl+Alt+K".into(),
             shortcut_pause: "Ctrl+Alt+P".into(),
             shortcut_quickadd: "Ctrl+Alt+N".into(),
@@ -1809,6 +1818,7 @@ fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String
         "pause" => Some(&mut s.shortcut_pause),
         "quickadd" => Some(&mut s.shortcut_quickadd),
         "now" => Some(&mut s.shortcut_now),
+        "prompt" => Some(&mut s.shortcut_prompt),
         _ => {
             let (add, slug) = match (
                 action.strip_prefix("counter+:"),
@@ -1836,7 +1846,7 @@ fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String
 
 /// Every shortcut action there is, counters included.
 fn all_actions(s: &Settings) -> Vec<String> {
-    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now"]
+    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now", "prompt"]
         .map(String::from)
         .into();
     for k in &s.counter_shortcuts {
@@ -2944,6 +2954,7 @@ async fn pill_close(app: AppHandle) {
 }
 
 const QUICKADD: &str = "quickadd";
+const PROMPT: &str = "prompt";
 const DRIFT: &str = "drift";
 
 /// Quick-add window size in logical pixels: the card at the bottom, and room above it for the suggestions.
@@ -2953,16 +2964,30 @@ const QUICKADD_SIZE: (f64, f64) = (440.0, 420.0);
 /// Async on purpose: a sync window build deadlocks on Windows.
 #[tauri::command]
 async fn quickadd_open(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(QUICKADD) {
+    popup_open(&app, QUICKADD, "quickadd.html", "Quick add")
+}
+
+/// The prompt box, in the same place and way as quick add. Async for the same reason.
+async fn prompt_open(app: AppHandle) -> Result<(), String> {
+    let off = app.state::<Keel>().settings.lock().unwrap().prompt_provider == "off";
+    if off {
+        return Ok(());
+    }
+    popup_open(&app, PROMPT, "prompt.html", "Prompt box")
+}
+
+/// Call from async code only: a window build in a sync command deadlocks.
+fn popup_open(app: &AppHandle, label: &'static str, page: &str, title: &str) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(label) {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let Some(_opening) = Opening::claim(QUICKADD) else {
+    let Some(_opening) = Opening::claim(label) else {
         return Ok(());
     };
     let (w, h) = QUICKADD_SIZE;
-    let window = WebviewWindowBuilder::new(&app, QUICKADD, WebviewUrl::App("quickadd.html".into()))
-        .title("Quick add")
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(title)
         .inner_size(w, h)
         .decorations(false)
         .transparent(true)
@@ -3480,6 +3505,17 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.assistants = on)?;
             assistants::apply(&app);
+        }
+        "prompt_provider" => {
+            let v = one_of(&value, prompting::PROVIDERS, "provider")?;
+            prompting::closed(&app);
+            if let Some(window) = app.get_webview_window(PROMPT) {
+                let _ = window.destroy();
+            }
+            keel.update(|s| s.prompt_provider = v)?;
+            let _ = app.global_shortcut().unregister_all();
+            report_shortcut_failures(&app, register_shortcuts(&app));
+            refresh_tray(&app);
         }
         "mode" | "painting" | "accent" | "motion" => {
             let v = match key.as_str() {
@@ -4011,12 +4047,28 @@ fn set_taskbar_icon(window: &WebviewWindow, png: &'static [u8]) {
     }
 }
 
-fn tray(app: &AppHandle) -> tauri::Result<()> {
+/// The tray menu; the prompt box is in it only while it is on.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, "open", "Open Narai", true, None::<&str>)?;
     let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quickadd", "Quick add task", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Narai", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &lock_in, &quick, &quit])?;
+    if app.state::<Keel>().settings.lock().unwrap().prompt_provider != "off" {
+        let ask = MenuItem::with_id(app, "prompt", "Prompt box", true, None::<&str>)?;
+        menu.insert(&ask, 3)?;
+    }
+    Ok(menu)
+}
+
+fn refresh_tray(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = tray_menu(app)?;
     TrayIconBuilder::with_id("main")
         .icon(tauri::include_image!("icons/tray.png"))
         .tooltip("Narai")
@@ -4039,6 +4091,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = quickadd_open(app).await;
+                });
+            }
+            "prompt" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = prompt_open(app).await;
                 });
             }
             "quit" => quit_narai(app),
@@ -4158,6 +4216,10 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
         keys.push((k.add.clone(), format!("counter+:{}", k.counter)));
         keys.push((k.remove.clone(), format!("counter-:{}", k.counter)));
     }
+    // Last, so keys already given to something else keep working.
+    if s.prompt_provider != "off" {
+        keys.push((s.shortcut_prompt.clone(), "prompt".into()));
+    }
     if s.counter_shortcuts
         .iter()
         .any(|k| !k.add.is_empty() || !k.remove.is_empty())
@@ -4207,6 +4269,13 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
                         Some(window) => drop(window.destroy()),
                         None => drop(tauri::async_runtime::spawn(async move {
                             let _ = quickadd_open(app).await;
+                        })),
+                    }
+                } else if action == "prompt" {
+                    match app.get_webview_window(PROMPT) {
+                        Some(window) => drop(window.destroy()),
+                        None => drop(tauri::async_runtime::spawn(async move {
+                            let _ = prompt_open(app).await;
                         })),
                     }
                 } else if action == "now" {
@@ -4321,6 +4390,7 @@ fn main() {
             app.manage(Keel::load(config_dir.join("settings.json")));
             drop_old_startup_entry();
             app.manage(assistants::Assistants::default());
+            app.manage(prompting::Prompts::default());
             assistants::apply(app.handle());
             // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
             let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
@@ -4374,6 +4444,9 @@ fn main() {
                         close_hint(app);
                     }
                 }
+            }
+            if window.label() == PROMPT && matches!(event, WindowEvent::Destroyed) {
+                prompting::closed(window.app_handle());
             }
             if matches!(event, WindowEvent::Moved(_))
                 && (window.label() == PILL || window.label() == CURRENT)
@@ -4474,7 +4547,15 @@ fn main() {
             calendar_today,
             check_updates,
             download_update,
-            assistants::assistant_setup
+            assistants::assistant_setup,
+            prompting::prompt_ask,
+            prompting::prompt_cancel,
+            prompting::prompt_apply,
+            prompting::prompt_undo,
+            prompting::prompt_providers,
+            prompting::set_api_key,
+            prompting::clear_api_key,
+            prompting::has_api_key
         ])
         .run(context)
         .expect("Narai failed to start");
@@ -4547,7 +4628,7 @@ mod tests {
         assert_eq!(s.counter_shortcuts[0].remove, "Ctrl+Alt+E");
         assert!(shortcut_slot(&mut s, "nope").is_none());
         let all = all_actions(&s);
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 7);
         assert!(all.contains(&"counter-:water".to_string()));
     }
 

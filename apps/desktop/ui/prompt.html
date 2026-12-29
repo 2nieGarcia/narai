@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="skin" data-win="quick">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prompt box</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="windows.css" />
+    <script type="module" src="js/prompt.js"></script>
+  </head>
+  <body>
+    <main class="w w-quick">
+      <canvas class="w-bg" aria-hidden="true"></canvas>
+      <div class="w-in">
+        <div class="w-top qa-field">
+          <input id="text" type="text" autocomplete="off" spellcheck="true" maxlength="2000"
+            aria-label="What changed?" placeholder="gym done, essay due Friday" />
+        </div>
+        <div class="w-low">
+          <div id="body" class="pb-body" aria-live="polite"></div>
+          <div id="acts" class="pb-acts"></div>
+          <p id="keys" class="w-keys"></p>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
