@@ -92,6 +92,16 @@ struct LinkedFolder {
     folder: PathBuf,
 }
 
+/// The list a session of today was on: the daily note does not say, and editing the session has to
+/// move the minutes it counted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct SessionBucket {
+    date: String,
+    start: String,
+    label: Option<String>,
+    bucket: String,
+}
+
 /// Device-specific state: lives in the OS app-config folder, never in the vault (spec section 2).
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -192,6 +202,8 @@ struct Settings {
     running_session: Option<WaitingSession>,
     /// Sessions a crash cut off, until the user logs them or throws them away.
     interrupted_sessions: Vec<WaitingSession>,
+    /// The lists of today's logged sessions.
+    session_buckets: Vec<SessionBucket>,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -624,6 +636,7 @@ impl Default for Settings {
             waiting_sessions: Vec::new(),
             running_session: None,
             interrupted_sessions: Vec::new(),
+            session_buckets: Vec::new(),
             week_start: "mon".into(),
             day_start: 0,
             first_paint: false,
@@ -1429,6 +1442,9 @@ fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
                 .chain(&mut s.running_session);
             for w in sessions {
                 w.bucket = w.bucket.as_deref().map(moved);
+            }
+            for w in &mut s.session_buckets {
+                w.bucket = moved(&w.bucket);
             }
         })?;
         goals::follow_rename(&vault, &snapshot.vault.habits, &from, &to)?;
@@ -3144,35 +3160,84 @@ async fn focus_discard(app: AppHandle) -> Result<Screen, String> {
 }
 
 /// Apply `change` to the session the view showed, in today's file only (past days are read-only,
-/// spec section 4).
+/// spec section 4). `becomes` is its length and label afterwards, None when it is deleted: the
+/// habits it counted for move with it, in the same write.
 fn edit_session(
     keel: &Keel,
     line: usize,
     minutes: u32,
     label: Option<&str>,
+    becomes: Option<(u32, Option<String>)>,
     change: impl Fn(&str, usize) -> EditResult,
 ) -> Result<(), String> {
-    let (vault, _) = writable_vault(keel)?;
-    let path = vault.join("daily").join(format!("{}.md", keel_fs::today()));
-    let mut gone = false;
+    let (vault, snapshot) = writable_vault(keel)?;
+    let today = keel_fs::today();
+    let path = vault.join("daily").join(format!("{today}.md"));
+    let delta = i64::from(becomes.as_ref().map_or(0, |b| b.0)) - i64::from(minutes);
+    let (mut gone, mut counted, mut names) = (false, None, Vec::new());
     keel_fs::edit(&path, None, |file| {
-        match edits::locate_focus(file, line, minutes, label) {
-            Some(i) => change(file, i),
-            None => {
-                gone = true;
-                EditResult {
-                    text: file.to_string(),
-                    changed: false,
-                }
-            }
+        (gone, counted, names) = (false, None, Vec::new());
+        let unchanged = || EditResult {
+            text: file.to_string(),
+            changed: false,
+        };
+        let Some(i) = edits::locate_focus(file, line, minutes, label) else {
+            gone = true;
+            return unchanged();
+        };
+        let edited = change(file, i);
+        if !edited.changed && delta != 0 {
+            return edited;
+        }
+        let focus = parse_daily(file, today).focus;
+        let Some(entry) = focus.into_iter().find(|e| e.line_index == i) else {
+            return edited;
+        };
+        let remembered = keel.settings.lock().unwrap().session_buckets.clone();
+        counted = remembered.into_iter().find(|w| {
+            w.date == today.to_string()
+                && Some(&w.start) == entry.start.as_ref()
+                && w.label == entry.label
+        });
+        let Some(was) = &counted else {
+            return edited;
+        };
+        let (next, reached) = keel_core::goals::add_minutes(
+            &edited.text,
+            today,
+            Some(&was.bucket),
+            delta,
+            &snapshot.vault.habits,
+            &snapshot.vault.counters,
+        );
+        names = reached;
+        EditResult {
+            changed: edited.changed || next.changed,
+            ..next
         }
     })
     .map_err(|e| e.to_string())?;
     if gone {
-        Err(FOCUS_MOVED.into())
-    } else {
-        Ok(())
+        return Err(FOCUS_MOVED.into());
     }
+    goals::queue(keel, &snapshot.vault.habits, today, names);
+    if let Some(was) = counted {
+        // The note is written; a failed save here only loses the link for a later edit.
+        let _ = keel.update(|s| match becomes {
+            None => s.session_buckets.retain(|w| *w != was),
+            Some((_, label)) => {
+                let now = SessionBucket {
+                    label: focus::clean_label(label),
+                    ..was
+                };
+                // The old label's entry stays: Undo in the prompt box puts that line back.
+                if !s.session_buckets.contains(&now) {
+                    s.session_buckets.push(now);
+                }
+            }
+        });
+    }
+    Ok(())
 }
 
 /// The longest a session may be made, when `new` would end it after `now`. Shortening always works.
@@ -3194,6 +3259,7 @@ fn edit_focus(
     new_label: Option<String>,
 ) -> Result<Screen, String> {
     change_focus(&keel, line, minutes, label, start, new_minutes, new_label)?;
+    goals::announce(&app);
     Ok(build_screen(&app, &keel))
 }
 
@@ -3215,7 +3281,8 @@ fn change_focus(
         );
     }
     let refused = Cell::new(None);
-    edit_session(keel, line, minutes, label.as_deref(), |file, i| {
+    let becomes = Some((new_minutes, new_label.clone()));
+    edit_session(keel, line, minutes, label.as_deref(), becomes, |file, i| {
         // The start is read from the line itself: the page's copy is not to be trusted.
         let start = parse_daily(file, keel_fs::today())
             .focus
@@ -3249,8 +3316,19 @@ fn delete_focus(
     minutes: u32,
     label: Option<String>,
 ) -> Result<Screen, String> {
-    edit_session(&keel, line, minutes, label.as_deref(), edits::remove_focus)?;
+    drop_focus(&keel, line, minutes, label)?;
     Ok(build_screen(&app, &keel))
+}
+
+fn drop_focus(keel: &Keel, line: usize, minutes: u32, label: Option<String>) -> Result<(), String> {
+    edit_session(
+        keel,
+        line,
+        minutes,
+        label.as_deref(),
+        None,
+        edits::remove_focus,
+    )
 }
 
 /// Windows can drop a window's topmost flag (hide/show, another topmost window closing), so
@@ -3433,7 +3511,7 @@ fn log_focus(keel: &Keel, session: &WaitingSession) -> Result<(), String> {
             &logged.text,
             day,
             session.bucket.as_deref(),
-            session.minutes,
+            i64::from(session.minutes),
             habits,
             &snapshot.vault.counters,
         );
@@ -3445,7 +3523,31 @@ fn log_focus(keel: &Keel, session: &WaitingSession) -> Result<(), String> {
     })
     .map_err(|e| e.to_string())?;
     goals::queue(keel, habits, day, names);
+    remember_bucket(keel, session);
     Ok(())
+}
+
+/// Keep which list today's session was on. Earlier days can't be edited, so theirs are dropped.
+fn remember_bucket(keel: &Keel, session: &WaitingSession) {
+    let today = keel_fs::today().to_string();
+    let (Some(start), Some(bucket)) = (&session.start, &session.bucket) else {
+        return;
+    };
+    if session.date != today {
+        return;
+    }
+    let entry = SessionBucket {
+        date: today,
+        start: start.clone(),
+        label: session.label.clone(),
+        bucket: bucket.clone(),
+    };
+    // Logged either way.
+    let _ = keel.update(|s| {
+        s.session_buckets
+            .retain(|w| w.date == entry.date && *w != entry);
+        s.session_buckets.push(entry);
+    });
 }
 
 /// Change one preference. Values come from the page, so each is checked here before it is saved.
@@ -5060,6 +5162,142 @@ mod tests {
             }]
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn editing_or_deleting_a_session_moves_the_minutes_it_counted() {
+        let dir = temp_root("recount");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        for (slug, name, target, bucket) in [
+            ("study", "Study", 45, "School"),
+            ("math", "Math", 20, "School/Math"),
+        ] {
+            let text = format!(
+                "---\ntype: habit\nname: {name}\ntarget: {target}\nbucket: {bucket}\n---\n"
+            );
+            fs::write(vault.join(format!("habits/{slug}.md")), text).unwrap();
+        }
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let today = keel_fs::today();
+        let path = vault.join(format!("daily/{today}.md"));
+        let note = || fs::read_to_string(&path).unwrap();
+        let has = |study: u32, math: u32| {
+            let n = note();
+            assert!(n.contains(&format!("- Study: {study} min\n")), "{n}");
+            assert!(n.contains(&format!("- Math: {math} min\n")), "{n}");
+        };
+        let on = |start: &str, minutes, bucket: &str| WaitingSession {
+            date: today.to_string(),
+            minutes,
+            label: Some("A".into()),
+            start: Some(start.into()),
+            bucket: Some(bucket.into()),
+        };
+        let find = |start: &str| {
+            parse_daily(&note(), today)
+                .focus
+                .into_iter()
+                .find(|e| e.start.as_deref() == Some(start))
+                .unwrap()
+        };
+        let edit = |start: &str, minutes, label: &str| {
+            let e = find(start);
+            change_focus(
+                &keel,
+                e.line_index,
+                e.minutes,
+                e.label,
+                e.start,
+                minutes,
+                Some(label.into()),
+            )
+        };
+        let delete = |start: &str| {
+            let e = find(start);
+            drop_focus(&keel, e.line_index, e.minutes, e.label).unwrap();
+        };
+
+        log_focus(&keel, &on("00:00", 15, "School/Math")).unwrap();
+        log_focus(&keel, &on("00:01", 10, "School")).unwrap();
+        has(25, 15);
+        assert!(!note().contains("[x]"));
+        keel.ticked.lock().unwrap().clear();
+
+        // Up: a raise can tick. The parent list's habit counts the nested one.
+        edit("00:00", 40, "A").unwrap();
+        has(50, 40);
+        assert!(note().contains("- [x] Study") && note().contains("- [x] Math"));
+        assert_eq!(keel.ticked.lock().unwrap().len(), 2);
+
+        // Down: ticks stay.
+        edit("00:00", 5, "A").unwrap();
+        has(15, 5);
+        assert!(note().contains("- [x] Math"));
+
+        // A note that can't be written leaves it, and what is remembered, as they were.
+        let before = (
+            note(),
+            keel.settings.lock().unwrap().session_buckets.clone(),
+        );
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&path, perms.clone()).unwrap();
+        assert!(edit("00:00", 4, "Z").is_err());
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&path, perms).unwrap();
+        let after = (
+            note(),
+            keel.settings.lock().unwrap().session_buckets.clone(),
+        );
+        assert_eq!(before, after);
+
+        // Relabelled, then deleted: only the other session with that start label is left.
+        edit("00:00", 5, "B").unwrap();
+        delete("00:00");
+        has(10, 0);
+
+        // Logged with no list: nothing is remembered, no habit moves.
+        log_focus(
+            &keel,
+            &WaitingSession {
+                bucket: None,
+                ..on("00:02", 8, "")
+            },
+        )
+        .unwrap();
+        edit("00:02", 30, "A").unwrap();
+        delete("00:02");
+        has(10, 0);
+        delete("00:01");
+        has(0, 0);
+    }
+
+    #[test]
+    fn a_session_is_logged_and_editable_when_the_settings_cannot_be_saved() {
+        let dir = temp_root("unsaved");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        // A folder where the new settings file would go.
+        fs::create_dir_all(dir.join("settings.json.tmp")).unwrap();
+        let session = WaitingSession {
+            date: keel_fs::today().to_string(),
+            minutes: 25,
+            label: None,
+            start: Some("00:00".into()),
+            bucket: Some("School".into()),
+        };
+        log_focus(&keel, &session).unwrap();
+        let note = vault.join(format!("daily/{}.md", session.date));
+        assert!(
+            fs::read_to_string(note)
+                .unwrap()
+                .contains("- 25m — 00:00\n")
+        );
     }
 
     #[test]

@@ -124,19 +124,20 @@ pub fn minutes_for<'h>(
     })
 }
 
-/// Add a session's minutes to the habits it counts for, and tick those it completes.
+/// Add a session's minutes (fewer than 0 takes them back) to the habits it counts for, and tick
+/// those it completes. A count stops at 0 and a tick is never removed.
 pub fn add_minutes(
     text: &str,
     date: NaiveDate,
     bucket: Option<&str>,
-    minutes: u32,
+    minutes: i64,
     habits: &[Habit],
     counters: &[Counter],
 ) -> (EditResult, Vec<String>) {
     let mut next = text.to_string();
     for habit in minutes_for(bucket, habits) {
         if let Some(c) = progress_counter(habit, counters) {
-            next = bump_counter(&next, &c, i64::from(minutes) * 1000).text;
+            next = bump_counter(&next, &c, minutes * 1000).text;
         }
     }
     let (ticked, names) = tick_reached(text, &next, date, habits, counters);
