@@ -36,6 +36,13 @@ void listen<string>("focus-error", (e) => {
   void fetchScreen();
 });
 void listen<string>("shortcut-failed", (e) => toast({ kind: "err", title: e.payload }));
+// One toast for a run of changes, listing the latest five.
+let did: string[] = [];
+void listen<{ text: string }>("assistant-did", (e) => {
+  if (!document.querySelector('.toast[data-key="assistant"], .pill.msg')) did = [];
+  did = [...did, e.payload.text].slice(-5);
+  toast({ kind: "info", title: "Assistant", body: did.join("\n"), key: "assistant" });
+});
 // shortcut: no file watcher; the view can be up to 60 s stale, writes stay correct regardless.
 setInterval(() => document.visibilityState === "visible" && refresh(), 60_000);
 

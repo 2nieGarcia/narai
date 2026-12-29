@@ -26,9 +26,9 @@ tauri-plugin-single-instance = "=2.5.4"
 # to GitHub when the user clicks "Check for updates".
 ureq = { version = "=3.4.3", default-features = false, features = ["rustls"] }
 
-# Read-only probes for lock-ins: whole-PC idle time and the front window's title.
+# Read-only probes for lock-ins (idle time, front window title), and the pipe of `narai --mcp`.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 # The same probes on Linux: idle time over D-Bus (zbus is already in the tree via the
 # notification and single-instance plugins), the front window's title over X11.

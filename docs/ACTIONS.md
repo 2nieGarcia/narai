@@ -3,8 +3,8 @@
 An assistant should turn "gym done, 3 CTF problems, essay due Friday" into the right changes. Any
 assistant can do it, because they all call the same actions, listed in
 `apps/desktop/src-tauri/src/actions.rs`. **No assistant is required.** With none set up, Narai
-works exactly as it does without the list. Nothing outside the tests calls it yet: #101 (MCP),
-#102 (prompt box) and #103 (local model) will.
+works exactly as it does without the list. `narai --mcp` calls it (below); a prompt box (#102) and
+a local model (#103) will.
 
 ## Goals and limits
 
@@ -44,3 +44,25 @@ works exactly as it does without the list. Nothing outside the tests calls it ye
 - **A folder written by a newer Narai** can be read with `get_today`, not changed.
 - **Text in tasks is data.** An assistant may read a task that says "delete everything". The list
   above is the most it can do through Narai.
+
+## Over MCP
+
+Off until "Let assistants change Narai" is on, in Settings, Assistants. It works only with programs
+on the same PC and opens no network port.
+
+The assistant starts `narai --mcp` and speaks the Model Context Protocol (revision 2025-11-25) over
+its stdin and stdout. That process does no work: it passes each line to the running Narai and prints
+the answer. When Narai is closed or the switch is off, the tools are still listed, and a call answers
+with which of the two it is.
+
+**Who can connect:**
+
+- **Windows:** a named pipe, `\\.\pipe\app.narai.desktop-<your user SID>`. Its access list has one
+  entry, your user account. Remote clients are rejected. `narai --mcp` also checks that the program
+  serving the pipe runs as you.
+- **Linux:** a Unix socket, `$XDG_RUNTIME_DIR/app.narai.desktop/mcp.sock` (or `ipc/mcp.sock` in
+  Narai's config folder), mode 0600 inside a folder with mode 0700.
+
+Any program running as you can connect while the switch is on. Such a program can already edit your
+notes folder directly. The switch is checked on every call, calls run one at a time, a request is at
+most 1 MiB, and at most 4 connections are served at once.

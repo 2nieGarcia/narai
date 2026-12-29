@@ -326,7 +326,7 @@ fn perform(keel: &Keel, action: Action) -> Result<Answer, String> {
 
 /// A typed field: one trimmed line, not empty, not huge.
 fn clean(text: &str, what: &str) -> Result<String, String> {
-    let line = text.replace("\r\n", " ").replace(['\r', '\n'], " ");
+    let line = text.replace("\r\n", " ").replace(char::is_control, " ");
     let line = line.trim();
     if line.is_empty() {
         return Err(format!("{what} can't be empty."));
@@ -1024,6 +1024,11 @@ mod tests {
         assert!(error.contains("\"Essay\" in Tasks"), "{error}");
         assert!(error.contains("\"Essay draft\" in School"), "{error}");
         assert_eq!(before, (f.read("tasks.md"), f.read("tasks/School.md")));
+    }
+
+    #[test]
+    fn control_characters_become_spaces() {
+        assert_eq!(clean("a\0b\r\nc\u{1b}d", "Text").unwrap(), "a b c d");
     }
 
     #[test]

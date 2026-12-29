@@ -83,6 +83,35 @@ function calendarsView(feeds: string[]): HTMLElement {
       h("button", { class: "btn sm", onclick: () => void act("calendar_remove", { url }) }, "Remove"))));
 }
 
+/** What to paste into an assistant, from Rust: it knows where this program is. */
+interface AssistantSetup { claude: string; opencode: string; error: string | null }
+let assistant: AssistantSetup | null = null;
+
+function loadAssistant(): void {
+  void invoke<AssistantSetup>("assistant_setup").then((setup) => {
+    const same = JSON.stringify(setup) === JSON.stringify(assistant);
+    assistant = setup;
+    if (!same) document.getElementById("assistant-setup")?.replaceWith(assistantSetup());
+  });
+}
+
+function copyBlock(label: string, text: string): HTMLElement {
+  return h("div", { class: "set stackd" },
+    h("div", { class: "l" }, h("span", {}, label)),
+    h("pre", { class: "copy-block", tabindex: "0" }, text),
+    h("div", {}, h("button", { class: "btn sm", "aria-label": `Copy for ${label}`, onclick: () => void navigator.clipboard.writeText(text).then(
+      () => toast({ kind: "ok", title: "Copied" }),
+      () => toast({ kind: "err", title: "Couldn't copy. Select the text and copy it yourself." })) }, "Copy")));
+}
+
+function assistantSetup(): HTMLElement {
+  return h("div", { id: "assistant-setup" }, assistant && [
+    assistant.error && h("p", { class: "copy-error", role: "alert" }, assistant.error),
+    copyBlock("Claude Code: run this once", assistant.claude),
+    copyBlock("OpenCode: add this to opencode.json", assistant.opencode),
+  ]);
+}
+
 /** Keys from a keydown as a global-shortcut string ("Ctrl+Alt+K", "Ctrl+Alt+Equal"), "mods" while only
  *  modifiers are down, or "plain" for a key that needs Ctrl, Alt or Win. The Rust side validates the key name. */
 function accelFrom(e: KeyboardEvent): string {
@@ -123,7 +152,7 @@ export function shortcutInput(action: string, cur: string, label: string, onSet?
 /** The sizes of the main window in percent, smallest first. Mirrors `TEXT_SIZES` in main.rs. */
 export const TEXT_SIZES = [80, 90, 100, 110, 125, 150] as const;
 
-const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Folder and updates"] as const;
+const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Assistants", "Folder and updates"] as const;
 type Section = (typeof SECTIONS)[number];
 let section: Section = "Appearance";
 
@@ -282,6 +311,15 @@ export function settingsPane(s: TodayScreen): Node[] {
             ];
           }),
     ],
+    Assistants: () => {
+      // Asked again on each draw: switching it on may have failed.
+      if (p.assistants) loadAssistant();
+      return [
+        row("Let assistants change Narai", "An assistant on this PC can read today's list and change your tasks, habits, counters and timer. It can't delete anything. What it reads goes to the company behind it.",
+          sw(p.assistants, "Let assistants change Narai", (v) => set("assistants", v))),
+        p.assistants && assistantSetup(),
+      ];
+    },
     "Folder and updates": () => [
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },

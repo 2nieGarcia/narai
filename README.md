@@ -27,6 +27,8 @@ plain text files in a folder you pick.
   folder is a public repository and you commit the file, anyone can read those tasks.
 - **Counters** for anything you count in a day, such as glasses of water or pages.
 - **Small windows** for the timer, your next tasks and quick add, in six styles you can match to your desktop.
+- **Your own assistant, if you want one.** Claude Code or OpenCode on the same PC can read today and
+  change your tasks, habits, counters and timer. Off until you [turn it on](docs/GUIDE.md#assistants).
 
 The [guide](docs/GUIDE.md) explains every part, and the [changelog](CHANGELOG.md) lists what is new.
 
@@ -62,6 +64,9 @@ Narai has no account, no server and no telemetry. It goes online for two things 
 
 - **Check for updates** asks GitHub for the latest version number, and only when you click it.
 - **Calendar feeds** are fetched from the addresses you add yourself.
+
+If you turn on assistants, what an assistant reads goes to the company behind it. Narai itself only
+talks to programs on your PC and opens no network port.
 
 To notice that you drifted, Narai reads the title of the window in front. It does that only during a
 session, and never saves or sends it.

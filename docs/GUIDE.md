@@ -133,6 +133,24 @@ There are no streak counters. A number that resets to zero is the mechanism that
 day into quitting. Instead, a single "don't miss twice" line appears after a missed day and
 disappears the moment you're back.
 
+## Assistants
+
+An assistant on this PC, such as Claude Code or OpenCode, can read today's list and change your
+tasks, habits, counters and timer. "Gym done, essay due Friday" becomes those two changes. It cannot
+delete anything. What it reads goes to the company behind it.
+
+1. Open Settings, **Assistants**, and turn on **Let assistants change Narai**.
+2. Copy what Narai shows for your assistant:
+   - **Claude Code:** run the `claude mcp add` command once in a terminal.
+   - **OpenCode:** add the block to `opencode.json` (in `~/.config/opencode/` for every project). The
+     block is for OpenCode 2. OpenCode 1 takes the `narai` entry directly under `mcp`, without
+     `servers`.
+3. Keep Narai running, and ask. A message appears in Narai for each change.
+
+It works only with programs on the same PC and opens no network port; a chat website cannot use it.
+If you move or reinstall Narai somewhere else, copy the command again. Turning the switch off stops
+it at once.
+
 ## What works on Linux
 
 It depends on the desktop:

@@ -87,10 +87,18 @@ export function toast(t: ToastOpts): void {
 
 // A sticky error must not hold back newer messages: the next one replaces it.
 function pillToast(t: PillItem): void {
-  pillQueue.push(t);
-  if (!pillBusy || !pillBusy.secs) nextPill();
+  // A keyed message replaces its older self, waiting or showing.
+  const same = t.key ? pillQueue.findIndex((q) => q.key === t.key) : -1;
+  if (same >= 0) pillQueue.splice(same, 1);
+  const replaces = !!t.key && pillBusy?.key === t.key;
+  if (replaces) pillQueue.unshift(t);
+  else pillQueue.push(t);
+  if (!pillBusy || !pillBusy.secs || replaces) nextPill();
 }
+/** Module-wide, so a replaced message's clock cannot end the new one. */
+let pillTimer: ReturnType<typeof setTimeout> | null = null;
 function nextPill(): void {
+  if (pillTimer) clearTimeout(pillTimer);
   const pill = document.querySelector<HTMLElement>(".pill");
   const t = pillQueue.shift();
   if (!pill || !t) {
@@ -101,9 +109,8 @@ function nextPill(): void {
   pillBusy = t;
   const msg = pill.querySelector<HTMLElement>(".pmsg");
   if (!msg) return;
-  let timer: ReturnType<typeof setTimeout> | null = null;
   const end = (): void => {
-    if (timer) clearTimeout(timer);
+    if (pillTimer) clearTimeout(pillTimer);
     pill.classList.remove("msg", "err");
     setTimeout(nextPill, 260);
   };
@@ -118,12 +125,12 @@ function nextPill(): void {
   msg.setAttribute("role", t.kind === "err" ? "alert" : "status");
   pill.classList.add("msg");
   pill.classList.toggle("err", t.kind === "err");
-  timer = t.secs ? setTimeout(end, t.secs * 1000) : null;
+  pillTimer = t.secs ? setTimeout(end, t.secs * 1000) : null;
   pill.onmouseenter = () => {
-    if (timer) clearTimeout(timer);
+    if (pillTimer) clearTimeout(pillTimer);
   };
   pill.onmouseleave = () => {
-    if (t.secs && pillBusy === t) timer = setTimeout(end, 1500);
+    if (t.secs && pillBusy === t) pillTimer = setTimeout(end, 1500);
   };
 }
 /** After a re-render the pill is a fresh node: show the message that was on it again. */

@@ -268,6 +268,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .toast .tt, .toast .tb { min-width: 0; overflow-wrap: anywhere; }
 .toast .tt { font-weight: 600; padding-top: 1px; }
 .toast .tb { grid-column: 2; color: var(--muted); font-size: 0.8125rem; }
+.toast[data-key="assistant"] .tb { white-space: pre-line; }
 .toast .ta { grid-column: 2; display: flex; gap: 0.375rem; margin-top: 0.375rem; }
 .toast .tx { grid-row: 1; grid-column: 3; }
 .toast .drain { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; animation: drain linear forwards; }
@@ -525,6 +526,8 @@ summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
 .tpl-chips button { height: 1.625rem; padding: 0 0.5625rem; border-radius: 4px; border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font-size: 0.75rem; }
 .tpl-chips button:hover { border-color: var(--accent); color: var(--accent-text); }
 .set code.path, code.path { font: 0.75rem var(--code); color: var(--muted); word-break: break-all; }
+pre.copy-block { margin: 0; font: 0.75rem var(--code); color: var(--muted); white-space: pre-wrap; word-break: break-all; user-select: text; }
+.copy-error { color: var(--bad); margin: 0; }
 
 /* ---------- Welcome / missing folder ---------- */
 .welcome { max-width: 35rem; margin: 0 auto; padding: 3rem 1rem; display: flex; flex-direction: column; gap: 0.875rem; }

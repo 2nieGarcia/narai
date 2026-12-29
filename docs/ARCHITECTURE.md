@@ -276,6 +276,16 @@ only the clock text updates every 250 ms. Motion level comes from `html[data-mot
 **Step suggestions are disabled in the screen** (issue #29): no button, no setting. `breakdown.rs`
 and its command stay in Rust so the feature can come back without a rewrite.
 
+### Assistants come in through a local pipe
+
+`narai --mcp` is a relay: MCP on stdin and stdout on one side, and on the other a named pipe (a Unix
+socket on Linux) to the running app, which does the work through the same code as the buttons
+([ACTIONS.md](ACTIONS.md)). A second process writing the files itself would not know about the
+running timer and would not refresh the screen. A local HTTP server would be a network port that
+web pages can reach. It is off by default, and nothing else depends on it. `mcp.rs` is the protocol,
+`bridge*.rs` the transport (all its unsafe code is in `bridge_windows.rs`), `assistants.rs` joins
+them to the app. No new dependency.
+
 ## Roadmap
 
 - **M0 — Format first.** Spec, fixtures, parser, round-trip tests. ✅

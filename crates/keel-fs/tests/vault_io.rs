@@ -483,3 +483,19 @@ fn edits_from_many_threads_all_land() {
     let text = fs::read_to_string(&path).unwrap();
     assert_eq!(text.matches("- [ ] task ").count(), 90);
 }
+
+/// A file with a NUL in it is refused from then on, so one must never be written.
+#[test]
+fn a_nul_character_is_refused_and_the_file_stays() {
+    let dir = TempDir::new();
+    dir.write("tasks.md", "# Tasks\n- [ ] Milk\n");
+    let path = dir.path("tasks.md");
+    let add = |text: &str| {
+        edit(&path, None, |t| {
+            append_task(t, text, None, DueFormat::default())
+        })
+    };
+    assert!(add("a\0b").is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Tasks\n- [ ] Milk\n");
+    assert!(add("Bread").unwrap());
+}

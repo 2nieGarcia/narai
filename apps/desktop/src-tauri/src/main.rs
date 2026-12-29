@@ -4,12 +4,13 @@
 // Release builds are a GUI app with no console window behind them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// Nothing calls it outside tests yet; #101 removes this.
-#[allow(dead_code)]
 mod actions;
+mod assistants;
 mod breakdown;
+mod bridge;
 mod focus;
 mod goals;
+mod mcp;
 mod popout;
 mod update;
 
@@ -164,6 +165,8 @@ struct Settings {
     close_quits: bool,
     /// The "still running in the tray" notice was shown once.
     close_hint_shown: bool,
+    /// Let assistants on this PC read today and change things, through `narai --mcp` (#101).
+    assistants: bool,
     /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
     shortcut_timer: String,
     /// System-wide shortcut that pauses or resumes the running lock-in. Empty = off.
@@ -598,6 +601,7 @@ impl Default for Settings {
             autostart: false,
             close_quits: false,
             close_hint_shown: false,
+            assistants: false,
             shortcut_timer: "Ctrl+Alt+K".into(),
             shortcut_pause: "Ctrl+Alt+P".into(),
             shortcut_quickadd: "Ctrl+Alt+N".into(),
@@ -3472,6 +3476,11 @@ fn set_preference(
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.close_quits = on)?
         }
+        "assistants" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.assistants = on)?;
+            assistants::apply(&app);
+        }
         "mode" | "painting" | "accent" | "motion" => {
             let v = match key.as_str() {
                 "mode" => one_of(&value, &MODES, "mode")?,
@@ -4286,6 +4295,12 @@ fn drop_old_startup_entry() {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    // Before the builder: the single-instance plugin would hand this off to the running app.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
+        assistants::stdio(&context.config().identifier);
+        return;
+    }
     tauri::Builder::default()
         // First, so a second launch (sign-in autostart plus a click on the shortcut) focuses
         // the running Narai instead of starting another.
@@ -4305,6 +4320,8 @@ fn main() {
             let _ = carry_over_settings(&config_dir);
             app.manage(Keel::load(config_dir.join("settings.json")));
             drop_old_startup_entry();
+            app.manage(assistants::Assistants::default());
+            assistants::apply(app.handle());
             // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
             let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
             if wanted || app.autolaunch().is_enabled().unwrap_or(false) {
@@ -4456,9 +4473,10 @@ fn main() {
             calendar_remove,
             calendar_today,
             check_updates,
-            download_update
+            download_update,
+            assistants::assistant_setup
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Narai failed to start");
 }
 

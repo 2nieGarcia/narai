@@ -443,6 +443,14 @@ fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Error> {
 /// Temp file in the same directory, flushed to disk, then renamed over the target, so a reader
 /// (or a sync client) only ever sees the old file or the new one, never half of one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    // `decode` would refuse this file from then on, and everything in it would be out of reach.
+    if bytes.contains(&0) {
+        let why = "the text holds a character that can't be saved";
+        return Err(io_error(
+            path,
+            io::Error::new(io::ErrorKind::InvalidInput, why),
+        ));
+    }
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(|e| io_error(path, e))?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
