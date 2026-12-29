@@ -359,6 +359,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none 
 .drop-line { position: relative; height: 2px; margin: 2px 0 2px 1.125rem; border-radius: 2px; background: var(--accent); list-style: none; pointer-events: none; }
 .drop-line::before { content: ""; position: absolute; left: -0.375rem; top: -3px; width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 2px solid var(--accent); background: var(--card); box-sizing: border-box; }
 .bcol .drop-line, .steps-dnd .drop-line { margin-left: 4px; }
+.drop-line.at-edge { position: fixed; z-index: 90; margin: 0; }
+.drop-line.at-edge.x { width: 2px; }
+.drop-line.at-edge.x::before { left: -3px; top: -0.25rem; }
 .bcol .dnd-list.over { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 body.dragging .bcol .dnd-list:empty { outline: 1px dashed var(--line-2); outline-offset: -2px; } /* no size change: a jump would move the target under the pointer */
 .drop-hot { background: var(--accent-soft) !important; color: var(--accent-text) !important; border-radius: 0.375rem; }

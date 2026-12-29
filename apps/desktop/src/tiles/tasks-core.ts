@@ -2,6 +2,7 @@
 // The UI parts live in tasks-parts.ts, tasks-views.ts and tasks.ts.
 import { act, announce, isWritable, once, render, saveUi, swapRender, today, ui, view } from "../app.js";
 import { addDays, iso, parseIso } from "../ui/fmt.js";
+import type { Where } from "../ui/drag.js";
 import { flipOnly } from "../ui/motion.js";
 import { dropToast, toast } from "../ui/toast.js";
 import type { Task, TodayScreen } from "../types.js";
@@ -70,8 +71,9 @@ export const args = (t: Task) => ({ line: t.line_index, rawText: t.raw_text, buc
 export const pretty = (p: string): string => (p ? p.replaceAll("/", " › ") : "Tasks");
 export const parentOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 /** The colour class of a bucket: everything inside a top-level bucket shares its colour. */
-export const hue = (p: string): string => (p ? `hue${1 + (S().today.buckets.filter((b) => !b.includes("/")).indexOf(p.split("/")[0] ?? "") % 5)}` : "hue0");
+export const hue = (p: string): string => (p ? `hue${1 + (siblingsOf("").sort().indexOf(p.split("/")[0] ?? "") % 5)}` : "hue0");
 export const leaf = (p: string): string => p.split("/").pop() ?? p;
+export const siblingsOf = (parent: string): string[] => S().today.buckets.filter((b) => parentOf(b) === parent);
 export const kidsOf = (p: string): string[] => S().today.buckets.filter((b) => b.startsWith(p + "/") && !b.slice(p.length + 1).includes("/"));
 export const topBuckets = (): string[] => S().today.buckets.filter((b) => !b.includes("/") && showBucket(b));
 export const childBuckets = (p: string): string[] => (p ? kidsOf(p) : S().today.buckets.filter((b) => !b.includes("/"))).filter(showBucket);
@@ -461,21 +463,77 @@ export async function moveBucket(from: string, parent: string): Promise<boolean>
   return ok;
 }
 
+/** Make `from` child number `index` of `parent`, counting the parent's buckets without `from`. */
+async function placeBucket(from: string, parent: string, index: number): Promise<boolean> {
+  const was = parentOf(from);
+  const at = siblingsOf(was).indexOf(from);
+  if (parent === was && index === at) return false;
+  if (parent === from || parent.startsWith(from + "/")) {
+    toast({ kind: "err", title: "A bucket can't go inside itself." });
+    return false;
+  }
+  const name = leaf(from);
+  const err = parent === was ? null : bucketNameError(name, parent);
+  if (err) {
+    toast({ kind: "err", title: err });
+    return false;
+  }
+  const to = parent ? `${parent}/${name}` : name;
+  const send = async (path: string, dest: string, into: string, i: number): Promise<boolean> => {
+    relocateUi(path, dest);
+    const ok = await act("reorder_bucket", { path, parent: into, index: i });
+    if (!ok) {
+      relocateUi(dest, path);
+      render();
+    }
+    return ok;
+  };
+  if (parent !== was) openPath(parent);
+  const ok = await send(from, to, parent, index);
+  if (ok) {
+    if (parent !== was) openPath(to);
+    const moved = parent === was ? "" : parent ? ` into ${pretty(parent)}` : " to the top level";
+    toast({ kind: "ok", title: `Moved ${name}${moved}`, undo: () => void send(to, from, was, at) });
+  }
+  return ok;
+}
+
+export function reorderBucket(from: string, target: string, where: Where): void {
+  const parent = parentOf(target);
+  const others = siblingsOf(parent).filter((b) => b !== from);
+  void placeBucket(from, parent, others.indexOf(target) + (where === "after" ? 1 : 0));
+}
+
+const focusBucket = (path: string): void => document.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"][tabindex]`)?.focus({ preventScroll: true });
+
+/** Alt+↑ and Alt+↓ (and the menu): one place earlier or later among its siblings. */
+export function stepBucket(path: string, by: -1 | 1): void {
+  const all = siblingsOf(parentOf(path));
+  const to = all.indexOf(path) + by;
+  if (to < 0 || to >= all.length) return announce(`${pretty(path)} is already ${by < 0 ? "first" : "last"}.`);
+  void placeBucket(path, parentOf(path), to).then((ok) => {
+    if (!ok) return;
+    focusBucket(path);
+    announce(`${leaf(path)}, ${to + 1} of ${all.length}`);
+  });
+}
+
 /** Keyboard on a bucket header, like an outline: Alt+→ tucks it into the bucket above, Alt+← moves it out a level. */
 export function bucketKey(e: KeyboardEvent, path: string): void {
-  if (!isWritable() || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  if (!isWritable() || !e.altKey || !e.key.startsWith("Arrow")) return;
   e.preventDefault();
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") return stepBucket(path, e.key === "ArrowUp" ? -1 : 1);
   const up = parentOf(path);
   let parent: string;
   if (e.key === "ArrowLeft") {
     if (!path.includes("/")) return announce(`${pretty(path)} is already at the top level.`);
     parent = parentOf(up);
   } else {
-    const siblings = S().today.buckets.filter((b) => parentOf(b) === up);
+    const siblings = siblingsOf(up);
     const above = siblings[siblings.indexOf(path) - 1];
     if (!above) return announce(`No bucket above ${pretty(path)} to move it into.`);
     parent = above;
   }
   const to = parent ? `${parent}/${leaf(path)}` : leaf(path);
-  void moveBucket(path, parent).then((ok) => ok && document.querySelector<HTMLElement>(`[data-path="${CSS.escape(to)}"][tabindex]`)?.focus({ preventScroll: true }));
+  void moveBucket(path, parent).then((ok) => ok && focusBucket(to));
 }

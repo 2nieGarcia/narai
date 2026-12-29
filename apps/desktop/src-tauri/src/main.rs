@@ -181,6 +181,8 @@ struct Settings {
     shelf: Shelf,
     /// Habit slugs in the order the user gave them. Habits missing here come after, timed ones first.
     habit_order: Vec<String>,
+    /// Bucket paths in the order the user gave them. Buckets missing here come after, A to Z.
+    bucket_order: Vec<String>,
     /// The retired `theme` setting; read once to pick `mode`, never written back.
     #[serde(skip_serializing)]
     theme: Option<serde_json::Value>,
@@ -401,6 +403,39 @@ fn in_order(habits: &mut [keel_core::vault::HabitToday], order: &[String]) {
     });
 }
 
+/// Depth-first, a bucket directly followed by everything inside it; siblings by their place in
+/// `order`, the unplaced ones after them by name.
+fn bucket_tree_order(buckets: &[String], order: &[String]) -> Vec<String> {
+    let mut out = buckets.to_vec();
+    // One key per level of the path, so a parent sorts right before its own insides.
+    out.sort_by_cached_key(|b| {
+        b.match_indices('/')
+            .map(|(end, _)| end)
+            .chain([b.len()])
+            .map(|end| {
+                let level = &b[..end];
+                let place = order.iter().position(|o| o == level);
+                (place.unwrap_or(usize::MAX), level.to_string())
+            })
+            .collect::<Vec<_>>()
+    });
+    out
+}
+
+/// `bucket_order` after `moved` becomes child number `index` of its parent.
+fn placed(buckets: &[String], order: &[String], moved: &str, index: usize) -> Vec<String> {
+    let parent = parent_of(moved);
+    let mut siblings = bucket_tree_order(buckets, order);
+    siblings.retain(|b| parent_of(b) == parent && b != moved);
+    siblings.insert(index.min(siblings.len()), moved.to_string());
+    let others = order.iter().filter(|b| parent_of(b) != parent).cloned();
+    others.chain(siblings).collect()
+}
+
+fn parent_of(bucket: &str) -> &str {
+    bucket.rsplit_once('/').map_or("", |(p, _)| p)
+}
+
 impl Settings {
     fn style_background(&self) -> &'static str {
         STYLES
@@ -560,6 +595,7 @@ impl Default for Settings {
             notes_seen: String::new(),
             shelf: Shelf::from_value(&serde_json::Value::Null),
             habit_order: Vec::new(),
+            bucket_order: Vec::new(),
             theme: None,
             priority_buckets: Vec::new(),
         }
@@ -745,7 +781,11 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                 let _ = keel.update(|set| set.interrupted_sessions.retain(|w| !in_note(w)));
             }
             let mut view = today_view(&s.vault, today);
-            in_order(&mut view.habits, &keel.settings.lock().unwrap().habit_order);
+            {
+                let set = keel.settings.lock().unwrap();
+                in_order(&mut view.habits, &set.habit_order);
+                view.buckets = bucket_tree_order(&view.buckets, &set.bucket_order);
+            }
             // The pill follows every change the dashboard sees, edits and other devices included.
             let _ = app.emit_to(PILL, "logged-today", ());
             let _ = app.emit_to(TIMER, "logged-today", ());
@@ -1134,9 +1174,15 @@ fn rename_bucket(
     from: String,
     to: String,
 ) -> Result<Screen, String> {
-    let (vault, _) = writable_vault(&keel)?;
-    let from = parse_bucket(&from)?.join("/");
-    let to = parse_bucket(&to)?.join("/");
+    move_bucket(&keel, &from, &to)?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Rename or move a bucket on disk, and everything saved that names it.
+fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let from = parse_bucket(from)?.join("/");
+    let to = parse_bucket(to)?.join("/");
     if from.is_empty() || to.is_empty() {
         return Err("Name the bucket first.".into());
     }
@@ -1155,11 +1201,49 @@ fn rename_bucket(
         }
         keel.update(|s| {
             s.current_bucket = s.current_bucket.as_deref().map(moved);
-            for b in &mut s.priority_buckets {
+            for b in s.priority_buckets.iter_mut().chain(&mut s.bucket_order) {
                 *b = moved(b);
             }
         })?;
     }
+    Ok(())
+}
+
+/// Make `path` child number `index` of `parent` ("" = top level), moving it there first if need be.
+#[tauri::command]
+fn reorder_bucket(
+    app: AppHandle,
+    keel: State<Keel>,
+    path: String,
+    parent: String,
+    index: usize,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let path = parse_bucket(&path)?.join("/");
+    let parent = parse_bucket(&parent)?.join("/");
+    let today = keel_fs::today();
+    let loaded = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let buckets = loaded.vault.buckets;
+    if !buckets.contains(&path) || !(parent.is_empty() || buckets.contains(&parent)) {
+        return Err("That bucket isn't there any more.".into());
+    }
+    if parent == path || inside(&path, &parent) {
+        return Err("A bucket can't go inside itself.".into());
+    }
+    let leaf = path.rsplit('/').next().unwrap_or(&path);
+    let to = if parent.is_empty() {
+        leaf.to_string()
+    } else {
+        format!("{parent}/{leaf}")
+    };
+    if to != path {
+        move_bucket(&keel, &path, &to)?;
+    }
+    let buckets: Vec<String> = buckets
+        .iter()
+        .map(|b| after_rename(b, &path, &to))
+        .collect();
+    keel.update(|s| s.bucket_order = placed(&buckets, &s.bucket_order, &to, index))?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -1172,6 +1256,7 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
     }
     let dir = vault.join("tasks").join(segs.join("/"));
     let file = vault.join(bucket_file(&segs));
+    let gone = segs.join("/");
     segs.pop();
     let (parent, initial) = bucket_target(&vault, Some(&segs.join("/")))?;
     keel_fs::delete_bucket(&file, &dir, &parent, &initial).map_err(|e| match e {
@@ -1186,6 +1271,7 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
         ),
         e => e.to_string(),
     })?;
+    keel.update(|s| s.bucket_order.retain(|b| *b != gone && !inside(&gone, b)))?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -2135,12 +2221,13 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
         Some(s) => (true, s.label.clone()),
         None => (false, None),
     };
-    let (saved, priority, order) = {
+    let (saved, priority, order, bucket_order) = {
         let s = keel.settings.lock().unwrap();
         (
             s.current_bucket.clone(),
             s.priority_buckets.clone(),
             s.habit_order.clone(),
+            s.bucket_order.clone(),
         )
     };
     let vault = keel.vault().ok_or("Choose a folder first.")?;
@@ -2148,6 +2235,7 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
     let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
     let mut view = today_view(&snapshot.vault, today);
     in_order(&mut view.habits, &order);
+    view.buckets = bucket_tree_order(&view.buckets, &bucket_order);
     let bucket = known_bucket(saved, &view.buckets);
     let picked = next_tasks(&snapshot.vault.tasks, bucket.as_deref(), &priority);
     let next = picked
@@ -3895,6 +3983,7 @@ fn main() {
             create_bucket,
             rename_bucket,
             delete_bucket,
+            reorder_bucket,
             move_task,
             reorder_task,
             set_task_due,
@@ -4053,6 +4142,57 @@ mod tests {
         assert_eq!(after_rename("Homework", "Home", "House"), "Homework");
     }
 
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn buckets_keep_the_users_order_with_their_insides() {
+        // As the vault hands them over: A to Z by full path.
+        let all = strings(&[
+            "Home",
+            "School",
+            "School - old",
+            "School/Art",
+            "School/Math",
+            "Work",
+        ]);
+        let tree = |order: &[&str]| bucket_tree_order(&all, &strings(order));
+        assert_eq!(
+            tree(&[]),
+            strings(&[
+                "Home",
+                "School",
+                "School/Art",
+                "School/Math",
+                "School - old",
+                "Work"
+            ])
+        );
+        assert_eq!(
+            tree(&["Work", "gone", "School/Math", "School/gone"]),
+            strings(&[
+                "Work",
+                "Home",
+                "School",
+                "School/Math",
+                "School/Art",
+                "School - old"
+            ])
+        );
+    }
+
+    #[test]
+    fn a_dropped_bucket_takes_its_place_among_its_siblings() {
+        let all = strings(&["Home", "School", "School/Art", "School/Math", "Work"]);
+        let order = strings(&["School/Math", "Work", "gone"]);
+        assert_eq!(
+            placed(&all, &order, "Home", 1),
+            strings(&["School/Math", "Work", "Home", "School"]),
+            "the parent's old entries, stale ones too, are replaced"
+        );
+    }
+
     #[test]
     fn a_task_needs_a_name_besides_its_date() {
         assert!(named_task("Renew (due 2030-01-01)").is_ok());
@@ -4065,6 +4205,7 @@ mod tests {
         let read = |text: &str| read_settings(text.as_bytes());
         for bad in [
             r#""habit_order": {}"#,
+            r#""bucket_order": {}"#,
             r#""idle_minutes": "5""#,
             r#""daily_goal_hours": -1"#,
             r#""distractions": null"#,

@@ -11,7 +11,7 @@ import type { Task } from "../types.js";
 import {
   S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
   goTo, groupByPath, groupName, hue, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, shownOf, st,
-  taskId, tasksIn, type Group,
+  taskId, tasksIn, type Group, siblingsOf, stepBucket,
 } from "./tasks-core.js";
 
 const dragAttr = (kind: string): string | null => (isWritable() ? kind : null);
@@ -189,10 +189,14 @@ function newBucketHere(path: string): void {
   render();
 }
 function bucketMenu(anchor: HTMLElement, path: string): void {
+  const all = siblingsOf(parentOf(path));
+  const at = all.indexOf(path);
   menu(anchor, pretty(path), [
     { label: "New task here", icon: "plus", run: () => newTaskHere(path) },
     { label: "New bucket inside", icon: "folderPlus", run: () => newBucketHere(path) },
     { label: "Rename", icon: "edit", run: () => { st.renaming = path; render(); } },
+    ...(at > 0 ? [{ label: "Move up", icon: "up" as const, run: () => stepBucket(path, -1) }] : []),
+    ...(at < all.length - 1 ? [{ label: "Move down", icon: "chev" as const, run: () => stepBucket(path, 1) }] : []),
     { label: "Show only this", icon: "filter", run: () => { ui.bucketFilter = [path]; saveUi(); swapRender(".col-tasks"); } },
     { label: "Delete…", icon: "trash", danger: true, run: () => askDeleteBucket(anchor, path) },
   ]);

@@ -42,7 +42,8 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   browser), **Columns** and **Projects** (a tree of buckets beside the list). Group by bucket or
   by due date. Group tasks into **buckets** (School, School/Math); each is a file under `tasks/`.
   Drag a task onto another bucket or group to move it, drag to reorder tasks and steps, and drag a
-  bucket onto another to nest it. Set a due date from a small calendar with quick picks (Today,
+  bucket onto another to nest it. To put buckets in your own order, drag one to the edge of another or
+  press Alt+Up or Alt+Down; the order is kept on this PC. Set a due date from a small calendar with quick picks (Today,
   Tomorrow, Weekend, Next week). Open a task to rename it, add steps, change its date or bucket, or
   delete it; a delete asks first. Ticks, moves, new dates, renames and task deletes offer **Undo** in
   the notification, and Ctrl+Z does the same while it shows.

@@ -2,7 +2,7 @@
 import { isWritable, render, ui, saveUi } from "../app.js";
 import { h, ic } from "../ui/dom.js";
 import {
-  bucketStats, childBuckets, hue, rootEmpty, goTo, groupByPath, inFilter, kidsOf, leaf, openTasks, parentOf, pretty, st, tasksIn, viewAt, topBuckets,
+  bucketKey, bucketStats, childBuckets, hue, rootEmpty, goTo, groupByPath, inFilter, kidsOf, leaf, openTasks, parentOf, pretty, st, tasksIn, viewAt, topBuckets,
 } from "./tasks-core.js";
 import { bucketLabel, bucketTarget, bucketTools, newBucketRow, newRow, taskList } from "./tasks-parts.js";
 
@@ -23,7 +23,7 @@ function crumbBar(at: string): HTMLElement {
 /** 1. Folders: like a file explorer. Sub-buckets as folder cards, then this bucket's own tasks. */
 function folderCard(b: string): HTMLElement {
   const s = bucketStats(b);
-  return h("div", bucketTarget(b, `fcard ${hue(b)}`, { "data-flip": "fc:" + b, "aria-label": `${pretty(b)}, ${s.open} open` }),
+  return h("div", bucketTarget(b, `fcard ${hue(b)}`, { "data-bucket-axis": "x", "data-flip": "fc:" + b, "aria-label": `${pretty(b)}, ${s.open} open` }),
     folderIcon(24),
     h("div", { class: "fbody" },
       st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b)),
@@ -52,7 +52,7 @@ function millerCol(p: string, selected: string | undefined): HTMLElement {
   return h("div", { class: "mcol", "data-flip": "mc:" + p },
     h("div", { class: "mhead" }, p ? leaf(p) : "All tasks", h("span", { class: "count" }, String(p ? bucketStats(p).open : openTasks().length))),
     childBuckets(p).map((b) => [
-      h("div", bucketTarget(b, `mrow ${hue(b)} ${b === selected ? "on" : ""}`, { "aria-current": b === selected ? "true" : null }),
+      h("div", bucketTarget(b, `mrow ${hue(b)} ${b === selected ? "on" : ""}`, { "data-bucket-axis": "y", "aria-current": b === selected ? "true" : null }),
         folderIcon(16),
         st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b)),
         h("span", { class: "count" }, String(bucketStats(b).open)),
@@ -75,7 +75,7 @@ function treeRows(b: string, depth: number, at: string): (HTMLElement | false)[]
   const kids = childBuckets(b);
   const open = ui.folds.includes(b) || at.startsWith(b + "/");
   return [
-    h("div", bucketTarget(b, `prow ${hue(b)} ${b === at ? "on" : ""}`, { style: `padding-left:${6 + depth * 14}px`, "aria-current": b === at ? "true" : null }),
+    h("div", bucketTarget(b, `prow ${hue(b)} ${b === at ? "on" : ""}`, { "data-bucket-axis": "y", style: `padding-left:${6 + depth * 14}px`, "aria-current": b === at ? "true" : null }),
       kids.length
         ? h("button", { class: "tw", "aria-label": `${open ? "Collapse" : "Expand"} ${leaf(b)}`, "aria-expanded": String(open), onclick: () => {
             ui.folds = open ? ui.folds.filter((x) => x !== b) : [...ui.folds, b];
@@ -111,7 +111,7 @@ export function projectsView(): HTMLElement {
           const sg = groupByPath(b);
           const deeper = kidsOf(b).length;
           return h("div", { class: `bcol ${hue(b)}`, "data-flip": "pc:" + b },
-            h("div", { class: "bcol-head", "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, "data-bucket-drop": b, "data-drop-group": inFilter(b) ? sg.key : null },
+            h("div", { class: "bcol-head", "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, "data-bucket-drop": b, "data-bucket-axis": "x", "data-drop-group": inFilter(b) ? sg.key : null, tabindex: w ? "0" : null, onkeydown: (e: KeyboardEvent) => bucketKey(e, b) },
               st.renaming === b ? bucketLabel(b) : [h("span", { class: "bname" }, leaf(b)), h("span", { class: "count", title: "Open tasks here and inside" }, String(bucketStats(b).open))],
               st.renaming !== b && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(b))),
             deeper > 0 && h("button", { class: "subchip", onclick: () => goTo(b) }, folderIcon(13), `${deeper} inside`, ic("right", 12)),

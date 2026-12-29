@@ -6,7 +6,7 @@ import { initDrag } from "../ui/drag.js";
 import { duePicker, listbox, type ListOption } from "../ui/pop.js";
 import type { TodayScreen } from "../types.js";
 import {
-  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, shownOf, st, tasksIn,
+  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, reorderBucket, showBucket, shownOf, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
 import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, parseAdd, readAddLine, taskList, taskRow } from "./tasks-parts.js";
@@ -20,7 +20,7 @@ const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "Bucket"], ["due", "
 export function tasksTile(s: TodayScreen): HTMLElement {
   if (!dragReady) {
     dragReady = true;
-    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to) });
+    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to), reorderBucket });
   }
   indexTasks();
   const w = isWritable();
@@ -35,7 +35,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
     const g = groupDefs().find((x) => x.path === b) as Group;
     const own = inFilter(b);
     return h("div", { class: "subsec", "data-flip": "ss:" + b },
-      h("div", { class: "subsec-head", tabindex: "0", "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, onkeydown: (e) => bucketKey(e, b) },
+      h("div", { class: "subsec-head", tabindex: "0", "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-bucket-axis": "y", "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, onkeydown: (e) => bucketKey(e, b) },
         bucketLabel(b, count(b)),
         st.renaming !== b && bucketTools(b)),
       own && [taskList(g, true), newRow(g)],
@@ -58,7 +58,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       const p = g.path ?? "";
       const named = byBucket && !!p;
       return h("div", { class: `bcol ${byBucket ? hue(p) : ""} ${nest ? "nested" : ""}`, "data-flip": "col:" + g.key },
-        h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null, tabindex: named && w ? "0" : null, onkeydown: (e: KeyboardEvent) => { if (named && w) bucketKey(e, p); } },
+        h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-bucket-axis": named ? "x" : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null, tabindex: named && w ? "0" : null, onkeydown: (e: KeyboardEvent) => { if (named && w) bucketKey(e, p); } },
           named && st.renaming === p
             ? bucketLabel(p)
             : [byBucket && h("i", { class: "swatch" }), h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
