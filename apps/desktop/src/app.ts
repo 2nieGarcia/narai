@@ -7,7 +7,7 @@ import { fmtDue, hm, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepSideways, layoutSegs, requestSwap } from "./ui/motion.js";
 import { isDragging } from "./ui/drag.js";
 import { closePop, isPopOpen, menu, oncePopClosed } from "./ui/pop.js";
-import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
+import { configureToasts, toast } from "./ui/toast.js";
 import type { PanelId, Screen, TodayScreen } from "./types.js";
 import { anchorFocus, hero, paintClocks } from "./tiles/hero.js";
 import { habitsTile, openHabitDialog, refreshList } from "./tiles/habits.js";
@@ -126,7 +126,7 @@ export function show(s: Screen, unasked = false): void {
   const fresh = s !== screen;
   screen = s;
   if (s.screen === "today") {
-    configureToasts(s.prefs.toasts, s.prefs.toast_seconds, false);
+    configureToasts(s.prefs.toasts, s.prefs.toast_seconds);
     if (fresh) anchorFocus(s);
   }
   render(unasked);
@@ -300,7 +300,6 @@ export function render(unasked = false): void {
       ];
   root.replaceChildren(...(kids.flat(Infinity as 1) as (Node | string | false | null | undefined)[]).filter((k): k is Node | string => !!k));
   applyFit();
-  restorePillToast();
 
   // A settings change redraws the pane: don't replay its entrance.
   if (wasOpen) document.querySelectorAll<HTMLElement>(".prefs, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));

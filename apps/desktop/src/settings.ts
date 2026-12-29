@@ -312,7 +312,7 @@ export function settingsPane(s: TodayScreen): Node[] {
           row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
     ],
     Notifications: () => [
-          row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
+          row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
           row("Hide after", "Errors stay until you close them", unit(num("toast_seconds", p.toast_seconds, 2, 15, "Seconds"), "s")),
           h("div", { class: "set" }, h("span", {}, "Test"), h("div", { style: "display:flex;gap:6px" },
             h("button", { class: "btn sm", onclick: () => toast({ kind: "ok", title: "Moved to School › Math", body: "Buy printer ink", undo: () => undefined }) }, "Success"),

@@ -133,7 +133,7 @@ export interface Prefs {
   window_style: StyleId;
   accent: string;
   motion: "system" | "full" | "subtle" | "off";
-  toasts: "stack" | "pill" | "top";
+  toasts: "stack" | "top";
   toast_seconds: number;
   floating_timer: boolean;
   timer_on_top: boolean;

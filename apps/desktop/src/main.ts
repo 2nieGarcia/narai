@@ -39,7 +39,7 @@ void listen<string>("shortcut-failed", (e) => toast({ kind: "err", title: e.payl
 // One toast for a run of changes, listing the latest five.
 let did: string[] = [];
 void listen<{ text: string }>("assistant-did", (e) => {
-  if (!document.querySelector('.toast[data-key="assistant"], .pill.msg')) did = [];
+  if (!document.querySelector('.toast[data-key="assistant"]')) did = [];
   did = [...did, e.payload.text].slice(-5);
   toast({ kind: "info", title: "Assistant", body: did.join("\n"), key: "assistant" });
 });

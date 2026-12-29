@@ -151,7 +151,7 @@ struct Settings {
     /// "system" | "full" | "subtle" | "off".
     #[serde(deserialize_with = "motion_or_default")]
     motion: String,
-    /// Where toasts appear: "stack" | "pill" | "top".
+    /// Where toasts appear: "stack" | "top".
     #[serde(deserialize_with = "toasts_or_default")]
     toasts: String,
     /// Seconds a toast stays, 2-15.
@@ -316,7 +316,7 @@ const BACKGROUNDS: [&str; 13] = [
     "plain",
 ];
 const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
-const TOASTS: [&str; 3] = ["stack", "pill", "top"];
+const TOASTS: [&str; 2] = ["stack", "top"];
 const SPOTS: [&str; 7] = [
     "free",
     "top-left",
@@ -5623,6 +5623,12 @@ mod tests {
         assert_eq!(parse_toast_seconds(&json!(15)), Ok(15));
         assert!(parse_toast_seconds(&json!(16)).is_err());
         assert!(parse_toast_seconds(&json!("5")).is_err());
+    }
+
+    #[test]
+    fn a_saved_pill_notification_spot_reads_as_stack() {
+        let (s, _) = read_settings(br#"{"toasts":"pill"}"#);
+        assert_eq!(s.toasts, "stack");
     }
 
     #[test]
