@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Habit targets** ([#99](https://github.com/2nieGarcia/narai/issues/99)). A habit can have a count (3 problems)
+  or minutes of focus on a list, or follow one of your counters. It ticks itself when you reach the target, with
+  Undo. A habit you untick by hand stays unticked.
+- **Tags** ([#98](https://github.com/2nieGarcia/narai/issues/98)). A `#word` in a task shows as a label. Click it to
+  see only those tasks; typing `#` suggests the tags you use.
+- **Linked project folders** ([#100](https://github.com/2nieGarcia/narai/issues/100)). A list can live as a
+  `narai.md` file in a project folder. If the folder is not there, the list says so and nothing is recreated.
+- **Assistants** ([#101](https://github.com/2nieGarcia/narai/issues/101),
+  [#106](https://github.com/2nieGarcia/narai/issues/106)). Claude Code, OpenCode or another MCP client on this PC can
+  read today's list and change it. They can't delete anything. Off until you turn it on in Settings.
+- **Prompt box** ([#102](https://github.com/2nieGarcia/narai/issues/102)). Ctrl+Alt+A, then "gym done, essay due
+  Friday". Narai shows the changes, Enter applies them, and one Undo takes them back. Off until you choose who reads
+  what you type: Claude Code, OpenCode, or Anthropic with your own API key (Windows only).
+- Drag lists into your own order ([#95](https://github.com/2nieGarcia/narai/issues/95)) and drag today's habits
+  ([#96](https://github.com/2nieGarcia/narai/issues/96)). Both work from the keyboard too.
+- Ctrl with plus, minus and 0 changes the size of the main window, from 80% to 150%
+  ([#97](https://github.com/2nieGarcia/narai/issues/97)).
+- A button beside Start opens the pop-out timer, which can start a session itself
+  ([#93](https://github.com/2nieGarcia/narai/issues/93)).
+- The counter strip has a minus button ([#94](https://github.com/2nieGarcia/narai/issues/94)).
+- The habit form can change a habit's cue ([#76](https://github.com/2nieGarcia/narai/issues/76)).
+- The add boxes on the dashboard read `/fri`, `/tomorrow` and `/School`, as quick add does
+  ([#77](https://github.com/2nieGarcia/narai/issues/77)).
+
+### Changed
+
+- Plainer words ([#78](https://github.com/2nieGarcia/narai/issues/78)): a lock-in is now a focus session, a bucket is
+  a list, the pill is the floating clock, and drifting is getting distracted. Your files and settings keep their
+  names. `/list Name` makes a list; `/bucket Name` still works.
+
+### Fixed
+
+- A session can no longer be edited to end in the future ([#75](https://github.com/2nieGarcia/narai/issues/75)).
+- Renaming a list in the Projects view updates its title ([#91](https://github.com/2nieGarcia/narai/issues/91)).
+- In Brush, the line of the pop-out timer stays between the clock and the task at every window size
+  ([#92](https://github.com/2nieGarcia/narai/issues/92)).
+
 ## 0.7.1 beta — December 2026
 
 ### Changed
