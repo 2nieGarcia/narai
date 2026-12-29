@@ -11,6 +11,8 @@ crates/keel-fs/    The filesystem port: load, read-verify-write, atomic replace,
 apps/desktop/      Tauri 2 shell + TypeScript UI. Thin.
 ```
 
+What an assistant may do is one list, `apps/desktop/src-tauri/src/actions.rs` ([ACTIONS.md](ACTIONS.md)).
+
 `keel-core` takes file text in and returns file text out. It never opens a file, never reaches
 the network, and never reads a clock: callers hand it `today`. This is enforced by
 `crates/keel-core/tests/purity.rs`, because it is easy to violate by accident and invisible in

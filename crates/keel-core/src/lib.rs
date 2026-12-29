@@ -17,6 +17,7 @@ pub mod edits;
 pub mod frontmatter;
 pub mod habit;
 pub mod ical;
+pub mod matching;
 pub mod resolve;
 pub mod schedule;
 pub mod tasks;

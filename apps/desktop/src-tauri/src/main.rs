@@ -4,6 +4,9 @@
 // Release builds are a GUI app with no console window behind them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// Nothing calls it outside tests yet; #101 removes this.
+#[allow(dead_code)]
+mod actions;
 mod breakdown;
 mod focus;
 mod popout;
@@ -917,20 +920,24 @@ fn set_habit(
     if parse_iso_date(&date) != Some(today) {
         return Err(DAY_CHANGED.into());
     }
-    let (vault, snapshot) = writable_vault(&keel)?;
+    tick_habit(&keel, today, &name, done)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn tick_habit(keel: &Keel, today: NaiveDate, name: &str, done: bool) -> Result<(), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
     let path = vault.join("daily").join(format!("{today}.md"));
     keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
-        edits::set_habit_done_among(text, &name, done, &snapshot.vault.habits)
+        edits::set_habit_done_among(text, name, done, &snapshot.vault.habits)
     })
     .map_err(|e| e.to_string())?;
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 /// Add `delta` milli to today's count of the counter `slug`. Returns a title like
 /// "Water: 1.5 glasses" and the new count in milli. Shared by the command and the shortcuts.
-fn bump_today(app: &AppHandle, slug: &str, delta: i64) -> Result<(String, u64), String> {
-    let keel = app.state::<Keel>();
-    let (vault, snapshot) = writable_vault(&keel)?;
+fn bump_today(keel: &Keel, slug: &str, delta: i64) -> Result<(String, u64), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
     let counter = snapshot
         .vault
         .counters
@@ -968,7 +975,7 @@ fn counter_bump(
     if parse_iso_date(&date) != Some(keel_fs::today()) {
         return Err(DAY_CHANGED.into());
     }
-    bump_today(&app, &slug, delta)?;
+    bump_today(&keel, &slug, delta)?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -1092,18 +1099,28 @@ fn add_task(
     due: Option<String>,
     bucket: Option<String>,
 ) -> Result<Screen, String> {
-    named_task(&text)?;
-    let (vault, snapshot) = writable_vault(&keel)?;
-    let due = match due.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+    new_task(&keel, &text, due.as_deref(), bucket.as_deref())?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn new_task(
+    keel: &Keel,
+    text: &str,
+    due: Option<&str>,
+    bucket: Option<&str>,
+) -> Result<(), String> {
+    named_task(text)?;
+    let (vault, snapshot) = writable_vault(keel)?;
+    let due = match due.map(str::trim).filter(|d| !d.is_empty()) {
         Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
         None => None,
     };
-    let (path, initial) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, initial) = bucket_target(&vault, bucket)?;
     keel_fs::edit(&path, Some(&initial), |file| {
-        edits::append_task(file, &text, due, snapshot.config.due_format)
+        edits::append_task(file, text, due, snapshot.config.due_format)
     })
     .map_err(|e| e.to_string())?;
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 /// The file of a bucket (`None` or "" = `tasks.md`) and what a new one starts with.
@@ -1285,27 +1302,46 @@ fn move_task(
     to: Option<String>,
     index: Option<usize>,
 ) -> Result<Screen, String> {
-    let (vault, _) = writable_vault(&keel)?;
-    let (source, _) = bucket_target(&vault, bucket.as_deref())?;
-    let (target, initial) = bucket_target(&vault, to.as_deref())?;
+    move_to(
+        &keel,
+        bucket.as_deref(),
+        line,
+        &raw_text,
+        to.as_deref(),
+        index,
+    )?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn move_to(
+    keel: &Keel,
+    bucket: Option<&str>,
+    line: usize,
+    raw_text: &str,
+    to: Option<&str>,
+    index: Option<usize>,
+) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let (source, _) = bucket_target(&vault, bucket)?;
+    let (target, initial) = bucket_target(&vault, to)?;
     if source != target {
-        keel_fs::move_task_at(&source, line, &raw_text, &target, &initial, index).map_err(|e| {
+        keel_fs::move_task_at(&source, line, raw_text, &target, &initial, index).map_err(|e| {
             match e {
                 keel_fs::MoveError::Gone => TASK_MOVED.to_string(),
                 keel_fs::MoveError::Failed(e) => e.to_string(),
                 keel_fs::MoveError::Copied(e) => format!(
                     "Copied the task to {} but couldn't remove it from {}: {e}",
-                    to.as_deref().unwrap_or("Tasks"),
-                    bucket.as_deref().unwrap_or("Tasks")
+                    to.unwrap_or("Tasks"),
+                    bucket.unwrap_or("Tasks")
                 ),
             }
         })?;
     } else if let Some(index) = index {
-        edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edit_task(keel, bucket, line, raw_text, |file, i| {
             edits::move_entry(file, i, index)
         })?;
     }
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 #[tauri::command]
@@ -2907,6 +2943,19 @@ fn edit_focus(
     new_minutes: u32,
     new_label: Option<String>,
 ) -> Result<Screen, String> {
+    change_focus(&keel, line, minutes, label, start, new_minutes, new_label)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn change_focus(
+    keel: &Keel,
+    line: usize,
+    minutes: u32,
+    label: Option<String>,
+    start: Option<String>,
+    new_minutes: u32,
+    new_label: Option<String>,
+) -> Result<(), String> {
     if !(1..=600).contains(&new_minutes) {
         return Err("A session lasts a whole number of minutes, from 1 to 600.".into());
     }
@@ -2916,7 +2965,7 @@ fn edit_focus(
         );
     }
     let refused = Cell::new(None);
-    edit_session(&keel, line, minutes, label.as_deref(), |file, i| {
+    edit_session(keel, line, minutes, label.as_deref(), |file, i| {
         // The start is read from the line itself: the page's copy is not to be trusted.
         let start = parse_daily(file, keel_fs::today())
             .focus
@@ -2939,7 +2988,7 @@ fn edit_focus(
             "That would end in the future. Use {max} {unit} or less."
         ));
     }
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 #[tauri::command]
@@ -3657,7 +3706,7 @@ fn counter_press(app: &AppHandle, slug: &str, add: bool) -> serde_json::Value {
         return serde_json::json!({ "name": "", "error": "Unknown counter." });
     };
     let delta = if add { c.step as i64 } else { -(c.step as i64) };
-    match bump_today(app, slug, delta) {
+    match bump_today(&app.state::<Keel>(), slug, delta) {
         Ok((_, now)) => serde_json::json!({
             "name": c.name,
             "count": counters::format_amount(now),
