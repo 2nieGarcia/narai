@@ -1,8 +1,8 @@
 // The pointer drag engine (mouse, pen and touch alike). It finds where a drop would land and tells
 // the tile code through `DragHandlers`; it never changes data itself.
 //
-// Markup it reads: `data-drag="task|step|bucket"` on the thing dragged (`data-id`, `data-path`),
-// `.dnd-list[data-kind="task|step"][data-group]` as list targets, `[data-drop-group]` as "drop at
+// Markup it reads: `data-drag="task|step|bucket|habit"` on the thing dragged (`data-id`, `data-path`),
+// `.dnd-list[data-kind="task|step|habit"][data-group]` as list targets, `[data-drop-group]` as "drop at
 // the end of this group", `[data-bucket-drop]` as a bucket to drop a bucket into. One that also has
 // `data-path` and `data-bucket-axis="x|y"` takes a bucket before or after it at its two ends.
 import { h } from "./dom.js";
@@ -18,6 +18,8 @@ export interface DragHandlers {
   commitBucket(from: string, to: string): void;
   /** A bucket was dropped just before or after bucket `target`. */
   reorderBucket(from: string, target: string, where: Where): void;
+  /** Habit `from` was dropped just before or after habit `target`; `at` is where it was let go. */
+  reorderHabit(from: string, target: string, where: Where, at: DOMRect): void;
 }
 
 export type Where = "before" | "after";
@@ -46,6 +48,9 @@ interface State {
 const DR: State = { cand: null, on: false, ghost: null, off: { x: 0, y: 0 }, line: null, target: null, hot: null, hoverOpen: null, raf: 0, px: 0, py: 0, edgeSince: null, justEnded: false };
 let handlers: DragHandlers | null = null;
 const parentOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+
+/** A thing is being dragged: a redraw now would take it, and its list, out of the page. */
+export const isDragging = (): boolean => DR.on;
 
 /** Install the document listeners once; `hs` receives every drop. */
 export function initDrag(hs: DragHandlers): void {
@@ -154,6 +159,26 @@ function findTarget(): void {
     DR.target = { path: to };
     return;
   }
+  if (kind === "habit") {
+    DR.line.remove();
+    const list = src.parentElement as HTMLElement;
+    if (under?.closest('.dnd-list[data-kind="habit"]') !== list) return;
+    // Nearest row by height, then by side: with two columns, two rows share a height.
+    const far = (n: HTMLElement): [number, number] => {
+      const r = n.getBoundingClientRect();
+      return [Math.max(r.top - DR.py, DR.py - r.bottom, 0), Math.abs(DR.px - r.left - r.width / 2)];
+    };
+    const [near] = [...list.querySelectorAll<HTMLElement>(':scope > [data-drag="habit"]')]
+      .map((n) => ({ n, d: far(n) })).sort((a, b) => a.d[0] - b.d[0] || a.d[1] - b.d[1]);
+    if (!near || near.n === src) return;
+    const r = near.n.getBoundingClientRect();
+    const two = getComputedStyle(list).gridTemplateColumns.includes(" ");
+    const where: Where = (two ? DR.px < r.left + r.width / 2 : DR.py < r.top + r.height / 2) ? "before" : "after";
+    if (two) edgeLine(DR.line, near.n, "x", where);
+    else near.n[where](DR.line);
+    DR.target = { path: near.n.dataset.id, where };
+    return;
+  }
   const sum = kind === "task" ? under?.closest<HTMLElement>("[data-drop-group]") ?? null : null;
   if (sum !== DR.hot) {
     if (DR.hoverOpen) clearTimeout(DR.hoverOpen);
@@ -232,7 +257,7 @@ function autoScroll(): void {
     }
   }
   // A long column scrolls by itself, so a drag near its top or bottom edge moves it.
-  const col = document.elementFromPoint(DR.px, DR.py)?.closest(".bcol, .xview");
+  const col = document.elementFromPoint(DR.px, DR.py)?.closest(".bcol, .xview, .habit-list");
   if (col && col.scrollHeight > col.clientHeight) {
     const r = col.getBoundingClientRect();
     const by = DR.py < r.top + 36 ? -7 : DR.py > r.bottom - 36 ? 7 : 0;
@@ -259,13 +284,20 @@ function endDrag(commit: boolean): void {
   DR.on = false;
   DR.hoverOpen = null;
   DR.justEnded = true;
-  setTimeout(() => (DR.justEnded = false), 0);
+  setTimeout(() => {
+    DR.justEnded = false;
+    document.dispatchEvent(new Event("dragdone"));
+  }, 0);
   if (!commit || !target || !handlers) return;
   if (kind === "bucket") {
     const from = src.dataset.path ?? "";
     if (target.path === undefined) return;
     if (target.where) handlers.reorderBucket(from, target.path, target.where);
     else handlers.commitBucket(from, target.path);
+    return;
+  }
+  if (kind === "habit") {
+    if (target.path && target.where) handlers.reorderHabit(src.dataset.id ?? "", target.path, target.where, ghostRect);
     return;
   }
   if (kind === "step") {

@@ -3,6 +3,7 @@
 import { isWritable, once, render, saveUi, swapRender, ui } from "../app.js";
 import { h, ic } from "../ui/dom.js";
 import { initDrag } from "../ui/drag.js";
+import { reorderHabit } from "./habits.js";
 import { duePicker, listbox, type ListOption } from "../ui/pop.js";
 import { suggestTags } from "../ui/tag-suggest.js";
 import { allTags, sameTag } from "../ui/tags.js";
@@ -22,7 +23,7 @@ const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "Bucket"], ["due", "
 export function tasksTile(s: TodayScreen): HTMLElement {
   if (!dragReady) {
     dragReady = true;
-    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to), reorderBucket });
+    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to), reorderBucket, reorderHabit: (...a) => void reorderHabit(...a) });
   }
   indexTasks();
   const w = isWritable();

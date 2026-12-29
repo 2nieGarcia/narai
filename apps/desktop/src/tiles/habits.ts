@@ -1,7 +1,8 @@
 // Today's habits with their week, the edit list (order, archive, restore, delete), the month view and the habit dialog.
 import { act, invoke, once, render, today, view } from "../app.js";
 import { checkSvg, h, ic, type Child } from "../ui/dom.js";
-import { layoutSegs, motion, requestPulse } from "../ui/motion.js";
+import { flipFrom, flipOnly, layoutSegs, motion, requestPulse } from "../ui/motion.js";
+import type { Where } from "../ui/drag.js";
 import { addDays, fmtAmt, fmtDue, iso, parseIso } from "../ui/fmt.js";
 import { isPopOpen, listbox, type ListOption } from "../ui/pop.js";
 import { openPanel } from "../shelf.js";
@@ -28,16 +29,19 @@ let archivedOpen = false;
 /** From this many habits on, rows tighten and finished ones fold away. */
 const MANY = 10;
 
-async function loadList(): Promise<void> {
+async function loadList(): Promise<boolean> {
   try {
     list = await invoke<HabitItem[]>("habits");
+    return true;
   } catch (e) {
     toast({ kind: "err", title: String(e) });
     mode = "today";
+    return false;
   }
 }
 /** Edit mode has its own list: read it again when the screen is refreshed from the files. */
 export const refreshList = async (): Promise<void> => { if (mode === "all") await loadList(); };
+const saveOrder = (slugs: string[]): Promise<boolean> => act("set_preference", { key: "habit_order", value: slugs });
 async function openAll(): Promise<void> {
   mode = "all";
   await loadList();
@@ -115,7 +119,7 @@ function row(s: TodayScreen, hb: HabitToday, many: boolean): HTMLElement {
   const sub = [!many && hb.time, hb.goal ? progress(hb.goal) : nudge].filter(Boolean).join(", ");
   const about = [hb.goal && nudge, hb.minimum && `Counts from: ${hb.minimum}`, hb.identity].filter(Boolean).join("\n");
   const name = [h("span", { class: "name" }, hb.name), sub && h("small", { class: hb.nudge && !hb.done ? "nudge" : "" }, sub)];
-  return h("li", { class: `habit ${hb.done ? "done" : ""} ${goal ? "goal" : ""}`, "data-flip": "h:" + hb.slug }, tick(s, hb),
+  return h("li", { class: `habit ${hb.done ? "done" : ""} ${goal ? "goal" : ""}`, "data-flip": "h:" + hb.slug, "data-drag": s.read_only ? null : "habit", "data-id": hb.slug }, tick(s, hb),
     s.read_only ? h("span", { class: "habit-name", title: about }, name) : h("button", { class: "habit-name", type: "button", title: about || "Edit this habit", "aria-label": `Edit ${hb.name}`, onclick: () => void editHabit(hb.slug) }, name),
     goal && goalButtons(s, hb, goal),
     week(s, hb));
@@ -131,7 +135,7 @@ function todayRows(s: TodayScreen): Child[] {
   const folds = many && s.prefs.shelf.fold && done.length > 0;
   const open = folds ? habits.filter((x) => !x.done) : habits;
   return [
-    h("ul", { class: "habit-list", "data-keep": "habits" },
+    h("ul", { class: "habit-list dnd-list", "data-kind": "habit", "data-keep": "habits" },
       open.map((hb) => row(s, hb, many)),
       folds && !open.length && h("li", { class: "muted" }, "All done for today."),
       folds && showDone && done.map((hb) => row(s, hb, many))),
@@ -153,6 +157,25 @@ function ordered(s: TodayScreen): HabitItem[] {
   return list.filter((x) => !x.archived).sort((a, b) => by(at(a.slug, s.prefs.habit_order), at(b.slug, s.prefs.habit_order)) || by(at(a.slug, todays), at(b.slug, todays)));
 }
 
+/** A drop in today's or the edit list: `from` goes right before or after `to`. */
+export async function reorderHabit(from: string, to: string, where: Where, at: DOMRect): Promise<void> {
+  const put = (order: string[]): string[] => {
+    const next = order.filter((x) => x !== from);
+    next.splice(next.indexOf(to) + (where === "after" ? 1 : 0), 0, from);
+    return next;
+  };
+  const shown = [...document.querySelectorAll<HTMLElement>('.col-habits [data-drag="habit"]')].map((n) => n.dataset.id ?? "");
+  if (put(shown).every((x, i) => x === shown[i])) return;
+  const s = today();
+  if (!s || !(await loadList())) return;
+  // Every active habit, so the ones not due today keep their place.
+  const full = ordered(s).map((x) => x.slug);
+  if (!full.includes(from) || !full.includes(to)) return;
+  flipFrom.set("h:" + from, at);
+  flipOnly.add("h:" + from);
+  await saveOrder(put(full));
+}
+
 function editRows(s: TodayScreen): Child[] {
   const act2 = async (cmd: string, slug: string): Promise<boolean> => {
     const ok = await act(cmd, { slug });
@@ -166,7 +189,7 @@ function editRows(s: TodayScreen): Child[] {
     const slugs = active.map((x) => x.slug);
     const [slug] = slugs.splice(i, 1);
     if (slug) slugs.splice(i + by, 0, slug);
-    void act("set_preference", { key: "habit_order", value: slugs }).then(() => {
+    void saveOrder(slugs).then(() => {
       // At either end the button used is switched off: go on with the one beside it.
       if (slug && document.activeElement === document.body) focusRow(slug);
     });
@@ -174,8 +197,8 @@ function editRows(s: TodayScreen): Child[] {
   const focusRow = (slug: string | undefined): void => document.querySelector<HTMLElement>(`${slug ? `[data-flip="h:${CSS.escape(slug)}"]` : ".habit.editing"} .habit-tools button:not(:disabled)`)?.focus({ preventScroll: true });
   const days = (hb: HabitItem): string => (hb.days ? hb.days.map((d) => d[0]?.toUpperCase() + d.slice(1)).join(", ") : "Every day") + (hb.time ? ` at ${hb.time}` : "");
   return [
-    h("ul", { class: "habit-list", "data-keep": "habits" },
-      active.map((hb, i) => h("li", { class: "habit editing", "data-flip": "h:" + hb.slug },
+    h("ul", { class: "habit-list dnd-list", "data-kind": "habit", "data-keep": "habits" },
+      active.map((hb, i) => h("li", { class: "habit editing", "data-flip": "h:" + hb.slug, "data-drag": "habit", "data-id": hb.slug },
         h("button", { class: "habit-name", type: "button", "aria-label": `Edit ${hb.name}`, onclick: () => void editHabit(hb.slug) }, h("span", { class: "name" }, hb.name), h("small", {}, days(hb))),
         h("span", { class: "habit-tools" },
           h("button", { class: "btn icon", type: "button", "aria-label": `Move ${hb.name} up`, title: "Move up", disabled: i === 0, onclick: () => move(i, -1) }, ic("up", 14)),

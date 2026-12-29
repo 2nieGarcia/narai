@@ -5,6 +5,7 @@ import { keepTyping } from "./ui/typing.js";
 import { h, ic, type Child } from "./ui/dom.js";
 import { fmtDue, hm, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepSideways, layoutSegs, requestSwap } from "./ui/motion.js";
+import { isDragging } from "./ui/drag.js";
 import { closePop, isPopOpen, menu, oncePopClosed } from "./ui/pop.js";
 import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
 import type { PanelId, Screen, TodayScreen } from "./types.js";
@@ -105,12 +106,18 @@ export async function once(key: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then(async (s) => { await refreshList(); return s; }).then((s) => (isPopOpen() ? oncePopClosed(refreshScreen) : show(s, true)), (e) => toast({ kind: "err", title: String(e) }));
+/** True while something is open or being dragged; the refresh then comes right after it. */
+function held(): boolean {
+  if (isPopOpen()) oncePopClosed(refreshScreen);
+  else if (isDragging()) document.addEventListener("dragdone", refreshScreen, { once: true });
+  else return false;
+  return true;
+}
+export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then(async (s) => { await refreshList(); return s; }).then((s) => { if (!held()) show(s, true); }, (e) => toast({ kind: "err", title: String(e) }));
 
 /** A refresh nobody asked for (the minute timer, another window). It waits for an open question or picker. */
 export function refreshScreen(): void {
-  if (isPopOpen()) oncePopClosed(refreshScreen);
-  else void fetchScreen();
+  if (!held()) void fetchScreen();
 }
 
 /** `unasked`: the redraw is not the answer to something the user did here. */

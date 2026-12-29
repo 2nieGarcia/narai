@@ -180,6 +180,7 @@ html:not(.narrow) .hero:has(> .nudge-box) { z-index: 7; }
 .goal-btns { grid-area: 2 / 3; display: flex; justify-content: end; gap: 0.25rem; }
 .main .goal-btns .btn.round { width: 1.5rem; height: 1.5rem; }
 .many .habit:not(.editing) { min-height: 1.85rem; }
+.habit[data-drag] { user-select: none; }
 .habit .check { width: 1.2rem; height: 1.2rem; margin: 0; }
 .habit .check input { inset: -0.4rem; width: 2rem; height: 2rem; }
 .habit-name { min-width: 0; display: block; margin-left: -0.35rem; padding: 0.15rem 0.35rem; border: 0; border-radius: 0.5rem; background: none; text-align: left; line-height: 1.25; }

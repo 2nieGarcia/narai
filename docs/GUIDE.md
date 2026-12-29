@@ -30,7 +30,7 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
 
 - **Habits.** The habits due today, each with a box per day of this week. From ten habits on, the
   finished ones fold away. Press **Habits** to see the whole month, a habit's name to change it, and
-  **Edit** to reorder or archive.
+  **Edit** to reorder or archive. Drag a habit to put it where you want it.
   Create them from Atomic Habits prompts: who you're becoming, the two-minute version, and when
   you will do it. Give a habit an optional time of day (for example 07:30) and Today lists the
   timed ones first, earliest first. It is only a hint for order and display, not a reminder.
