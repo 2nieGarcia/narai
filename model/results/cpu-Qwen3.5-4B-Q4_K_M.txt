@@ -1,0 +1,17 @@
+tag              cases       right       wrong      missed       asked  unreadable
+all                 20       65.0%       35.0%        0.0%        0.0%        0.0%
+english             11       72.7%       27.3%        0.0%        0.0%        0.0%
+multi                8       62.5%       37.5%        0.0%        0.0%        0.0%
+set_task_done        7       57.1%       42.9%        0.0%        0.0%        0.0%
+set_habit_done       6       66.7%       33.3%        0.0%        0.0%        0.0%
+taglish              5       60.0%       40.0%        0.0%        0.0%        0.0%
+typo                 4       50.0%       50.0%        0.0%        0.0%        0.0%
+ask                  3       33.3%       66.7%        0.0%        0.0%        0.0%
+add_steps            2      100.0%        0.0%        0.0%        0.0%        0.0%
+add_to_counter       2       50.0%       50.0%        0.0%        0.0%        0.0%
+control_timer        1        0.0%      100.0%        0.0%        0.0%        0.0%
+edit_session         1      100.0%        0.0%        0.0%        0.0%        0.0%
+edit_task            1      100.0%        0.0%        0.0%        0.0%        0.0%
+log_time             1      100.0%        0.0%        0.0%        0.0%        0.0%
+start_timer          1      100.0%        0.0%        0.0%        0.0%        0.0%
+seconds per message: median 11.29, mean 13.14, max 42.09
