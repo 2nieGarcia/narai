@@ -413,7 +413,10 @@ export async function renameBucket(path: string, name: string): Promise<boolean>
   }
   const ok = await relocate(path, to);
   if (ok) toast({ kind: "ok", title: `Renamed to ${name.trim()}`, undo: () => void relocate(to, path) });
-  else st.renaming = path;
+  else {
+    st.renaming = path;
+    render(); // the failed write already drew the screen without the field
+  }
   return ok;
 }
 

@@ -101,7 +101,7 @@ export function projectsView(): HTMLElement {
       topBuckets().map((b) => treeRows(b, 0, at))),
     h("section", { class: "ppane" },
       h("div", { class: "phead" },
-        h("div", {}, h("h3", { class: "ptitle" }, at ? leaf(at) : "All tasks"), at.includes("/") && h("span", { class: "faint", style: "font-size:12px" }, `in ${pretty(parentOf(at))}`)),
+        h("div", {}, h("h3", { class: "ptitle" }, !at ? "All tasks" : st.renaming === at ? bucketLabel(at) : leaf(at)), at.includes("/") && h("span", { class: "faint", style: "font-size:12px" }, `in ${pretty(parentOf(at))}`)),
         at && st.renaming !== at && bucketTools(at)),
       h("div", { class: "board" },
         !rootEmpty(at) && (inFilter(at) || !secs.length) && h("div", { class: "bcol" },
