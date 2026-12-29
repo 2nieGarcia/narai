@@ -17,6 +17,9 @@
 - **Prompt box** ([#102](https://github.com/2nieGarcia/narai/issues/102)). Ctrl+Alt+A, then "gym done, essay due
   Friday". Narai shows the changes, Enter applies them, and one Undo takes them back. Off until you choose who reads
   what you type: Claude Code, OpenCode, or Anthropic with your own API key (Windows only).
+- **Google Calendar** ([#104](https://github.com/2nieGarcia/narai/issues/104)). Sign in once in your browser and
+  today's events show beside those of your feeds. Narai can only read. Windows only, in builds that have a Google
+  client.
 - Drag lists into your own order ([#95](https://github.com/2nieGarcia/narai/issues/95)) and drag today's habits
   ([#96](https://github.com/2nieGarcia/narai/issues/96)). Both work from the keyboard too.
 - Ctrl with plus, minus and 0 changes the size of the main window, from 80% to 150%
@@ -30,6 +33,7 @@
 
 ### Changed
 
+- The notification position "In the pill" is gone: it did nothing. If you had picked it, you now get "Bottom right".
 - Plainer words ([#78](https://github.com/2nieGarcia/narai/issues/78)): a lock-in is now a focus session, a bucket is
   a list, the pill is the floating clock, and drifting is getting distracted. Your files and settings keep their
   names. `/list Name` makes a list; `/bucket Name` still works.
@@ -37,6 +41,7 @@
 ### Fixed
 
 - A session can no longer be edited to end in the future ([#75](https://github.com/2nieGarcia/narai/issues/75)).
+- A pinned calendar shows today's events without opening it first.
 - Renaming a list in the Projects view updates its title ([#91](https://github.com/2nieGarcia/narai/issues/91)).
 - In Brush, the line of the pop-out timer stays between the clock and the task at every window size
   ([#92](https://github.com/2nieGarcia/narai/issues/92)).
