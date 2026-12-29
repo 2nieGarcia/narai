@@ -5,17 +5,30 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use crate::counters::parse_amount;
 use crate::dates::{
     NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
 };
 use crate::frontmatter::{Value, as_boolean, as_string, as_string_list, parse_frontmatter};
-use crate::text::{Doc, split_lines};
+use crate::text::{Doc, one_line, split_lines};
 
 /// `Daily` means every day; `Days` means only the listed weekdays, in calendar order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Schedule {
     Daily,
     Days(Vec<Weekday>),
+}
+
+/// What ticks a habit by itself: an amount to reach in a day (spec section 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Goal {
+    /// In thousandths, like `Counter`.
+    pub target: u64,
+    pub unit: Option<String>,
+    /// The name of a counter to follow.
+    pub counter: Option<String>,
+    /// A bucket path as written (`Tasks` is the root): the target is then minutes of focus on it.
+    pub bucket: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +46,7 @@ pub struct Habit {
     pub archived: bool,
     /// Read from the body, the only part of it the app looks at.
     pub cue: Option<String>,
+    pub goal: Option<Goal>,
 }
 
 /// Parse a habit file. Returns `None` when the file is not a habit (missing `type: habit` or
@@ -55,6 +69,23 @@ pub fn parse_habit(text: &str, slug: &str) -> Option<Habit> {
         created: as_string(field("created")).and_then(|c| parse_iso_date(&c)),
         archived: as_boolean(field("archived")),
         cue: cue_line(&doc).map(|(_, c)| c).filter(|c| !c.is_empty()),
+        goal: parse_goal(field("target"), |key| as_string(field(key))),
+    })
+}
+
+/// No valid target means no goal, and the other keys are then ignored.
+fn parse_goal(target: Option<&Value>, field: impl Fn(&str) -> Option<String>) -> Option<Goal> {
+    let target = parse_amount(&as_string(target)?).filter(|t| *t > 0)?;
+    let text = |key| {
+        field(key)
+            .map(|v| one_line(&v).trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    Some(Goal {
+        target,
+        unit: text("unit"),
+        counter: text("counter"),
+        bucket: text("bucket"),
     })
 }
 

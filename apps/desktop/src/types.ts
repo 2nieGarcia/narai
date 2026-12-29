@@ -12,6 +12,27 @@ export interface HabitToday {
   time: string | null;
   done: boolean;
   nudge: boolean;
+  goal: HabitGoal | null;
+}
+
+/** A habit's target and today's progress. Amounts are thousandths (milli). */
+export interface HabitGoal {
+  count: number;
+  target: number;
+  unit: string | null;
+  step: number;
+  /** Filled by focus sessions on `bucket`. */
+  minutes: boolean;
+  /** Slug of the counter it follows. */
+  counter: string | null;
+  bucket: string | null;
+}
+
+/** Sent with "habit-ticked" when a habit ticks itself. */
+export interface HabitTicked {
+  name: string;
+  slug: string;
+  date: IsoDate;
 }
 
 export interface Step {
@@ -84,6 +105,7 @@ export interface CutOff {
   minutes: number;
   label: string | null;
   start: string | null;
+  bucket: string | null;
 }
 
 export interface Prefs {
@@ -184,6 +206,21 @@ export interface HabitItem {
   days: string[] | null;
   cue: string | null;
   archived: boolean;
+  /** As typed, e.g. "2.5"; `unit`, `counter` and `bucket` are only set with it. */
+  target: string | null;
+  unit: string | null;
+  counter: string | null;
+  bucket: string | null;
+}
+
+/** `save_habit`'s `goal`. Leave it out to keep the habit's goal; a blank target clears it. */
+export interface GoalForm {
+  target: string | null;
+  unit: string | null;
+  /** A counter's name. */
+  counter: string | null;
+  /** A bucket path, "Tasks" for the root. */
+  bucket: string | null;
 }
 
 /** One day of `habit_history`, oldest first. */

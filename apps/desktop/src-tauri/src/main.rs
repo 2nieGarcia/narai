@@ -9,6 +9,7 @@
 mod actions;
 mod breakdown;
 mod focus;
+mod goals;
 mod popout;
 mod update;
 
@@ -29,7 +30,7 @@ use keel_core::dates::{
     parse_time_of_day, parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
-use keel_core::habit::{Schedule, habit_keys, normalise_key};
+use keel_core::habit::{Habit, Schedule, habit_keys, normalise_key};
 use keel_core::tasks::extract_due;
 use keel_core::vault::{
     DayHabits, Stats, TodayView, habit_has_history, history_start, stats, today_view,
@@ -64,6 +65,9 @@ struct WaitingSession {
     minutes: u32,
     label: Option<String>,
     start: Option<String>,
+    /// The bucket it was on ("" = root Tasks), for habits that count its minutes.
+    #[serde(default)]
+    bucket: Option<String>,
 }
 
 /// The global shortcuts of one counter: `add` and `remove` (empty = off).
@@ -606,6 +610,8 @@ impl Default for Settings {
 }
 
 struct Keel {
+    /// Habits that ticked themselves and have not been announced yet.
+    ticked: Mutex<Vec<goals::Ticked>>,
     settings_path: PathBuf,
     settings: Mutex<Settings>,
     /// The running lock-in, if any. Kept here so a closed or hidden window cannot lose it.
@@ -686,6 +692,7 @@ impl Keel {
         }
         keel_fs::set_day_start(settings.day_start);
         Keel {
+            ticked: Mutex::new(Vec::new()),
             settings_path,
             settings: Mutex::new(settings),
             session: Mutex::new(None),
@@ -773,6 +780,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             reason: e.to_string(),
         },
         Ok(s) => {
+            goals::announce(app);
             // Narai can die between writing the note and forgetting the session: nothing to ask then.
             let in_note = |w: &WaitingSession| {
                 let day = parse_iso_date(&w.date);
@@ -945,11 +953,7 @@ fn bump_today(keel: &Keel, slug: &str, delta: i64) -> Result<(String, u64), Stri
         .find(|c| c.slug == slug)
         .ok_or("Unknown counter.")?;
     let today = keel_fs::today();
-    let path = vault.join("daily").join(format!("{today}.md"));
-    keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
-        edits::bump_counter(text, counter, delta)
-    })
-    .map_err(|e| e.to_string())?;
+    goals::bump(keel, &vault, &snapshot.vault, today, counter, delta)?;
     let before = snapshot
         .vault
         .days
@@ -1035,6 +1039,20 @@ fn save_counter(
         return Err(format!(
             "Another counter is already called \u{201c}{}\u{201d}.",
             fields.name
+        ));
+    }
+    let timed = |h: &&Habit| h.goal.as_ref().is_some_and(|g| g.bucket.is_some());
+    let same = |name: &String| name.trim().to_lowercase() == fields.name.to_lowercase();
+    if let Some(h) = snapshot
+        .vault
+        .habits
+        .iter()
+        .filter(timed)
+        .find(|h| same(&h.name) || h.aliases.iter().any(same))
+    {
+        return Err(format!(
+            "The habit {} keeps its minutes under that name. Give the counter another one.",
+            h.name
         ));
     }
     let dir = vault.join("counters");
@@ -1197,7 +1215,7 @@ fn rename_bucket(
 
 /// Rename or move a bucket on disk, and everything saved that names it.
 fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
-    let (vault, _) = writable_vault(keel)?;
+    let (vault, snapshot) = writable_vault(keel)?;
     let from = parse_bucket(from)?.join("/");
     let to = parse_bucket(to)?.join("/");
     if from.is_empty() || to.is_empty() {
@@ -1221,7 +1239,16 @@ fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
             for b in s.priority_buckets.iter_mut().chain(&mut s.bucket_order) {
                 *b = moved(b);
             }
+            let sessions = s
+                .waiting_sessions
+                .iter_mut()
+                .chain(&mut s.interrupted_sessions)
+                .chain(&mut s.running_session);
+            for w in sessions {
+                w.bucket = w.bucket.as_deref().map(moved);
+            }
         })?;
+        goals::follow_rename(&vault, &snapshot.vault.habits, &from, &to)?;
     }
     Ok(())
 }
@@ -1803,6 +1830,11 @@ struct HabitItem {
     days: Option<Vec<&'static str>>,
     cue: Option<String>,
     archived: bool,
+    /// The target as the form shows it; the three below are only read with one.
+    target: Option<String>,
+    unit: Option<String>,
+    counter: Option<String>,
+    bucket: Option<String>,
 }
 
 #[tauri::command]
@@ -1821,6 +1853,10 @@ fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
         .habits
         .into_iter()
         .map(|h| HabitItem {
+            target: h.goal.as_ref().map(|g| counters::format_amount(g.target)),
+            unit: h.goal.as_ref().and_then(|g| g.unit.clone()),
+            counter: h.goal.as_ref().and_then(|g| g.counter.clone()),
+            bucket: h.goal.as_ref().and_then(|g| g.bucket.clone()),
             days: match &h.schedule {
                 Schedule::Daily => None,
                 Schedule::Days(days) => Some(days.iter().map(name_of).collect()),
@@ -1862,6 +1898,7 @@ fn save_habit(
     time: Option<String>,
     cue: Option<String>,
     days: Option<Vec<String>>,
+    goal: Option<goals::GoalForm>,
 ) -> Result<Screen, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -1888,7 +1925,9 @@ fn save_habit(
             parse_time_of_day(t).ok_or("Write the time of day as HH:MM, from 00:00 to 23:59.")?,
         ),
     };
+    let goal = goals::wanted(goal, slug.as_deref(), &name, &snapshot.vault)?;
     let fields = edits::HabitFields {
+        goal,
         name,
         identity,
         minimum,
@@ -3051,6 +3090,7 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     }
     close_card(app);
     close_timer(app);
+    goals::announce(app);
     let error = result.as_ref().err().cloned();
     let _ = app.emit(
         "focus-finished",
@@ -3073,6 +3113,7 @@ fn to_log(session: &Session, now: Instant) -> Option<WaitingSession> {
         minutes,
         label: session.label.clone(),
         start: Some(session.started_at.clone()),
+        bucket: session.bucket.clone(),
     })
 }
 
@@ -3157,25 +3198,43 @@ fn already_logged(focus: &[FocusEntry], session: &WaitingSession) -> bool {
 }
 
 fn log_focus(keel: &Keel, session: &WaitingSession) -> Result<(), String> {
-    let (vault, _) = writable_vault(keel)?;
+    let (vault, snapshot) = writable_vault(keel)?;
     let day = parse_iso_date(&session.date).ok_or("That is not a date.")?;
     let path = vault.join("daily").join(format!("{day}.md"));
+    let habits = &snapshot.vault.habits;
+    let mut names = Vec::new();
     keel_fs::edit(&path, Some(&edits::new_daily_file(day)), |t| {
+        names.clear();
         if already_logged(&parse_daily(t, day).focus, session) {
             return EditResult {
                 text: t.to_string(),
                 changed: false,
             };
         }
-        edits::append_focus(
+        let logged = edits::append_focus(
             t,
             session.minutes,
             session.label.as_deref(),
             session.start.as_deref(),
-        )
+        );
+        // The same write, so a session's minutes are never added twice.
+        let (next, reached) = keel_core::goals::add_minutes(
+            &logged.text,
+            day,
+            session.bucket.as_deref(),
+            session.minutes,
+            habits,
+            &snapshot.vault.counters,
+        );
+        names = reached;
+        EditResult {
+            changed: logged.changed || next.changed,
+            ..next
+        }
     })
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    goals::queue(keel, habits, day, names);
+    Ok(())
 }
 
 /// Change one preference. Values come from the page, so each is checked here before it is saved.
@@ -3706,7 +3765,9 @@ fn counter_press(app: &AppHandle, slug: &str, add: bool) -> serde_json::Value {
         return serde_json::json!({ "name": "", "error": "Unknown counter." });
     };
     let delta = if add { c.step as i64 } else { -(c.step as i64) };
-    match bump_today(&app.state::<Keel>(), slug, delta) {
+    let bumped = bump_today(&app.state::<Keel>(), slug, delta);
+    goals::announce(app);
+    match bumped {
         Ok((_, now)) => serde_json::json!({
             "name": c.name,
             "count": counters::format_amount(now),
@@ -4033,6 +4094,7 @@ fn main() {
             use_vault,
             set_habit,
             counter_bump,
+            goals::habit_bump,
             save_counter,
             delete_counter,
             add_task,
@@ -4427,6 +4489,7 @@ mod tests {
             minutes: 25,
             label: Some(label.into()),
             start: Some("21:46".into()),
+            bucket: None,
         };
         keel.update(|s| s.interrupted_sessions = vec![one("A"), one("B")])
             .unwrap();
@@ -4450,6 +4513,7 @@ mod tests {
             minutes: 25,
             label: Some("Thesis".into()),
             start: Some("21:46".into()),
+            bucket: None,
         };
 
         fs::rename(&vault, &away).unwrap();
@@ -4465,6 +4529,59 @@ mod tests {
         assert!(keel.settings.lock().unwrap().waiting_sessions.is_empty());
         let note = fs::read_to_string(vault.join("daily/2026-12-22.md")).unwrap();
         assert_eq!(note.matches("- 25m — 21:46 · Thesis").count(), 1, "{note}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_adds_its_minutes_to_a_bucket_habit_once_on_its_own_day() {
+        let dir = temp_root("bucket-goal");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        fs::write(
+            vault.join("habits/study.md"),
+            "---\ntype: habit\nname: Study\ntarget: 45\nbucket: School\n---\n",
+        )
+        .unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let yesterday = keel_fs::today().pred_opt().unwrap().to_string();
+        let on = |date: &str, start: &str, minutes| WaitingSession {
+            date: date.into(),
+            minutes,
+            label: None,
+            start: Some(start.into()),
+            bucket: Some("School/Math".into()),
+        };
+        let note = |date: &str| {
+            fs::read_to_string(vault.join("daily").join(format!("{date}.md"))).unwrap()
+        };
+        let today = keel_fs::today().to_string();
+
+        log_focus(&keel, &on(&today, "09:00", 30)).unwrap();
+        log_focus(&keel, &on(&today, "09:00", 30)).unwrap();
+        assert!(
+            note(&today).contains("- Study: 30 min\n"),
+            "{}",
+            note(&today)
+        );
+        assert!(keel.ticked.lock().unwrap().is_empty());
+
+        log_focus(&keel, &on(&yesterday, "22:00", 50)).unwrap();
+        let past = note(&yesterday);
+        assert!(
+            past.contains("- Study: 50 min\n") && past.contains("- [x] Study"),
+            "{past}"
+        );
+        assert!(!note(&today).contains("[x]"));
+        let ticked = keel.ticked.lock().unwrap().clone();
+        assert_eq!(
+            ticked,
+            [goals::Ticked {
+                name: "Study".into(),
+                slug: "study".into(),
+                date: yesterday,
+            }]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4589,6 +4706,7 @@ mod tests {
     #[test]
     fn habits_follow_the_users_order_and_new_ones_come_last() {
         let habit = |slug: &str| keel_core::vault::HabitToday {
+            goal: None,
             slug: slug.into(),
             name: slug.into(),
             identity: None,

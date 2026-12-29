@@ -15,6 +15,7 @@ pub mod daily;
 pub mod dates;
 pub mod edits;
 pub mod frontmatter;
+pub mod goals;
 pub mod habit;
 pub mod ical;
 pub mod matching;

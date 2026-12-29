@@ -66,6 +66,7 @@ fn new_habit_file_writes_a_habit_the_parser_reads_back_with_the_cue_in_the_body(
         days: Some(vec![Weekday::Mon, Weekday::Fri]),
         created: date("2026-11-10"),
         cue: Some("After I put my phone on the charger".into()),
+        goal: None,
     });
     let habit = parse_habit(&text, "read").unwrap();
     assert_eq!(habit.name, "Read: fiction");
@@ -95,6 +96,7 @@ fn new_habit_file_writes_daily_when_no_days_are_chosen_and_skips_empty_fields() 
         days: None,
         created: date("2026-11-10"),
         cue: None,
+        goal: None,
     });
     assert_eq!(
         text,
@@ -156,6 +158,7 @@ fn fields(name: &str, minimum: Option<&str>, days: Option<Vec<Weekday>>) -> Habi
         days,
         created: date("2026-11-10"),
         cue: Some("after coffee.".into()),
+        goal: None,
     }
 }
 
@@ -328,6 +331,7 @@ fn set_cue_inserts_between_the_frontmatter_and_the_body() {
     let new = |cue: Option<&str>| {
         new_habit_file(&HabitFields {
             cue: cue.map(Into::into),
+            goal: None,
             ..fields("Read", None, None)
         })
     };
@@ -354,6 +358,7 @@ fn set_cue_keeps_crlf_bom_and_a_missing_final_newline() {
 fn update_habit_file_edits_and_clears_the_cue() {
     let new = HabitFields {
         cue: Some("after tea".into()),
+        goal: None,
         ..fields("Read", Some("2 pages"), None)
     };
     assert_eq!(

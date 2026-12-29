@@ -13,7 +13,7 @@ use crate::counters::{Counter, counts_in, format_amount, matches, parse_counter}
 use crate::daily::{Section, SectionName, entries_in, find_section, focus_in, split_note};
 use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
-use crate::habit::{Habit, habit_keys, normalise_key};
+use crate::habit::{Goal, Habit, habit_keys, normalise_key};
 use crate::habit::{Schedule, after_cue_prefix, cue_line, is_plain_text, parse_habit};
 use crate::tasks::{DueFormat, extract_due, format_due, format_task_line};
 use crate::text::{
@@ -291,6 +291,19 @@ pub struct HabitFields {
     pub days: Option<Vec<crate::dates::Weekday>>,
     pub created: NaiveDate,
     pub cue: Option<String>,
+    pub goal: Option<Goal>,
+}
+
+/// The goal's frontmatter keys, each with its value as YAML.
+fn goal_keys(goal: Option<&Goal>) -> [(&'static str, Option<String>); 4] {
+    let text =
+        |v: fn(&Goal) -> &Option<String>| goal.and_then(|g| v(g).as_deref().map(yaml_scalar));
+    [
+        ("target", goal.map(|g| format_amount(g.target))),
+        ("unit", text(|g| &g.unit)),
+        ("counter", text(|g| &g.counter)),
+        ("bucket", text(|g| &g.bucket)),
+    ]
 }
 
 /// A new habit file in the one form this writer emits. The cue becomes the body, which belongs to
@@ -310,6 +323,11 @@ pub fn new_habit_file(fields: &HabitFields) -> String {
     match &fields.days {
         Some(days) if !days.is_empty() => lines.push(format!("days: {}", days_yaml(days))),
         _ => lines.push("frequency: daily".into()),
+    }
+    for (key, value) in goal_keys(fields.goal.as_ref()) {
+        if let Some(v) = value {
+            lines.push(format!("{key}: {v}"));
+        }
     }
     lines.push(format!("created: {}", fields.created));
     lines.push("---".into());
@@ -435,6 +453,16 @@ pub fn update_habit_file(text: &str, fields: &HabitFields) -> EditResult {
             Schedule::Daily => {
                 changes.push(("frequency", Some("daily".into())));
                 changes.push(("days", None));
+            }
+        }
+    }
+
+    // Without a valid target the file has no goal, and its other keys stay until one is set.
+    if current.goal != fields.goal {
+        let old = goal_keys(current.goal.as_ref());
+        for ((key, new), (_, old)) in goal_keys(fields.goal.as_ref()).into_iter().zip(old) {
+            if current.goal.is_none() || new != old {
+                changes.push((key, new));
             }
         }
     }

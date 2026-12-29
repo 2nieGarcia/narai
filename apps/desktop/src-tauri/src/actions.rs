@@ -235,6 +235,7 @@ pub fn run(app: &AppHandle, action: Action) -> Result<Answer, String> {
         other => perform(&keel, other),
     };
     // Also after a failure: an edit can stop halfway.
+    goals::announce(app);
     if !reads {
         let _ = app.emit("focus-changed", ());
     }
