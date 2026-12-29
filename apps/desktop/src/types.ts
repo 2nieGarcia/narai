@@ -158,6 +158,8 @@ export interface TodayScreen {
   read_only: boolean;
   autostart: boolean;
   popped_out: boolean;
+  /** Words for a day and the date each means, counted from the app's today. */
+  due_words: [string, IsoDate][];
   focus: Focus | null;
   prefs: Prefs;
   drift_available: boolean;

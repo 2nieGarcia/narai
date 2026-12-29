@@ -1,11 +1,12 @@
 // Tasks tile, part 2: the pieces every view shares (task row or card, the opened task, "+ New task",
 // bucket tools, the inline name field, the delete confirm and the bucket filter).
 import { act, render, isWritable, saveUi, swapRender, ui } from "../app.js";
+import { parseLine, unknownWarning, type Parsed } from "../ui/add-line.js";
 import { checkSvg, h, ic, type Child, type Props } from "../ui/dom.js";
 import { fmtDue, parseIso } from "../ui/fmt.js";
 import { askAt } from "../ui/confirm.js";
 import { closePop, duePicker, listbox, menu, popover } from "../ui/pop.js";
-import { toast } from "../ui/toast.js";
+import { dropToast, toast } from "../ui/toast.js";
 import type { Task } from "../types.js";
 import {
   S, addStep, addTask, bucketKey, bucketNameError, byDueNow, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
@@ -104,6 +105,28 @@ function peek(t: Task): HTMLElement {
       h("button", { class: "btn icon", "aria-label": "Close", title: "Close (Esc)", onclick: () => { st.open = null; render(); } }, ic("up", 14))));
 }
 
+export const parseAdd = (text: string, bucket: string): Parsed =>
+  parseLine(text, { buckets: ["", ...S().today.buckets], picked: bucket, dueWords: S().due_words });
+
+/** The line the unknown "/word" warning was shown for: Enter on the same text adds it as it is. */
+let warned = "";
+/** A typed line as the task to add, or null after saying why not. A typed word beats `bucket` and `due`. */
+export function readAddLine(text: string, bucket: string, due: string | null): { task: string; bucket: string; due: string | null } | null {
+  const p = parseAdd(text, bucket);
+  if (!p.task) {
+    toast({ kind: "err", key: "add-line", title: "Type the task too." });
+    return null;
+  }
+  if (p.unknown.length && warned !== text) {
+    warned = text;
+    toast({ kind: "err", key: "add-line", title: unknownWarning(p.unknown) });
+    return null;
+  }
+  warned = "";
+  dropToast("add-line");
+  return { task: p.task, bucket: p.bucket, due: p.due ?? due };
+}
+
 /** "+ New task" at the end of a group; the new task gets that group's bucket or date. */
 export function newRow(g: Group): HTMLElement | null {
   if (g.accept === false || !isWritable()) return null;
@@ -114,8 +137,9 @@ export function newRow(g: Group): HTMLElement | null {
       if (e.key === "Escape") { st.newIn = null; render(); }
       if (e.key === "Enter" && inp.value.trim()) {
         const due = g.path === undefined ? g.due ?? null : S().prefs.default_due === "today" ? S().today.date : null;
+        const line = readAddLine(inp.value, g.path ?? "", due);
         // The field stays open for the next one.
-        void addTask(inp.value.trim(), due, g.path ?? "").then(() => document.querySelector<HTMLElement>(sel)?.focus());
+        if (line) void addTask(line.task, line.due, line.bucket).then(() => document.querySelector<HTMLElement>(sel)?.focus());
       }
     });
     inp.addEventListener("blur", () => {

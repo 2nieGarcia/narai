@@ -22,8 +22,8 @@ use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
 use keel_core::counters;
 use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
-    Datelike, NaiveDate, WEEKDAYS, Weekday, minutes_since, parse_iso_date, parse_time_of_day,
-    parse_weekday,
+    Datelike, NaiveDate, WEEKDAYS, Weekday, due_words, minutes_since, parse_iso_date,
+    parse_time_of_day, parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
 use keel_core::habit::{Schedule, habit_keys, normalise_key};
@@ -697,7 +697,7 @@ enum Screen {
         unreadable: Vec<String>,
         read_only: bool,
         autostart: bool,
-        focus: Option<FocusStatus>,
+        focus: Box<Option<FocusStatus>>,
         prefs: Box<Settings>,
         /// False on Wayland, which never shows Narai the window in front.
         drift_available: bool,
@@ -705,6 +705,8 @@ enum Screen {
         popped_out: bool,
         /// The What's new page has not been read yet.
         notes_new: bool,
+        /// The words for a day in a typed task line, and the date each means.
+        due_words: Vec<(String, NaiveDate)>,
         /// The background of each small window, by `WINDOWS` name.
         backgrounds: BTreeMap<&'static str, String>,
     },
@@ -756,18 +758,20 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             Screen::Today {
                 notes_new: prefs.notes_seen != NOTES,
                 backgrounds: prefs.backgrounds(),
+                due_words: due_words(today),
                 vault: shown(&vault),
                 today: Box::new(view),
                 conflicts: s.conflicts,
                 unreadable: s.unreadable,
                 read_only: s.read_only,
                 autostart: app.autolaunch().is_enabled().unwrap_or(false),
-                focus: keel
-                    .session
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .map(|s| s.status(Instant::now())),
+                focus: Box::new(
+                    keel.session
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .map(|s| s.status(Instant::now())),
+                ),
                 prefs: Box::new(prefs),
                 drift_available: focus::drift_available(),
                 popped_out: app.get_webview_window(TIMER).is_some(),
@@ -2656,7 +2660,7 @@ fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
     serde_json::json!({
         "current_bucket": current,
         "buckets": buckets,
-        "today": keel_fs::today().to_string()
+        "due_words": due_words(keel_fs::today())
     })
 }
 

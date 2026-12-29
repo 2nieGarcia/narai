@@ -2,6 +2,7 @@
 // bucket picker, the arrow keys step through buckets; "/bucket Name" makes a bucket inside the
 // current one; Enter adds; Escape (or the shortcut again) closes.
 import "./ui/small.js";
+import { parseLine, slug, unknownWarning, type DueWords, type Parsed } from "./ui/add-line.js";
 import { openBucketTree } from "./ui/bucket-tree.js";
 import { parseIso } from "./ui/fmt.js";
 
@@ -16,33 +17,8 @@ let buckets: string[] = [""];
 let picked = "";
 const label = (b: string): string => (b ? b.replaceAll("/", " › ") : "Tasks");
 
-const iso = (d: Date): string =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-/** The app's today, which a late day start keeps behind the clock. */
-let now = new Date();
-
-/** "/today", "/tomorrow" (or "/tmr"), "/mon".."/sun" (the next one) -> YYYY-MM-DD. */
-function dueFor(word: string): string | null {
-  const d = now;
-  if (word === "today") return iso(d);
-  if (word === "tomorrow" || word === "tmr") return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-  const day = DAYS.indexOf(word.slice(0, 3));
-  if (day < 0 || word.length < 3) return null;
-  const ahead = (day - d.getDay() + 7) % 7 || 7;
-  return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + ahead));
-}
-
-/** A bucket's command form: lowercase, spaces as "-" ("School/Math Notes" -> "school/math-notes"). */
-const slug = (b: string): string => (b ? b.toLowerCase().replaceAll(" ", "-") : "tasks");
-
-/** Buckets matching a "/word": the last part starting with it first, then any part containing it. */
-function bucketsFor(word: string): string[] {
-  const w = slug(word);
-  const name = slug;
-  const starts = buckets.filter((b) => name(b).split("/").pop()!.startsWith(w));
-  return [...starts, ...buckets.filter((b) => name(b).includes(w) && !starts.includes(b))];
-}
+/** Sent by Rust, counted from the app's today, which a late day start keeps behind the clock. */
+let dueWords: DueWords = [];
 
 /** "/bucket Name" -> the new bucket's full path under the picked bucket; "" when the name is missing; null when not a /bucket line. */
 function newBucket(): string | null {
@@ -52,37 +28,7 @@ function newBucket(): string | null {
   return name ? (picked ? `${picked}/${name}` : name) : "";
 }
 
-interface Parsed {
-  task: string;
-  /** "/words" that name neither a bucket nor a day. */
-  unknown: string[];
-  bucket: string;
-  due: string | null;
-  /** Buckets the "/word" matched, so Tab cycles only those. */
-  matches: string[] | null;
-}
-
-function parse(): Parsed {
-  let bucket = picked;
-  let due: string | null = null;
-  let matches: string[] | null = null;
-  const keep: string[] = [];
-  const unknown: string[] = [];
-  for (const word of text.value.split(/\s+/)) {
-    const cmd = word.startsWith("/") && word.length > 1 ? word.slice(1).toLowerCase() : null;
-    const d = cmd ? dueFor(cmd) : null;
-    const found = cmd && !d ? bucketsFor(cmd) : [];
-    if (d) due = d;
-    else if (found.length) {
-      matches = found;
-      bucket = found.includes(picked) ? picked : found[0]!;
-    } else {
-      keep.push(word);
-      if (cmd) unknown.push(word);
-    }
-  }
-  return { unknown, task: keep.join(" ").trim(), bucket, due, matches };
-}
+const parse = (): Parsed => parseLine(text.value, { buckets, picked, dueWords });
 
 const dueLong = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
 
@@ -99,8 +45,8 @@ function paint(): void {
   dueChip.textContent = p.due ? `Due ${dueLong.format(parseIso(p.due))}` : "";
 }
 
-void invoke<{ current_bucket: string | null; buckets: string[]; today: string }>("quickadd_state").then((s) => {
-  now = parseIso(s.today);
+void invoke<{ current_bucket: string | null; buckets: string[]; due_words: DueWords }>("quickadd_state").then((s) => {
+  dueWords = s.due_words;
   buckets = ["", ...s.buckets];
   picked = buckets.includes(s.current_bucket ?? "") ? (s.current_bucket ?? "") : "";
   paint();
@@ -132,7 +78,7 @@ let dismissed = false;
 function candidates(): Sugg[] {
   const due = ["today", "tomorrow", "mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((cmd) => ({
     cmd,
-    right: dueFor(cmd) ?? "",
+    right: dueWords.find(([w]) => w === cmd)?.[1] ?? "",
     bucket: false,
   }));
   const bs = buckets.map((b) => ({ cmd: slug(b), right: label(b), bucket: true }));
@@ -215,7 +161,7 @@ function warn(words: string[]): void {
   const row = document.createElement("div");
   row.className = "qa-opt qa-warn";
   row.setAttribute("role", "alert");
-  row.textContent = `No bucket or day called ${words.join(" or ")}. Fix it, or press Enter again to keep it as text.`;
+  row.textContent = unknownWarning(words);
   listEl.hidden = false;
   listEl.replaceChildren(row);
 }
@@ -271,8 +217,8 @@ text.addEventListener("keydown", async (e) => {
     text.setCustomValidity("");
     try {
       await invoke("quickadd_bucket", { path: nb });
-      const s = await invoke<{ buckets: string[]; today: string }>("quickadd_state");
-      now = parseIso(s.today);
+      const s = await invoke<{ buckets: string[]; due_words: DueWords }>("quickadd_state");
+      dueWords = s.due_words;
       buckets = ["", ...s.buckets];
       picked = buckets.includes(nb) ? nb : picked;
       text.value = "";

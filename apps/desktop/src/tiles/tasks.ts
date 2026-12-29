@@ -9,7 +9,7 @@ import {
   S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, shownOf, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
-import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
+import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, parseAdd, readAddLine, taskList, taskRow } from "./tasks-parts.js";
 import { columnsView, foldersView, projectsView } from "./tasks-views.js";
 
 let dragReady = false;
@@ -103,23 +103,39 @@ function quickAdd(): HTMLElement {
   const s = S();
   const due = st.addDue ?? (s.prefs.default_due === "today" ? s.today.date : "");
   const bucket = s.today.buckets.includes(st.addBucket) ? st.addBucket : "";
-  const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task", value: st.draft, oninput: (e) => { st.draft = e.target.value; } });
+  const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task", value: st.draft });
   const opts: ListOption[] = [{ value: "", label: "Tasks", hint: "no bucket" }, ...s.today.buckets.map((b) => ({ value: b, label: b.split("/").pop() ?? b, depth: b.split("/").length }))];
+  // The pickers show what the typed words mean; they are swapped alone so the box keeps its caret.
+  const pickers = (): HTMLElement[] => {
+    const p = parseAdd(st.draft, bucket);
+    return [
+      duePicker(p.due ?? due, dueCtx(), (k) => { st.addDue = k; render(); }),
+      listbox(opts, { label: "Bucket", prefix: "In", value: p.bucket, onChange: (v) => { st.addBucket = v; render(); } }),
+    ];
+  };
+  let shown = pickers();
+  text.addEventListener("input", () => {
+    st.draft = text.value;
+    const next = pickers();
+    shown.forEach((n, i) => n.replaceWith(next[i] as HTMLElement));
+    shown = next;
+  });
   return h("form", { class: "add-task", onsubmit: (e) => {
     e.preventDefault();
     const v = text.value.trim();
     if (!v) return text.focus();
+    const line = readAddLine(v, bucket, due);
+    if (!line) return;
     void once("add-task", async () => {
       st.draft = "";
       st.addDue = undefined;
-      if (!(await addTask(v, due, bucket))) {
+      if (!(await addTask(line.task, line.due, line.bucket))) {
         st.draft = v;
         render();
       }
     });
   } }, text,
-    duePicker(due, dueCtx(), (k) => { st.addDue = k; render(); }),
-    listbox(opts, { label: "Bucket", prefix: "In", value: bucket, onChange: (v) => { st.addBucket = v; render(); } }),
+    shown,
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
 }
 

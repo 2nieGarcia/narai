@@ -85,8 +85,9 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   per habit; click one to show just that habit. There are no streaks, on purpose.
 - **Small windows.** Each has a global shortcut you can change in Settings: the floating clock
   (Ctrl+Alt+K), quick add (Ctrl+Alt+N) and the **Now window** (Ctrl+Alt+J), which lists the open tasks
-  in your current bucket (all of them with no bucket), soonest due first, then today's habits. In quick add, `/fri` sets a day and `/School` a
-  bucket; a `/word` it doesn't know is questioned before it is saved as text.
+  in your current bucket (all of them with no bucket), soonest due first, then today's habits. In quick add and in the Tasks card's add boxes, `/fri`,
+  `/tomorrow` or `/2026-12-31` sets a day and `/School` a bucket; a `/word` it doesn't know is
+  questioned before it is saved as text.
 - **Notifications.** Short messages for what just happened, bottom right by default; Settings can
   move them to a pill on the floating timer or to the top, and set how long they stay (errors
   stay until closed).

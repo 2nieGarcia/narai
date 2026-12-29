@@ -321,3 +321,47 @@ fn minutes_since_wraps_past_midnight() {
     assert_eq!(minutes_since("noon", "09:00"), None);
     assert_eq!(minutes_since("09:00", ""), None);
 }
+
+#[test]
+fn a_weekday_word_means_the_next_such_day_never_today() {
+    use keel_core::dates::{Datelike, add_days, due_word};
+    let names = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    // 2026-12-28 is a Monday.
+    let monday = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+    for t in 0..7 {
+        let today = add_days(monday, t);
+        for (i, name) in names.iter().enumerate() {
+            for n in 3..=name.len() {
+                let got = due_word(&name[..n], today).expect(name);
+                assert_eq!(got.weekday().num_days_from_monday() as usize, i, "{name}");
+                assert!(
+                    (1..=7).contains(&(got - today).num_days()),
+                    "{name} from {today}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn due_words_take_tomorrow_across_a_month_end_and_plain_dates() {
+    use keel_core::dates::{due_word, due_words};
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    let today = day(2026, 11, 30);
+    assert_eq!(due_word("today", today), Some(today));
+    assert_eq!(due_word(" Tomorrow ", today), Some(day(2026, 12, 1)));
+    assert_eq!(due_word("TMR", today), Some(day(2026, 12, 1)));
+    assert_eq!(due_word("2027-01-05", today), Some(day(2027, 1, 5)));
+    for not_a_day in ["monthly", "sunk", "mo", "2026-02-30", ""] {
+        assert_eq!(due_word(not_a_day, today), None, "{not_a_day}");
+    }
+    assert!(due_words(today).contains(&("wedn".to_string(), day(2026, 12, 2))));
+}
