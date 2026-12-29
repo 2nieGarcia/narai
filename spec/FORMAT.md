@@ -99,7 +99,12 @@ Cue: after I put my phone on the charger.
 | `archived` | no | `true` hides the habit from today's list without deleting anything. |
 
 Body text below the frontmatter is free-form and belongs to the user. An implementation **must
-preserve it exactly** and must preserve any frontmatter key it does not recognise.
+preserve it exactly** and must preserve any frontmatter key it does not recognise. The one
+exception is the cue: an application may show and edit the first body line outside code fences that
+starts with `Cue:` (any case), as the text after the colon; failing that, the first non-blank body
+line, if it is followed by a blank line or the end of the file and does not start with whitespace,
+`#`, `>`, `-`, `*`, `+`, a number followed by `.` or `)`, `|`, a code fence, `<` or `![`. Editing the
+cue must change nothing else in the body beyond adding or removing that line and its blank lines.
 
 The filename slug is not semantically meaningful; `name` is. Renaming a file does not rename a
 habit.

@@ -213,7 +213,7 @@ export function openHabitDialog(habit: HabitItem | null): void {
   const name = h("input", { class: "input", placeholder: "e.g., Drink water", value: habit?.name ?? "", "aria-label": "Habit" });
   const min = h("input", { class: "input", placeholder: "e.g., One glass", value: habit?.minimum ?? "" });
   const who = h("input", { class: "input", placeholder: "e.g., Someone who looks after their body", value: habit?.identity ?? "" });
-  const cue = h("input", { class: "input", placeholder: "After what? e.g., After waking up" });
+  const cue = h("input", { class: "input", placeholder: "After what? e.g., After waking up", value: habit?.cue ?? "" });
   const time = h("input", { class: "input", type: "time", style: "width:9rem", value: habit?.time ?? "" });
   const dayBox = h("div", { class: "daypick", hidden: every }, DAYS.map((d) => h("button", {
     type: "button", "aria-pressed": String(days.has(d)),
@@ -247,7 +247,7 @@ export function openHabitDialog(habit: HabitItem | null): void {
         name: name.value,
         identity: who.value.trim() || null,
         minimum: min.value.trim() || null,
-        cue: habit ? null : cue.value.trim() || null,
+        cue: cue.value.trim() || null,
         time: time.value || null,
         days: every ? null : DAYS.filter((d) => days.has(d)),
       });
@@ -287,9 +287,7 @@ export function openHabitDialog(habit: HabitItem | null): void {
       field("Habit", name),
       field("Smallest version that still counts", min),
       field("Who you're becoming (optional)", who, "Shown in the month view and when you point at the habit."),
-      !habit
-        ? h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:12px" }, field("Cue (optional)", cue, "Kept as a note in the habit's file."), field("Time of day", time))
-        : field("Time of day", time),
+      h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:12px" }, field("Cue (optional)", cue, "Kept as a note in the habit's file."), field("Time of day", time)),
       h("div", { class: "field" }, h("span", {}, "How often"),
         h("div", { class: "seg", style: "align-self:flex-start" }, ([["every", "Every day"], ["some", "Some days"]] as const).map(([v, l]) => h("button", {
           type: "button", "aria-pressed": String((v === "every") === every),

@@ -1679,6 +1679,7 @@ struct HabitItem {
     time: Option<String>,
     /// `None` means every day.
     days: Option<Vec<&'static str>>,
+    cue: Option<String>,
     archived: bool,
 }
 
@@ -1707,6 +1708,7 @@ fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
             identity: h.identity,
             minimum: h.minimum,
             time: h.time,
+            cue: h.cue,
             archived: h.archived,
         })
         .collect())

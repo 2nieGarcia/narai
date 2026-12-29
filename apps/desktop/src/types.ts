@@ -181,6 +181,7 @@ export interface HabitItem {
   minimum: string | null;
   time: string | null;
   days: string[] | null;
+  cue: string | null;
   archived: boolean;
 }
 
