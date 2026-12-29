@@ -53,6 +53,26 @@ fn segment(s: &str) -> Result<String, String> {
     Ok(s.to_string())
 }
 
+/// The bucket a linked folder gets: the folder's own name made valid, then " 2", " 3" while taken.
+pub fn folder_bucket_name(folder: &str, taken: impl Fn(&str) -> bool) -> String {
+    let kept: String = folder
+        .chars()
+        .filter(|&c| !"<>:\"/\\|?*".contains(c) && c >= ' ')
+        .take(MAX_SEGMENT_CHARS - 4)
+        .collect();
+    let kept = kept.trim().trim_end_matches('.').trim_end();
+    // Still refused with a number after it (empty, or "con.txt"): the name is no use at all.
+    let base = if kept.is_empty() || segment(&format!("{kept} 2")).is_err() {
+        "Project"
+    } else {
+        kept
+    };
+    std::iter::once(base.to_string())
+        .chain((2..).map(|n| format!("{base} {n}")))
+        .find(|n| segment(n).is_ok() && !n.eq_ignore_ascii_case("tasks") && !taken(n))
+        .expect("there is always a free number")
+}
+
 /// Relative file of a bucket: [] -> "tasks.md"; ["School","Math"] -> "tasks/School/Math.md".
 pub fn bucket_file(segments: &[String]) -> String {
     if segments.is_empty() {
@@ -161,6 +181,22 @@ mod tests {
         assert!(parse_bucket(&"a".repeat(81)).is_err());
         assert!(parse_bucket(&vec!["a"; 32].join("/")).is_ok());
         assert!(parse_bucket(&vec!["a"; 33].join("/")).is_err());
+    }
+
+    #[test]
+    fn a_folder_names_its_bucket() {
+        let free = |f: &str| folder_bucket_name(f, |_| false);
+        assert_eq!(free("site"), "site");
+        assert_eq!(free(" a:b?. "), "ab");
+        assert_eq!(free("tasks"), "tasks 2");
+        assert_eq!(free("CON"), "CON 2");
+        assert_eq!(free("con.x"), "Project");
+        assert_eq!(free(""), "Project");
+        assert!(parse_bucket(&free(&"a".repeat(200))).is_ok());
+        assert_eq!(
+            folder_bucket_name("Site", |n| ["Site", "Site 2"].contains(&n)),
+            "Site 3"
+        );
     }
 
     #[test]

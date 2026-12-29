@@ -23,6 +23,8 @@ plain text files in a folder you pick.
   as 3 problems or 30 minutes on a bucket, and ticks itself when you reach it.
 - **Tasks in buckets.** School, work and home sit side by side, each with its own colour. Tasks can have a
   date and steps, and Ctrl+Alt+N adds one from any other app.
+- **Linked project folders.** A bucket can live as a `narai.md` file inside a project folder. If that
+  folder is a public repository and you commit the file, anyone can read those tasks.
 - **Counters** for anything you count in a day, such as glasses of water or pages.
 - **Small windows** for the timer, your next tasks and quick add, in six styles you can match to your desktop.
 

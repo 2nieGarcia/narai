@@ -3,6 +3,7 @@
 import { act, invoke, render, saveUi, ui, view } from "./app.js";
 import { layoutChoices } from "./shelf.js";
 import { openNotes } from "./notes.js";
+import { linkedFolders } from "./tiles/tasks-parts.js";
 import { PAINTINGS } from "./ui/paintings.js";
 import { BACKGROUNDS, lookOf, progressMarks, shapeOf, STYLES, WINDOWS, type StyleId, type WinId } from "./ui/backgrounds.js";
 import { h, ic, type Child } from "./ui/dom.js";
@@ -262,6 +263,7 @@ export function settingsPane(s: TodayScreen): Node[] {
               Array.from({ length: 12 }, (_, i) => h("option", { value: String(i), selected: p.day_start === i }, `${String(i).padStart(2, "0")}:00`)))),
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
           row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); })),
+          ...linkedFolders(),
     ],
     Calendars: () => [
           calendarsView(p.calendars),

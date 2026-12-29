@@ -436,7 +436,7 @@ fn get_today(keel: &Keel) -> Result<Answer, String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     let today = keel_fs::today();
     // Not writable_vault: a folder that can only be read can still be read.
-    let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let (snapshot, _) = load_all(keel, &vault, history_start(today)).map_err(|e| e.to_string())?;
     let view = today_view(&snapshot.vault, today);
     let habits: Vec<_> = view
         .habits
@@ -1024,6 +1024,21 @@ mod tests {
         assert!(error.contains("\"Essay\" in Tasks"), "{error}");
         assert!(error.contains("\"Essay draft\" in School"), "{error}");
         assert_eq!(before, (f.read("tasks.md"), f.read("tasks/School.md")));
+    }
+
+    #[test]
+    fn a_linked_bucket_takes_tasks_and_ticks() {
+        let f = Folder::new("linked");
+        let project = f.dir.join("Site");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("narai.md"), "# Site\n").unwrap();
+        add_link(&f.keel, project.to_str().unwrap()).unwrap();
+        f.run(json!({ "action": "add_task", "text": "Ship", "bucket": "site" }))
+            .unwrap();
+        f.run(json!({ "action": "set_task_done", "task": "ship", "done": true }))
+            .unwrap();
+        let text = fs::read_to_string(project.join("narai.md")).unwrap();
+        assert_eq!(text, "# Site\n- [x] Ship\n");
     }
 
     #[test]

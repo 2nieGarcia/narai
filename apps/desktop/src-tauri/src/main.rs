@@ -22,7 +22,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use focus::{Alert, FocusStatus, Limits, Session};
 
-use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
+use keel_core::buckets::{bucket_file, folder_bucket_name, new_bucket_file, parse_bucket};
 use keel_core::counters;
 use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
@@ -52,6 +52,7 @@ use tauri_plugin_opener::OpenerExt;
 /// the version, because 0.7.0 went out twice and the first one lost its page to a stray click (#86).
 const NOTES: &str = "0.7.1";
 const TASKS_FILE: &str = "# Tasks\n";
+const NO_BUCKETS_IN_LINK: &str = "A linked folder can't hold buckets.";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
 const TASK_MOVED: &str =
@@ -77,6 +78,13 @@ struct CounterKeys {
     counter: String,
     add: String,
     remove: String,
+}
+
+/// A project folder shown as a bucket. Per PC: the path differs between them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct LinkedFolder {
+    bucket: String,
+    folder: PathBuf,
 }
 
 /// Device-specific state: lives in the OS app-config folder, never in the vault (spec section 2).
@@ -190,6 +198,8 @@ struct Settings {
     habit_order: Vec<String>,
     /// Bucket paths in the order the user gave them. Buckets missing here come after, A to Z.
     bucket_order: Vec<String>,
+    /// Folders whose `narai.md` is a bucket.
+    linked_folders: Vec<LinkedFolder>,
     /// The retired `theme` setting; read once to pick `mode`, never written back.
     #[serde(skip_serializing)]
     theme: Option<serde_json::Value>,
@@ -603,6 +613,7 @@ impl Default for Settings {
             shelf: Shelf::from_value(&serde_json::Value::Null),
             habit_order: Vec::new(),
             bucket_order: Vec::new(),
+            linked_folders: Vec::new(),
             theme: None,
             priority_buckets: Vec::new(),
         }
@@ -708,6 +719,24 @@ impl Keel {
         self.update(|s| s.vault = Some(vault))
     }
 
+    /// The linked folders that can be used; a hand-edited entry that can't is skipped.
+    fn links(&self) -> Vec<keel_fs::Link> {
+        let mut links: Vec<keel_fs::Link> = Vec::new();
+        for l in &self.settings.lock().unwrap().linked_folders {
+            let name = &l.bucket;
+            let fits = parse_bucket(name).is_ok_and(|s| s == [name.as_str()])
+                && not_the_root(name).is_ok()
+                && !links.iter().any(|o| same_name(&o.bucket, name));
+            if fits && l.folder.is_absolute() {
+                links.push(keel_fs::Link {
+                    bucket: name.clone(),
+                    folder: l.folder.clone(),
+                });
+            }
+        }
+        links
+    }
+
     /// Change the settings and save them; nothing changes if the save fails.
     fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
         let mut settings = self.settings.lock().unwrap();
@@ -755,7 +784,45 @@ enum Screen {
         due_words: Vec<(String, NaiveDate)>,
         /// The background of each small window, by `WINDOWS` name.
         backgrounds: BTreeMap<&'static str, String>,
+        links: Vec<LinkView>,
     },
+}
+
+/// A linked folder as the screen shows it.
+#[derive(Serialize)]
+struct LinkView {
+    bucket: String,
+    folder: String,
+    /// "ok" | "no_folder" | "no_file" | "unreadable" | "clash".
+    state: &'static str,
+}
+
+/// `keel_fs::load` plus the buckets of the linked folders.
+fn load_all(
+    keel: &Keel,
+    vault: &Path,
+    since: NaiveDate,
+) -> Result<(keel_fs::Snapshot, Vec<LinkView>), keel_fs::Error> {
+    // Read out first: no lock is held while a slow drive answers.
+    let links = keel.links();
+    let mut snapshot = keel_fs::load(vault, since)?;
+    let states = keel_fs::load_links(&mut snapshot, vault, &links);
+    let views = links
+        .into_iter()
+        .zip(states)
+        .map(|(l, state)| LinkView {
+            folder: shown(&l.folder),
+            bucket: l.bucket,
+            state: match state {
+                keel_fs::LinkState::Ok => "ok",
+                keel_fs::LinkState::NoFolder => "no_folder",
+                keel_fs::LinkState::NoFile => "no_file",
+                keel_fs::LinkState::Unreadable => "unreadable",
+                keel_fs::LinkState::Clash => "clash",
+            },
+        })
+        .collect();
+    Ok((snapshot, views))
 }
 
 fn shown(path: &Path) -> String {
@@ -774,12 +841,12 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
     let today = keel_fs::today();
     // Never create a vault here: a missing folder at sign-in is usually sync still starting, and
     // an empty vault created now would later conflict with the real one.
-    match keel_fs::load(&vault, history_start(today)) {
+    match load_all(keel, &vault, history_start(today)) {
         Err(e) => Screen::Missing {
             vault: shown(&vault),
             reason: e.to_string(),
         },
-        Ok(s) => {
+        Ok((s, links)) => {
             goals::announce(app);
             // Narai can die between writing the note and forgetting the session: nothing to ask then.
             let in_note = |w: &WaitingSession| {
@@ -826,6 +893,7 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                 prefs: Box::new(prefs),
                 drift_available: focus::drift_available(),
                 popped_out: app.get_webview_window(TIMER).is_some(),
+                links,
             }
         }
     }
@@ -849,8 +917,8 @@ fn suggested_vault(app: &AppHandle) -> String {
 /// Load the vault for a write, refusing one this build must only read.
 fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
-    let snapshot =
-        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    let (snapshot, _) =
+        load_all(keel, &vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
     if snapshot.read_only {
         return Err(
             "This vault was written by a newer Narai, so this version only reads it.".into(),
@@ -1133,23 +1201,73 @@ fn new_task(
         Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
         None => None,
     };
-    let (path, initial) = bucket_target(&vault, bucket)?;
-    keel_fs::edit(&path, Some(&initial), |file| {
+    let (path, initial) = bucket_target(&keel.links(), &vault, bucket)?;
+    keel_fs::edit(&path, initial.as_deref(), |file| {
         edits::append_task(file, text, due, snapshot.config.due_format)
     })
     .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// The file of a bucket (`None` or "" = `tasks.md`) and what a new one starts with.
-fn bucket_target(vault: &Path, bucket: Option<&str>) -> Result<(PathBuf, String), String> {
+/// The file of a bucket (`None` or "" = `tasks.md`) and what a new one starts with. A linked file is
+/// never created by a write, so it has no starting text.
+fn bucket_target(
+    links: &[keel_fs::Link],
+    vault: &Path,
+    bucket: Option<&str>,
+) -> Result<(PathBuf, Option<String>), String> {
     let segs = parse_bucket(bucket.unwrap_or(""))?;
+    if let Some(link) = segs.first().and_then(|name| linked(links, vault, name)) {
+        if segs.len() > 1 {
+            return Err(NO_BUCKETS_IN_LINK.into());
+        }
+        return match keel_fs::link_state(vault, link) {
+            keel_fs::LinkState::Ok => Ok((link.folder.join(keel_fs::LINKED_FILE), None)),
+            state => Err(refusal(state, &link.folder)),
+        };
+    }
     let initial = if segs.is_empty() {
         TASKS_FILE.to_string()
     } else {
         new_bucket_file(&segs)
     };
-    Ok((vault.join(bucket_file(&segs)), initial))
+    Ok((vault.join(bucket_file(&segs)), Some(initial)))
+}
+
+/// The link behind the top level bucket `name`, unless the vault's own bucket has taken the name.
+fn linked<'a>(links: &'a [keel_fs::Link], vault: &Path, name: &str) -> Option<&'a keel_fs::Link> {
+    links
+        .iter()
+        .find(|l| l.bucket == name && !keel_fs::clashes(vault, name))
+}
+
+/// Why nothing can be written to a linked folder in this state.
+fn refusal(state: keel_fs::LinkState, folder: &Path) -> String {
+    match state {
+        keel_fs::LinkState::NoFolder => {
+            format!(
+                "The folder {} isn't there. Nothing was changed.",
+                shown(folder)
+            )
+        }
+        keel_fs::LinkState::NoFile => format!(
+            "There's no narai.md in {}. Nothing was changed.",
+            shown(folder)
+        ),
+        _ => format!(
+            "{} can't be read, so nothing was changed.",
+            shown(&folder.join(keel_fs::LINKED_FILE))
+        ),
+    }
+}
+
+/// Bucket names that are the same file on Windows.
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+fn already_a_bucket(name: &str) -> String {
+    format!("There's already a bucket called {name}.")
 }
 
 /// True when bucket `to` sits below bucket `from`.
@@ -1195,7 +1313,19 @@ fn make_bucket(keel: &Keel, path: &str) -> Result<(), String> {
         return Err("Name the bucket first.".into());
     }
     not_the_root(&segs.join("/"))?;
-    let (file, initial) = bucket_target(&vault, Some(path))?;
+    let links = keel.links();
+    let taken = links
+        .iter()
+        .find(|l| same_name(&l.bucket, &segs[0]) && !keel_fs::clashes(&vault, &l.bucket));
+    if let Some(link) = taken {
+        return Err(if segs.len() > 1 {
+            NO_BUCKETS_IN_LINK.into()
+        } else {
+            already_a_bucket(&link.bucket)
+        });
+    }
+    let (file, initial) = bucket_target(&links, &vault, Some(path))?;
+    let initial = initial.unwrap_or_default();
     if !keel_fs::create_file(&file, &initial).map_err(|e| e.to_string())? {
         return Err(format!("There's already a bucket called {}.", path.trim()));
     }
@@ -1226,15 +1356,50 @@ fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
         return Err("A bucket can't go inside itself.".into());
     }
     if from != to {
-        keel_fs::rename_bucket(&vault.join("tasks"), &from, &to).map_err(|e| match e {
-            keel_fs::Error::Exists(_) => format!("There's already a bucket called {to}."),
-            e => e.to_string(),
-        })?;
+        let links = keel.links();
+        // A linked bucket is renamed in the settings only: nothing moves on disk.
+        let ours = linked(&links, &vault, &from).is_some();
+        if ours {
+            if to.contains('/') {
+                return Err("A linked folder stays at the top level.".into());
+            }
+            let others = snapshot
+                .vault
+                .buckets
+                .iter()
+                .chain(links.iter().map(|l| &l.bucket));
+            if others.filter(|b| **b != from).any(|b| same_name(b, &to))
+                || keel_fs::clashes(&vault, &to)
+            {
+                return Err(already_a_bucket(&to));
+            }
+        } else {
+            let top = to.split('/').next().unwrap_or(&to);
+            if links
+                .iter()
+                .any(|l| same_name(&l.bucket, top) && !keel_fs::clashes(&vault, &l.bucket))
+            {
+                return Err(if top == to {
+                    already_a_bucket(&to)
+                } else {
+                    NO_BUCKETS_IN_LINK.into()
+                });
+            }
+            keel_fs::rename_bucket(&vault.join("tasks"), &from, &to).map_err(|e| match e {
+                keel_fs::Error::Exists(_) => already_a_bucket(&to),
+                e => e.to_string(),
+            })?;
+        }
         let moved = |b: &str| after_rename(b, &from, &to);
         if let Some(s) = keel.session.lock().unwrap().as_mut() {
             s.bucket = s.bucket.as_deref().map(moved);
         }
         keel.update(|s| {
+            for l in &mut s.linked_folders {
+                if ours && l.bucket == from {
+                    l.bucket.clone_from(&to);
+                }
+            }
             s.current_bucket = s.current_bucket.as_deref().map(moved);
             for b in s.priority_buckets.iter_mut().chain(&mut s.bucket_order) {
                 *b = moved(b);
@@ -1266,7 +1431,7 @@ fn reorder_bucket(
     let path = parse_bucket(&path)?.join("/");
     let parent = parse_bucket(&parent)?.join("/");
     let today = keel_fs::today();
-    let loaded = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let (loaded, _) = load_all(&keel, &vault, history_start(today)).map_err(|e| e.to_string())?;
     let buckets = loaded.vault.buckets;
     if !buckets.contains(&path) || !(parent.is_empty() || buckets.contains(&parent)) {
         return Err("That bucket isn't there any more.".into());
@@ -1298,11 +1463,17 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
     if segs.is_empty() {
         return Err("Name the bucket first.".into());
     }
+    let links = keel.links();
+    if linked(&links, &vault, &segs.join("/")).is_some() {
+        return Err("Unlink it instead.".into());
+    }
     let dir = vault.join("tasks").join(segs.join("/"));
     let file = vault.join(bucket_file(&segs));
     let gone = segs.join("/");
     segs.pop();
-    let (parent, initial) = bucket_target(&vault, Some(&segs.join("/")))?;
+    // Never a linked folder: a vault bucket inside its name would be a clash.
+    let (parent, initial) = bucket_target(&links, &vault, Some(&segs.join("/")))?;
+    let initial = initial.unwrap_or_default();
     keel_fs::delete_bucket(&file, &dir, &parent, &initial).map_err(|e| match e {
         keel_fs::Error::NotEmpty(p) if p == dir => {
             format!("Move or delete the buckets inside {path} first.")
@@ -1349,11 +1520,13 @@ fn move_to(
     index: Option<usize>,
 ) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
-    let (source, _) = bucket_target(&vault, bucket)?;
-    let (target, initial) = bucket_target(&vault, to)?;
+    let links = keel.links();
+    let (source, _) = bucket_target(&links, &vault, bucket)?;
+    let (target, initial) = bucket_target(&links, &vault, to)?;
     if source != target {
-        keel_fs::move_task_at(&source, line, raw_text, &target, &initial, index).map_err(|e| {
-            match e {
+        let initial = initial.as_deref();
+        keel_fs::move_task_at(&source, line, raw_text, &target, initial, index).map_err(
+            |e| match e {
                 keel_fs::MoveError::Gone => TASK_MOVED.to_string(),
                 keel_fs::MoveError::Failed(e) => e.to_string(),
                 keel_fs::MoveError::Copied(e) => format!(
@@ -1361,8 +1534,8 @@ fn move_to(
                     to.unwrap_or("Tasks"),
                     bucket.unwrap_or("Tasks")
                 ),
-            }
-        })?;
+            },
+        )?;
     } else if let Some(index) = index {
         edit_task(keel, bucket, line, raw_text, |file, i| {
             edits::move_entry(file, i, index)
@@ -1417,7 +1590,7 @@ fn reorder_step(
     to_index: usize,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         let at = edits::locate_task(file, line, &raw_text)
@@ -1480,7 +1653,7 @@ fn delete_task(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let undo = std::cell::RefCell::new(None);
     edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
         let done = edits::remove_task(file, i);
@@ -1512,13 +1685,13 @@ fn undelete_task(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, initial) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, initial) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut deleted = keel.deleted.lock().unwrap();
     let at = deleted
         .iter()
         .rposition(|d| d.path == path && d.raw_text == raw_text)
         .ok_or("That task can't be brought back any more.")?;
-    keel_fs::edit(&path, Some(&initial), |file| deleted[at].restore(file))
+    keel_fs::edit(&path, initial.as_deref(), |file| deleted[at].restore(file))
         .map_err(|e| e.to_string())?;
     deleted.remove(at);
     drop(deleted);
@@ -1534,7 +1707,7 @@ fn edit_task(
     change: impl Fn(&str, usize) -> EditResult,
 ) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
-    let (path, _) = bucket_target(&vault, bucket)?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket)?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         match edits::locate_task(file, line, raw_text) {
@@ -2307,7 +2480,7 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
     };
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     let today = keel_fs::today();
-    let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let (snapshot, _) = load_all(&keel, &vault, history_start(today)).map_err(|e| e.to_string())?;
     let mut view = today_view(&snapshot.vault, today);
     in_order(&mut view.habits, &order);
     view.buckets = bucket_tree_order(&view.buckets, &bucket_order);
@@ -3575,7 +3748,7 @@ fn set_step(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         match edits::locate_step(file, line, &raw_text, &step) {
@@ -3606,7 +3779,7 @@ fn delete_step(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         match edits::locate_step(file, line, &raw_text, &step) {
@@ -3625,6 +3798,126 @@ fn delete_step(
         return Err(TASK_MOVED.into());
     }
     Ok(build_screen(&app, &keel))
+}
+
+/// Link a project folder: its `narai.md` becomes a top level bucket named after it.
+#[tauri::command]
+fn link_folder(app: AppHandle, keel: State<Keel>, folder: String) -> Result<Screen, String> {
+    add_link(&keel, &folder)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn add_link(keel: &Keel, folder: &str) -> Result<(), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
+    let folder = PathBuf::from(folder.trim());
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Pick a folder that is there.".into());
+    }
+    let real = fs::canonicalize(&folder).map_err(|e| e.to_string())?;
+    let home = fs::canonicalize(&vault).map_err(|e| e.to_string())?;
+    if real.starts_with(&home) || home.starts_with(&real) {
+        return Err("Pick a folder outside your Narai folder, and not one that holds it.".into());
+    }
+    let links = keel.links();
+    let again = links
+        .iter()
+        .any(|l| l.folder == folder || fs::canonicalize(&l.folder).is_ok_and(|p| p == real));
+    if again {
+        return Err("That folder is already linked.".into());
+    }
+    let own = folder.file_name().unwrap_or_default().to_string_lossy();
+    let bucket = folder_bucket_name(&own, |name| {
+        let mut taken = snapshot
+            .vault
+            .buckets
+            .iter()
+            .chain(links.iter().map(|l| &l.bucket));
+        taken.any(|b| same_name(b, name)) || keel_fs::clashes(&vault, name)
+    });
+    keel.update(|s| s.linked_folders.push(LinkedFolder { bucket, folder }))
+}
+
+/// Whether the folder about to be linked already has its `narai.md`.
+#[tauri::command]
+fn linked_file_exists(folder: String) -> bool {
+    Path::new(folder.trim())
+        .join(keel_fs::LINKED_FILE)
+        .symlink_metadata()
+        .is_ok()
+}
+
+/// The one time Narai creates `narai.md`: the user pressed Create.
+#[tauri::command]
+fn create_linked_file(app: AppHandle, keel: State<Keel>, bucket: String) -> Result<Screen, String> {
+    start_linked_file(&keel, &bucket)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn start_linked_file(keel: &Keel, bucket: &str) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let links = keel.links();
+    let link = linked(&links, &vault, bucket).ok_or("That bucket isn't linked.")?;
+    match keel_fs::link_state(&vault, link) {
+        // The folder is there, so nothing but the file gets created.
+        keel_fs::LinkState::NoFile => {}
+        keel_fs::LinkState::Ok => return Ok(()),
+        state => return Err(refusal(state, &link.folder)),
+    }
+    let file = link.folder.join(keel_fs::LINKED_FILE);
+    let text = new_bucket_file(std::slice::from_ref(&link.bucket));
+    keel_fs::create_file(&file, &text).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Forget the link. The folder and its file stay as they are.
+#[tauri::command]
+fn unlink_folder(app: AppHandle, keel: State<Keel>, bucket: String) -> Result<Screen, String> {
+    remove_link(&keel, &bucket)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn remove_link(keel: &Keel, bucket: &str) -> Result<(), String> {
+    // In a clash the saved places belong to the vault's own bucket.
+    let ours = !keel
+        .vault()
+        .is_some_and(|vault| keel_fs::clashes(&vault, bucket));
+    keel.update(|s| {
+        s.linked_folders.retain(|l| l.bucket != bucket);
+        if ours {
+            s.current_bucket = s.current_bucket.take().filter(|b| b != bucket);
+            s.priority_buckets.retain(|b| b != bucket);
+            s.bucket_order.retain(|b| b != bucket);
+        }
+    })
+}
+
+/// Look at every linked file now and then, so a change made elsewhere (git, an editor) shows up.
+fn watch_links(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut seen = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            // The settings lock is released before the disk is touched: a dead drive can block.
+            let links = app.state::<Keel>().links();
+            if links.is_empty() {
+                seen = None;
+                continue;
+            }
+            let now: Vec<_> = links
+                .into_iter()
+                .map(|l| {
+                    let file = fs::symlink_metadata(l.folder.join(keel_fs::LINKED_FILE))
+                        .ok()
+                        .map(|m| (m.len(), m.modified().ok()));
+                    (l.folder.is_dir(), l.folder, file)
+                })
+                .collect();
+            if seen.as_ref().is_some_and(|s| *s != now) {
+                let _ = app.emit("focus-changed", ());
+            }
+            seen = Some(now);
+        }
+    });
 }
 
 fn show_main(app: &AppHandle) {
@@ -4031,6 +4324,7 @@ fn main() {
                     std::thread::sleep(Duration::from_secs(3600));
                 }
             });
+            watch_links(app.handle().clone());
             let failed = register_shortcuts(app.handle());
             report_shortcut_failures(app.handle(), failed);
             if app.state::<Keel>().settings.lock().unwrap().floating_timer {
@@ -4111,6 +4405,10 @@ fn main() {
             rename_bucket,
             delete_bucket,
             reorder_bucket,
+            link_folder,
+            linked_file_exists,
+            create_linked_file,
+            unlink_folder,
             move_task,
             reorder_task,
             set_task_due,
@@ -4252,19 +4550,85 @@ mod tests {
     #[test]
     fn bucket_target_maps_root_and_nested() {
         let v = Path::new("V");
+        let target = |b| bucket_target(&[], v, b);
         assert_eq!(
-            bucket_target(v, None).unwrap(),
-            (v.join("tasks.md"), TASKS_FILE.to_string())
+            target(None).unwrap(),
+            (v.join("tasks.md"), Some(TASKS_FILE.to_string()))
         );
-        assert_eq!(bucket_target(v, Some("")).unwrap().0, v.join("tasks.md"));
-        let (p, init) = bucket_target(v, Some("School/Math")).unwrap();
+        assert_eq!(target(Some("")).unwrap().0, v.join("tasks.md"));
+        let (p, init) = target(Some("School/Math")).unwrap();
         assert_eq!(p, v.join("tasks/School/Math.md"));
+        assert_eq!(init.as_deref(), Some("# Math\n"));
+        assert!(target(Some("a/..")).is_err());
+    }
+
+    #[test]
+    fn a_linked_folder_is_a_bucket_with_its_own_rules() {
+        let dir = temp_root("links");
+        let vault = dir.join("vault");
+        let project = dir.join("code/Site");
+        std::fs::create_dir_all(vault.join("habits")).unwrap();
+        std::fs::create_dir_all(vault.join("tasks")).unwrap();
+        std::fs::write(vault.join("tasks/Home.md"), "# Home\n").unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let path = project.to_str().unwrap();
+        assert!(add_link(&keel, dir.to_str().unwrap()).is_err());
+        assert!(add_link(&keel, vault.join("tasks").to_str().unwrap()).is_err());
+        add_link(&keel, path).unwrap();
         assert_eq!(
-            init,
-            "# Math
-"
+            add_link(&keel, path).unwrap_err(),
+            "That folder is already linked."
         );
-        assert!(bucket_target(v, Some("a/..")).is_err());
+
+        // No file: listed, and no write creates it.
+        let err = new_task(&keel, "Ship", None, Some("Site")).unwrap_err();
+        assert!(err.starts_with("There's no narai.md in "), "{err}");
+        assert!(!project.join("narai.md").exists());
+        start_linked_file(&keel, "Site").unwrap();
+        new_task(&keel, "Ship", None, Some("Site")).unwrap();
+        let file = || std::fs::read_to_string(project.join("narai.md")).unwrap();
+        assert_eq!(file(), "# Site\n- [ ] Ship\n");
+
+        assert_eq!(
+            make_bucket(&keel, "Site/In").unwrap_err(),
+            NO_BUCKETS_IN_LINK
+        );
+        assert!(make_bucket(&keel, "site").is_err());
+        assert_eq!(
+            move_bucket(&keel, "Home", "Site/Home").unwrap_err(),
+            NO_BUCKETS_IN_LINK
+        );
+        assert!(move_bucket(&keel, "Site", "Home").is_err());
+        assert!(move_bucket(&keel, "Site", "Home/Site").is_err());
+        keel.update(|s| s.current_bucket = Some("Site".into()))
+            .unwrap();
+        move_bucket(&keel, "Site", "Web").unwrap();
+        assert_eq!(keel.links()[0].bucket, "Web");
+        assert_eq!(
+            keel.settings.lock().unwrap().current_bucket.as_deref(),
+            Some("Web")
+        );
+        assert!(!vault.join("tasks/Web.md").exists());
+        move_to(&keel, Some("Web"), 1, "Ship", Some("Home"), None).unwrap();
+        assert_eq!(file(), "# Site\n");
+
+        std::fs::remove_dir_all(&project).unwrap();
+        let err = new_task(&keel, "Ship", None, Some("Web")).unwrap_err();
+        assert!(err.ends_with("isn't there. Nothing was changed."), "{err}");
+        assert!(!project.exists());
+
+        // The vault's own bucket wins the name, and unlinking leaves its places alone.
+        std::fs::write(vault.join("tasks/Web.md"), "# Web\n").unwrap();
+        new_task(&keel, "Own", None, Some("Web")).unwrap();
+        remove_link(&keel, "Web").unwrap();
+        assert!(keel.links().is_empty());
+        assert_eq!(
+            keel.settings.lock().unwrap().current_bucket.as_deref(),
+            Some("Web")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

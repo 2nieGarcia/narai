@@ -37,7 +37,7 @@ pub enum MoveError {
 }
 
 /// Move one task entry from one bucket file to another. Writes the target first (creating it from
-/// `target_initial` if missing), then removes the entry from the source, re-locating it with
+/// `target_initial` if missing; `None` = it must exist), then removes the entry from the source, re-locating it with
 /// `keel_core::edits::locate_task`. If the source removal fails after the target write succeeded,
 /// returns `MoveError::Copied` so the caller can say the task now exists in both.
 pub fn move_task(
@@ -45,7 +45,7 @@ pub fn move_task(
     line: usize,
     raw_text: &str,
     target: &Path,
-    target_initial: &str,
+    target_initial: Option<&str>,
 ) -> Result<(), MoveError> {
     move_task_at(source, line, raw_text, target, target_initial, None)
 }
@@ -56,7 +56,7 @@ pub fn move_task_at(
     line: usize,
     raw_text: &str,
     target: &Path,
-    target_initial: &str,
+    target_initial: Option<&str>,
     index: Option<usize>,
 ) -> Result<(), MoveError> {
     let bytes = read_bytes(source)
@@ -68,7 +68,7 @@ pub fn move_task_at(
         .filter(|e| !e.is_empty())
         .ok_or(MoveError::Gone)?;
 
-    edit(target, Some(target_initial), |t| {
+    edit(target, target_initial, |t| {
         let added = append_entry(t, &entry);
         let Some(to) = index else { return added };
         // The appended entry is the last top-level task of the result.

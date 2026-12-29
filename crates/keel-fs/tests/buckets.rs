@@ -153,7 +153,7 @@ fn move_root_to_bucket_creates_the_target_and_takes_the_steps() {
         1,
         "a",
         &dir.path("tasks/School.md"),
-        "# School\n",
+        Some("# School\n"),
     )
     .unwrap();
     assert_eq!(dir.read("tasks.md"), "# Tasks\n- [ ] b\n");
@@ -176,7 +176,7 @@ fn move_bucket_to_root_leaves_other_lines_alone() {
         2,
         "hw",
         &dir.path("tasks.md"),
-        "# Tasks\n",
+        Some("# Tasks\n"),
     )
     .unwrap();
     assert_eq!(
@@ -198,7 +198,7 @@ fn move_relocates_a_task_whose_line_shifted() {
         0,
         "a",
         &dir.path("tasks/X.md"),
-        "# X\n",
+        Some("# X\n"),
     )
     .unwrap();
     assert_eq!(dir.read("tasks.md"), "- [ ] new first\n");
@@ -213,7 +213,7 @@ fn move_of_a_missing_task_is_gone_and_writes_nothing() {
         0,
         "zzz",
         &dir.path("tasks/X.md"),
-        "# X\n",
+        Some("# X\n"),
     );
     assert!(matches!(r, Err(MoveError::Gone)));
     assert!(!dir.path("tasks/X.md").exists());
@@ -223,7 +223,7 @@ fn move_of_a_missing_task_is_gone_and_writes_nothing() {
         0,
         "a",
         &dir.path("tasks/X.md"),
-        "# X\n",
+        Some("# X\n"),
     );
     assert!(matches!(r, Err(MoveError::Gone)));
 }
@@ -353,7 +353,7 @@ fn move_task_at_places_the_task_at_the_index() {
         1,
         "a",
         &dir.path("tasks/S.md"),
-        "# S\n",
+        Some("# S\n"),
         Some(1),
     )
     .unwrap();

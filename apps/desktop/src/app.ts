@@ -13,6 +13,7 @@ import { anchorFocus, hero, paintClocks } from "./tiles/hero.js";
 import { habitsTile, openHabitDialog, refreshList } from "./tiles/habits.js";
 import { counterStrip, openCounterDialog } from "./tiles/counter.js";
 import { tasksTile } from "./tiles/tasks.js";
+import { linkFolder } from "./tiles/tasks-parts.js";
 import { settingsPane, TEXT_SIZES } from "./settings.js";
 import { applyFit, chips, closePanel, glide, isRaised, openPanel, panelView, placePanel, raise, sheet, shelfSnapshot } from "./shelf.js";
 import { missingView, setupView } from "./welcome.js";
@@ -222,6 +223,7 @@ function newMenu(): HTMLElement {
     } },
     { label: "Habit", icon: "reset", run: () => openHabitDialog(null) },
     { label: "Counter", icon: "plus", run: () => openCounterDialog(null) },
+    { label: "Link a folder…", icon: "link", run: () => void linkFolder("button[aria-label='New']") },
   ]) }, ic("plus"));
   return btn;
 }

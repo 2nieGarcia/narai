@@ -75,6 +75,16 @@ A bucket is a Markdown file under `tasks/` (`School/Math` is `tasks/School/Math.
 stays the root. Moving a task writes it to the target file first, then removes it from the source,
 so a crash or a sync conflict can leave a double but never lose the task.
 
+### A linked folder is one file outside the vault
+
+A project folder can be linked, and the `narai.md` inside it is a top level bucket. Narai reads and
+writes that file and nothing else there, so a project's tasks are versioned with the project. The
+list of links is per PC in `settings.json`, because paths differ between PCs. A missing folder or
+file is never created by a write: a moved drive or another git branch must not grow a stray file.
+A symlink is never followed. If the vault has its own bucket by the same name, that one wins.
+Changes are picked up by looking at each file's size and time every two seconds; a file watcher
+would be a new dependency for one file per link.
+
 ### Only today's sessions can be edited
 
 Spec section 4 makes a past day immutable, so a logged lock-in session can be corrected or deleted

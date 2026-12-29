@@ -172,8 +172,16 @@ export interface Focus {
   drifts: number;
 }
 
+/** A project folder whose narai.md is a bucket. */
+export interface LinkedFolder {
+  bucket: string;
+  folder: string;
+  state: "ok" | "no_folder" | "no_file" | "unreadable" | "clash";
+}
+
 export interface TodayScreen {
   screen: "today";
+  links: LinkedFolder[];
   vault: string;
   today: TodayView;
   conflicts: string[];

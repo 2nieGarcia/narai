@@ -12,7 +12,7 @@ import {
   S, addTask, bucketKey, byDueNow, clearFilters, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, reorderBucket, showBucket, shown, shownOf, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
-import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, parseAdd, readAddLine, taskList, taskRow } from "./tasks-parts.js";
+import { bucketFilter, bucketLabel, bucketTools, dueCtx, linkMark, linkOf, moreRow, newBucketRow, newRow, parseAdd, readAddLine, taskList, taskRow } from "./tasks-parts.js";
 import { columnsView, foldersView, projectsView } from "./tasks-views.js";
 
 let dragReady = false;
@@ -23,7 +23,7 @@ const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "Bucket"], ["due", "
 export function tasksTile(s: TodayScreen): HTMLElement {
   if (!dragReady) {
     dragReady = true;
-    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to), reorderBucket, reorderHabit: (...a) => void reorderHabit(...a) });
+    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to), reorderBucket, reorderHabit: (...a) => void reorderHabit(...a), holdsBuckets: (path) => !linkOf(path) });
   }
   indexTasks();
   const w = isWritable();
@@ -64,7 +64,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
         h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-bucket-axis": named ? "x" : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null, tabindex: named && w ? "0" : null, onkeydown: (e: KeyboardEvent) => { if (named && w) bucketKey(e, p); } },
           named && st.renaming === p
             ? bucketLabel(p)
-            : [byBucket && h("i", { class: "swatch" }), h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
+            : [byBucket && h("i", { class: "swatch" }), h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), byBucket && p ? linkMark(p) : null, h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
           named && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(p)),),
         (!nest || inFilter(p)) && [taskList(g, true), newRow(g)],
         nest && p && [kidsOf(p).filter(showBucket).map(section), newBucketRow(p)]);

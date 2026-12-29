@@ -54,6 +54,12 @@ start from. **+** adds a task, a habit or a counter. On a narrow window everythi
   the notification, and Ctrl+Z does the same while it shows.
   In Settings, sub-buckets on the board either sit inside their parent's column (the default) or
   get columns of their own.
+- **Linked folders.** A project folder can be a bucket: its tasks live in a `narai.md` file inside it.
+  Choose **Link a folder…** under **+ New** or in Settings. Narai reads and writes only that file, and
+  creates it only when you say so. Changes made to it elsewhere show up within a few seconds. A linked
+  bucket holds no buckets inside it, and **Unlink** leaves the file where it is. The list of linked
+  folders is kept on this PC. **If the folder is a public repository and you commit `narai.md`, anyone
+  can read those tasks.**
 - **Timer.** Count up with no end (the dashboard and the floating pill both show your total for
   today), toward a daily goal of 1 to 16 hours you set in Settings, or
   count down from 25, 50 or 90 minutes or any length from 1 to 600 that you type. Say what you are

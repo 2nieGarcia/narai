@@ -337,6 +337,12 @@ a version-1 vault.
 - Readers **must** ignore files under `tasks/` that do not end in `.md`. Sync conflict copies
   under `tasks/` are surfaced and never parsed (section 10).
 
+### 5.2 Linked files
+
+A file with bucket syntax may live outside the vault, for example beside the code of a project.
+Which files these are is an application's own setting and no part of this format: a vault reads the
+same without them.
+
 ---
 
 ## 6. Dates

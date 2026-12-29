@@ -20,6 +20,8 @@ export interface DragHandlers {
   reorderBucket(from: string, target: string, where: Where): void;
   /** Habit `from` was dropped just before or after habit `target`; `at` is where it was let go. */
   reorderHabit(from: string, target: string, where: Where, at: DOMRect): void;
+  /** False for a bucket nothing can be dropped into (a linked folder). */
+  holdsBuckets(path: string): boolean;
 }
 
 export type Where = "before" | "after";
@@ -154,7 +156,7 @@ function findTarget(): void {
         return;
       }
     }
-    if (to === parentOf(from)) return;
+    if (to === parentOf(from) || handlers?.holdsBuckets(to) === false) return;
     tgt.classList.add("drop-hot");
     DR.target = { path: to };
     return;

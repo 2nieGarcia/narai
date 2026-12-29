@@ -9,7 +9,7 @@ import { closePop, duePicker, listbox, menu, popover } from "../ui/pop.js";
 import { dropToast, toast } from "../ui/toast.js";
 import { suggestTags } from "../ui/tag-suggest.js";
 import { allTags, sameTag, withoutTags } from "../ui/tags.js";
-import type { Task } from "../types.js";
+import type { LinkedFolder, Task } from "../types.js";
 import {
   S, addStep, addTask, bucketKey, bucketNameError, byDueNow, clearFilters, createBucket, deleteBucket, deleteStep, deleteTask, enterIfBrowsing,
   goTo, groupByPath, groupName, hue, inFilter, keyMove, kidsOf, leaf, moveTo, openKey, openPath, parentOf, pretty, renameBucket, renameTask, setDone, setDue, setStep, shownOf, st,
@@ -149,6 +149,8 @@ export function readAddLine(text: string, bucket: string, due: string | null): {
 /** "+ New task" at the end of a group; the new task gets that group's bucket or date. */
 export function newRow(g: Group): HTMLElement | null {
   if (g.accept === false || !isWritable()) return null;
+  const link = g.path ? linkOf(g.path) : undefined;
+  if (link && link.state !== "ok") return linkProblem(link);
   if (st.newIn === g.key) {
     const sel = `[data-new="${CSS.escape(g.key)}"] input`;
     const inp = h("input", { class: "input", placeholder: "Task name, then Enter", "aria-label": `New task in ${groupName(g)}`, style: "width:100%;height:32px" });
@@ -193,7 +195,7 @@ export function bucketTools(path: string): HTMLElement | null {
   return h("span", { class: "btools" },
     h("button", { class: "btn icon", title: "Feed the Now list", "aria-label": `Toggle ${name} as a priority`, onclick: stop(() => void act("priority_toggle", { bucket: path })) }, S().prefs.priority_buckets.includes(path) ? "★" : "☆"),
     h("button", { class: "btn icon", title: "New task here", "aria-label": `New task in ${name}`, onclick: stop(() => newTaskHere(path)) }, ic("plus", 14)),
-    h("button", { class: "btn icon", title: "New bucket inside", "aria-label": `New bucket inside ${name}`, onclick: stop(() => newBucketHere(path)) }, ic("folderPlus", 15)),
+    !linkOf(path) && h("button", { class: "btn icon", title: "New bucket inside", "aria-label": `New bucket inside ${name}`, onclick: stop(() => newBucketHere(path)) }, ic("folderPlus", 15)),
     h("button", { class: "btn icon", title: "More", "aria-label": `More for ${name}`, "aria-haspopup": "menu", onclick: stop((e) => bucketMenu(e.currentTarget as HTMLElement, path)) }, ic("dots", 15)));
 }
 function newTaskHere(path: string): void {
@@ -211,14 +213,17 @@ function newBucketHere(path: string): void {
 function bucketMenu(anchor: HTMLElement, path: string): void {
   const all = siblingsOf(parentOf(path));
   const at = all.indexOf(path);
+  const linked = linkOf(path);
   menu(anchor, pretty(path), [
     { label: "New task here", icon: "plus", run: () => newTaskHere(path) },
-    { label: "New bucket inside", icon: "folderPlus", run: () => newBucketHere(path) },
+    ...(linked ? [] : [{ label: "New bucket inside", icon: "folderPlus" as const, run: () => newBucketHere(path) }]),
     { label: "Rename", icon: "edit", run: () => { st.renaming = path; render(); } },
     ...(at > 0 ? [{ label: "Move up", icon: "up" as const, run: () => stepBucket(path, -1) }] : []),
     ...(at < all.length - 1 ? [{ label: "Move down", icon: "chev" as const, run: () => stepBucket(path, 1) }] : []),
     { label: "Show only this", icon: "filter", run: () => { ui.bucketFilter = [path]; saveUi(); swapRender(".col-tasks"); } },
-    { label: "Delete…", icon: "trash", danger: true, run: () => askDeleteBucket(anchor, path) },
+    linked
+      ? { label: "Unlink…", icon: "link", run: () => askUnlink(anchor, linked) }
+      : { label: "Delete…", icon: "trash", danger: true, run: () => askDeleteBucket(anchor, path) },
   ]);
 }
 
@@ -236,7 +241,7 @@ function bucketNameField(label: string, value: string, onDone: (v: string | null
   return inp;
 }
 export function newBucketRow(parent: string): HTMLElement | null {
-  if (st.newBucketIn !== parent || !isWritable()) return null;
+  if (st.newBucketIn !== parent || !isWritable() || linkOf(parent)) return null;
   let finished = false;
   return h("div", { class: "newbucket" }, ic("folderPlus", 14),
     bucketNameField(parent ? `Name of the new bucket inside ${pretty(parent)}` : "Name of the new bucket", "", (v, blurred) => {
@@ -267,7 +272,76 @@ export function bucketLabel(path: string, count?: number): Child {
       }
     });
   }
-  return [h("span", { class: "bname" }, leaf(path)), count !== undefined && h("span", { class: "count" }, String(count))];
+  return [h("span", { class: "bname" }, leaf(path)), linkMark(path), count !== undefined && h("span", { class: "count" }, String(count))];
+}
+
+// ---------- linked folders ----------
+/** The link behind a bucket. None in a clash: the vault's own bucket has the name. */
+export const linkOf = (path: string): LinkedFolder | undefined => S().links.find((l) => l.bucket === path && l.state !== "clash");
+
+/** The small link sign beside a linked bucket's name. */
+export function linkMark(path: string): HTMLElement | null {
+  const l = linkOf(path);
+  return l ? h("span", { class: "faint", role: "img", title: l.folder, "aria-label": `Linked to ${l.folder}` }, ic("link", 12)) : null;
+}
+
+const createFile = (bucket: string): void => void act("create_linked_file", { bucket });
+
+/** What a linked column says instead of "New task" when its file can't be used. */
+function linkProblem(l: LinkedFolder): HTMLElement {
+  return h("div", { class: "faint", style: "padding:6px 8px;font-size:12px;overflow-wrap:anywhere" },
+    l.state === "no_folder" ? `Folder not found: ${l.folder}` : l.state === "no_file" ? "No narai.md here" : "narai.md can't be read",
+    l.state === "no_file" && h("button", { class: "btn sm", style: "margin-left:8px", "aria-label": `Create narai.md for ${l.bucket}`, onclick: () => createFile(l.bucket) }, "Create"));
+}
+
+/** Pick a folder, say what linking it means, then link it. `anchor` finds the button again after a redraw. */
+export async function linkFolder(anchor: string): Promise<void> {
+  const folder = await window.__TAURI__.core.invoke<string | null>("pick_folder");
+  if (!folder) return;
+  const has = await window.__TAURI__.core.invoke<boolean>("linked_file_exists", { folder });
+  const at = document.querySelector<HTMLElement>(anchor);
+  if (!at) return;
+  askAt(at, {
+    title: "Link this folder?",
+    detail: `Narai will read and write only narai.md in ${folder}. If that folder is a public repository and you commit the file, anyone can read these tasks.`,
+    confirm: has ? "Link" : "Link and create narai.md",
+    cancel: "Cancel",
+    onConfirm: () => void act("link_folder", { folder }).then((ok) => {
+      const made = ok && S().links.find((l) => l.folder === folder);
+      if (made && made.state === "no_file") createFile(made.bucket);
+    }),
+  });
+}
+
+function askUnlink(anchor: HTMLElement, l: LinkedFolder): void {
+  askAt(anchor, {
+    title: `Unlink ${l.bucket}?`,
+    detail: `Its tasks leave Narai. The narai.md file in ${l.folder} stays as it is.`,
+    confirm: "Unlink",
+    onConfirm: () => void act("unlink_folder", { bucket: l.bucket }),
+  });
+}
+
+const LINK_STATES: Record<LinkedFolder["state"], string> = {
+  ok: "",
+  no_folder: "Folder not found",
+  no_file: "No narai.md here",
+  unreadable: "narai.md can't be read",
+  clash: "Another bucket has this name. Rename one to see the folder's tasks.",
+};
+
+/** The linked folders as Settings lists them. */
+export function linkedFolders(): Child[] {
+  return [
+    h("h4", {}, "Linked folders"),
+    h("div", { class: "set stackd" },
+      h("small", {}, "A project folder as a bucket. Narai reads and writes only the narai.md inside it."),
+      S().links.map((l) => h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px" },
+        h("div", { class: "l", style: "flex:1;min-width:10rem;display:grid;gap:2px" }, h("span", {}, l.bucket), h("code", { class: "path" }, l.folder), l.state !== "ok" && h("small", {}, LINK_STATES[l.state])),
+        l.state === "no_file" && h("button", { class: "btn sm", "aria-label": `Create narai.md for ${l.bucket}`, onclick: () => createFile(l.bucket) }, "Create narai.md"),
+        h("button", { class: "btn sm", "aria-label": `Unlink ${l.bucket}`, onclick: (e: Event) => askUnlink(e.currentTarget as HTMLElement, l) }, "Unlink"))),
+      h("div", {}, h("button", { class: "btn sm", "data-link": "", onclick: () => void linkFolder("[data-link]") }, ic("link", 14), "Link a folder…"))),
+  ];
 }
 /** Delete a bucket after asking. One with buckets inside has to be emptied first. */
 function askDeleteBucket(anchor: HTMLElement, path: string): void {

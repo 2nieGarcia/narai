@@ -6,10 +6,12 @@
 //! copies surfaced and never touched, and no file held open longer than one read or write.
 
 mod bucket_ops;
+mod links;
 
 pub use bucket_ops::{
     MoveError, create_file, delete_bucket, move_task, move_task_at, rename_bucket,
 };
+pub use links::{LINKED_FILE, Link, LinkState, clashes, link_state, load_links};
 
 use std::collections::BTreeSet;
 use std::fmt;

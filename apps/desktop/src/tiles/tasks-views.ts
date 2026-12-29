@@ -4,12 +4,12 @@ import { h, ic } from "../ui/dom.js";
 import {
   bucketKey, bucketStats, childBuckets, hue, rootEmpty, goTo, groupByPath, inFilter, kidsOf, leaf, openTasks, parentOf, pretty, st, tasksIn, viewAt, topBuckets,
 } from "./tasks-core.js";
-import { bucketLabel, bucketTarget, bucketTools, newBucketRow, newRow, taskList } from "./tasks-parts.js";
+import { bucketLabel, bucketTarget, bucketTools, linkMark, linkOf, newBucketRow, newRow, taskList } from "./tasks-parts.js";
 
 const pathCrumbs = (p: string): string[] => ["", ...(p ? p.split("/").map((_, i, a) => a.slice(0, i + 1).join("/")) : [])];
 const folderIcon = (size: number): HTMLElement => h("span", { class: "fi" }, ic("folderFill", size));
 const addBtn = (cls: string, parent: string, ...kids: (string | HTMLElement)[]): HTMLElement | null =>
-  isWritable() ? h("button", { class: cls, onclick: () => { st.newBucketIn = parent; render(); } }, ...kids) : null;
+  isWritable() && !linkOf(parent) ? h("button", { class: cls, onclick: () => { st.newBucketIn = parent; render(); } }, ...kids) : null;
 
 function crumbBar(at: string): HTMLElement {
   return h("nav", { class: "crumbs", "aria-label": "Where you are" },
@@ -26,7 +26,7 @@ function folderCard(b: string): HTMLElement {
   return h("div", bucketTarget(b, `fcard ${hue(b)}`, { "data-bucket-axis": "x", "data-flip": "fc:" + b, "aria-label": `${pretty(b)}, ${s.open} open` }),
     folderIcon(24),
     h("div", { class: "fbody" },
-      st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b)),
+      st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b), " ", linkMark(b)),
       h("span", { class: "fmeta" }, `${s.open} open`, s.kids > 0 && `, ${s.kids} inside`, s.due > 0 && h("span", { class: "tag accent" }, `${s.due} due`)),
       h("span", { class: "fbar", "aria-hidden": "true" }, h("i", { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%` }))),
     st.renaming !== b && bucketTools(b));
@@ -54,7 +54,7 @@ function millerCol(p: string, selected: string | undefined): HTMLElement {
     childBuckets(p).map((b) => [
       h("div", bucketTarget(b, `mrow ${hue(b)} ${b === selected ? "on" : ""}`, { "data-bucket-axis": "y", "aria-current": b === selected ? "true" : null }),
         folderIcon(16),
-        st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b)),
+        st.renaming === b ? bucketLabel(b) : h("span", { class: "fname" }, leaf(b), " ", linkMark(b)),
         h("span", { class: "count" }, String(bucketStats(b).open)),
         st.renaming !== b && bucketTools(b),
         h("span", { class: "chev", "aria-hidden": "true" }, ic("right", 14))),
@@ -84,7 +84,7 @@ function treeRows(b: string, depth: number, at: string): (HTMLElement | false)[]
           } }, ic(open ? "chev" : "right", 12))
         : h("span", { class: "tw-sp" }),
       folderIcon(15),
-      h("span", { class: "fname" }, leaf(b)),
+      h("span", { class: "fname" }, leaf(b), " ", linkMark(b)),
       h("span", { class: "count" }, String(bucketStats(b).open))),
     ...(open ? kids.flatMap((k) => treeRows(k, depth + 1, at)) : []),
   ];
@@ -112,7 +112,7 @@ export function projectsView(): HTMLElement {
           const deeper = kidsOf(b).length;
           return h("div", { class: `bcol ${hue(b)}`, "data-flip": "pc:" + b },
             h("div", { class: "bcol-head", "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, "data-bucket-drop": b, "data-bucket-axis": "x", "data-drop-group": inFilter(b) ? sg.key : null, tabindex: w ? "0" : null, onkeydown: (e: KeyboardEvent) => bucketKey(e, b) },
-              st.renaming === b ? bucketLabel(b) : [h("span", { class: "bname" }, leaf(b)), h("span", { class: "count", title: "Open tasks here and inside" }, String(bucketStats(b).open))],
+              st.renaming === b ? bucketLabel(b) : [h("span", { class: "bname" }, leaf(b)), linkMark(b), h("span", { class: "count", title: "Open tasks here and inside" }, String(bucketStats(b).open))],
               st.renaming !== b && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(b))),
             deeper > 0 && h("button", { class: "subchip", onclick: () => goTo(b) }, folderIcon(13), `${deeper} inside`, ic("right", 12)),
             inFilter(b) && [taskList(sg, true), newRow(sg)]);
