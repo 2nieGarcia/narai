@@ -20,6 +20,9 @@
 - **Google Calendar** ([#104](https://github.com/2nieGarcia/narai/issues/104)). Sign in once in your browser and
   today's events show beside those of your feeds. Narai can only read. Windows only, in builds that have a Google
   client.
+- **Speak to the prompt box** ([#105](https://github.com/2nieGarcia/narai/issues/105)). Hold a shortcut, talk, and
+  correct the words before you use them. It runs on your PC after an optional 69 MB download; sound is never saved or
+  sent. English, Windows only.
 - Drag lists into your own order ([#95](https://github.com/2nieGarcia/narai/issues/95)) and drag today's habits
   ([#96](https://github.com/2nieGarcia/narai/issues/96)). Both work from the keyboard too.
 - Ctrl with plus, minus and 0 changes the size of the main window, from 80% to 150%

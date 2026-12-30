@@ -439,12 +439,17 @@ fn held_keys() -> Vec<i32> {
 }
 
 /// Sound to words, on this PC. The sound goes in on stdin and is never a file.
-fn transcribe(dir: &Path, sound: &[i16], cancel: &AtomicBool) -> Result<String, String> {
+fn transcribe(
+    dir: &Path,
+    sound: &[i16],
+    hint: &str,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
     let mut cmd = Command::new(dir.join(CLI));
     // The model by its name alone: a user folder with other letters than whisper reads stays out.
     // `-otxt` with stdin prints the text and writes no file.
     cmd.current_dir(dir).args([
-        "-m", MODEL, "-l", "en", "-np", "-nt", "-sns", "-otxt", "-f", "-",
+        "-m", MODEL, "-l", "en", "-np", "-nt", "-sns", "-otxt", "-f", "-", "--prompt", hint,
     ]);
     // A missing DLL fails with a code instead of a Windows dialog.
     // SAFETY: flags of this process, which its children start with.
@@ -467,7 +472,40 @@ fn transcribe(dir: &Path, sound: &[i16], cancel: &AtomicBool) -> Result<String, 
     Ok(said)
 }
 
+/// Words whisper should expect: how people talk to the box, and the names it can hear today.
+/// It reads only the last 200 or so tokens of this.
+fn hint(names: &[String]) -> String {
+    let mut out = String::from("Gym done, essay due Friday, drank two glasses of water.");
+    for name in names {
+        if out.chars().count() + name.chars().count() > 500 {
+            break;
+        }
+        out.push(' ');
+        out.push_str(name);
+        out.push('.');
+    }
+    out
+}
+
 // ---- The app's side ----
+
+/// Today's habits, counters and open tasks by name. Speech works without them.
+fn names(app: &AppHandle) -> Vec<String> {
+    let today = crate::actions::get_today(&app.state::<Keel>());
+    let today = today.ok().and_then(|a| a.data).unwrap_or_default();
+    let of = |list: &str, key: &str| -> Vec<String> {
+        let items = today[list].as_array().into_iter().flatten();
+        items
+            .filter_map(|i| i[key].as_str().map(str::to_string))
+            .collect()
+    };
+    [
+        of("habits", "name"),
+        of("counters", "name"),
+        of("tasks", "text"),
+    ]
+    .concat()
+}
 
 /// What the prompt box shows about speech. `state`: idle, listening, working, text or error.
 #[derive(Clone, Default, Serialize)]
@@ -570,7 +608,7 @@ fn one_take(
         return Err(SILENT.into());
     }
     tell(app, "working", String::new());
-    transcribe(dir, &sound, &take.cancel).map(Some)
+    transcribe(dir, &sound, &hint(&names(app)), &take.cancel).map(Some)
 }
 
 pub fn release(app: &AppHandle) {
@@ -744,6 +782,13 @@ mod tests {
     }
 
     #[test]
+    fn the_hint_names_what_is_there_and_stays_short() {
+        assert!(hint(&["Walk".into(), "Essay draft".into()]).ends_with(" Walk. Essay draft."));
+        let many = vec!["A task with a rather long name".to_string(); 100];
+        assert!(hint(&many).chars().count() <= 502);
+    }
+
+    #[test]
     fn a_wrong_hash_is_never_unpacked_and_leaves_nothing() {
         let t = Temp::new("hash");
         let dir = t.0.join("speech");
@@ -900,8 +945,12 @@ mod tests {
     fn the_real_downloads_arrive_and_one_sentence_is_heard() {
         let dir = PathBuf::from(std::env::var_os("NARAI_TEST_SPEECH").unwrap());
         let sound = samples(&fs::read(dir.join("say.wav")).unwrap());
-        let said = transcribe(&dir, &sound, &AtomicBool::new(false)).unwrap();
-        println!("heard: {said}");
+        let names = ["Walk", "Read before bed", "Essay draft", "Call the bank"].map(String::from);
+        for hint in [String::new(), hint(&names)] {
+            let start = Instant::now();
+            let said = transcribe(&dir, &sound, &hint, &AtomicBool::new(false)).unwrap();
+            println!("heard: {said} ({:?})", start.elapsed());
+        }
         let t = Temp::new("real");
         let got = t.0.join("speech");
         let program = &PARTS[..1];
