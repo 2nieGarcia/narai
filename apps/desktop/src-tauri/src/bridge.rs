@@ -224,10 +224,14 @@ mod tests {
         let _listening = start(&at, echo()).unwrap();
         let part = windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
         let sddl = sys::sddl(&connect(&at).unwrap(), part).unwrap();
-        let sid = sys::current_user().unwrap();
+        let mine = sys::my_sddl(part).unwrap();
+        let user = mine.rsplit(';').next().unwrap();
         assert!(sddl.starts_with("D:P"), "{sddl}");
         assert_eq!(sddl.matches('(').count(), 1, "{sddl}");
-        assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
-        assert!(at.to_string_lossy().ends_with(&sid));
+        assert!(sddl.ends_with(&format!(";;;{user}")), "{sddl}");
+        assert!(
+            at.to_string_lossy()
+                .ends_with(&sys::current_user().unwrap())
+        );
     }
 }

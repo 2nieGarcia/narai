@@ -111,6 +111,21 @@ impl OnlyMe {
         })?;
         Ok(OnlyMe(descriptor))
     }
+
+    fn text(&self, part: u32) -> io::Result<String> {
+        let mut text: *mut u16 = null_mut();
+        // SAFETY: a valid descriptor; `text` is freed by take_wide.
+        unsafe {
+            done(ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                self.0,
+                SDDL_REVISION_1,
+                part,
+                &mut text,
+                null_mut(),
+            ))?;
+            Ok(take_wide(text))
+        }
+    }
 }
 
 impl Drop for OnlyMe {
@@ -214,7 +229,7 @@ pub fn connect(name: &Path) -> io::Result<File> {
         }
     };
     // Nobody else can make this user the owner, so another user's pipe by this name is found out.
-    if !sddl(&pipe, OWNER_SECURITY_INFORMATION)?.ends_with(&format!("O:{}", current_user()?)) {
+    if sddl(&pipe, OWNER_SECURITY_INFORMATION)? != my_sddl(OWNER_SECURITY_INFORMATION)? {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(pipe)
@@ -250,17 +265,11 @@ pub(super) fn sddl(pipe: &File, part: u32) -> io::Result<String> {
     if code != 0 {
         return Err(io::Error::from_raw_os_error(code as i32));
     }
-    let descriptor = OnlyMe(descriptor);
-    let mut text: *mut u16 = null_mut();
-    // SAFETY: a valid descriptor; `text` is freed by take_wide.
-    unsafe {
-        done(ConvertSecurityDescriptorToStringSecurityDescriptorW(
-            descriptor.0,
-            SDDL_REVISION_1,
-            part,
-            &mut text,
-            null_mut(),
-        ))?;
-        Ok(take_wide(text))
-    }
+    OnlyMe(descriptor).text(part)
+}
+
+/// The same part of a pipe this user would make. Compare with this, not with the SID: Windows
+/// writes some users in short, such as LA for the built-in Administrator.
+pub(super) fn my_sddl(part: u32) -> io::Result<String> {
+    OnlyMe::new()?.text(part)
 }

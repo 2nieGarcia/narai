@@ -5362,13 +5362,19 @@ mod tests {
             note(),
             keel.settings.lock().unwrap().session_buckets.clone(),
         );
-        let mut perms = fs::metadata(&path).unwrap().permissions();
+        // Linux replaces a read-only file, so there the folder is locked.
+        let locked = if cfg!(windows) {
+            path.as_path()
+        } else {
+            path.parent().unwrap()
+        };
+        let mut perms = fs::metadata(locked).unwrap().permissions();
         perms.set_readonly(true);
-        fs::set_permissions(&path, perms.clone()).unwrap();
+        fs::set_permissions(locked, perms.clone()).unwrap();
         assert!(edit("00:00", 4, "Z").is_err());
         #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
-        fs::set_permissions(&path, perms).unwrap();
+        fs::set_permissions(locked, perms).unwrap();
         let after = (
             note(),
             keel.settings.lock().unwrap().session_buckets.clone(),
