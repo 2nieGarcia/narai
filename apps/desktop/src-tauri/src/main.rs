@@ -4,11 +4,23 @@
 // Release builds are a GUI app with no console window behind them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
+mod ask;
+mod assistants;
 mod breakdown;
+mod bridge;
 mod focus;
+mod goals;
+mod google;
+mod mcp;
 mod popout;
+mod prompt;
+mod prompting;
+#[cfg(windows)]
+mod speech;
 mod update;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,14 +29,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use focus::{Alert, FocusStatus, Limits, Session};
 
-use keel_core::buckets::{bucket_file, new_bucket_file, parse_bucket};
+use keel_core::buckets::{bucket_file, folder_bucket_name, new_bucket_file, parse_bucket};
 use keel_core::counters;
 use keel_core::daily::{FocusEntry, parse_daily};
 use keel_core::dates::{
-    Datelike, NaiveDate, WEEKDAYS, Weekday, parse_iso_date, parse_time_of_day, parse_weekday,
+    Datelike, NaiveDate, WEEKDAYS, Weekday, due_words, minutes_since, parse_iso_date,
+    parse_time_of_day, parse_weekday,
 };
 use keel_core::edits::{self, EditResult};
-use keel_core::habit::{Schedule, habit_keys, normalise_key};
+use keel_core::habit::{Goal, Habit, Schedule, habit_keys, normalise_key};
 use keel_core::tasks::extract_due;
 use keel_core::vault::{
     DayHabits, Stats, TodayView, habit_has_history, history_start, stats, today_view,
@@ -46,6 +59,7 @@ use tauri_plugin_opener::OpenerExt;
 /// the version, because 0.7.0 went out twice and the first one lost its page to a stray click (#86).
 const NOTES: &str = "0.7.1";
 const TASKS_FILE: &str = "# Tasks\n";
+const NO_BUCKETS_IN_LINK: &str = "A linked folder can't hold lists.";
 const DAY_CHANGED: &str = "The day changed, so nothing was saved. Here is today.";
 const FOCUS_MOVED: &str = "That session changed somewhere else. Here is the latest.";
 const TASK_MOVED: &str =
@@ -59,6 +73,9 @@ struct WaitingSession {
     minutes: u32,
     label: Option<String>,
     start: Option<String>,
+    /// The bucket it was on ("" = root Tasks), for habits that count its minutes.
+    #[serde(default)]
+    bucket: Option<String>,
 }
 
 /// The global shortcuts of one counter: `add` and `remove` (empty = off).
@@ -68,6 +85,26 @@ struct CounterKeys {
     counter: String,
     add: String,
     remove: String,
+}
+
+/// A project folder shown as a bucket. Per PC: the path differs between them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct LinkedFolder {
+    bucket: String,
+    folder: PathBuf,
+    /// The name habit files know this list by, once it was renamed here (#100).
+    #[serde(default)]
+    habit_name: Option<String>,
+}
+
+/// The list a session of today was on: the daily note does not say, and editing the session has to
+/// move the minutes it counted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct SessionBucket {
+    date: String,
+    start: String,
+    label: Option<String>,
+    bucket: String,
 }
 
 /// Device-specific state: lives in the OS app-config folder, never in the vault (spec section 2).
@@ -116,7 +153,7 @@ struct Settings {
     /// "system" | "full" | "subtle" | "off".
     #[serde(deserialize_with = "motion_or_default")]
     motion: String,
-    /// Where toasts appear: "stack" | "pill" | "top".
+    /// Where toasts appear: "stack" | "top".
     #[serde(deserialize_with = "toasts_or_default")]
     toasts: String,
     /// Seconds a toast stays, 2-15.
@@ -147,6 +184,14 @@ struct Settings {
     close_quits: bool,
     /// The "still running in the tray" notice was shown once.
     close_hint_shown: bool,
+    /// Let assistants on this PC read today and change things, through `narai --mcp` (#101).
+    assistants: bool,
+    /// Who reads the prompt box: one of `prompting::PROVIDERS` (#102). The API key is not here.
+    prompt_provider: String,
+    /// System-wide shortcut that opens the prompt box, registered while a provider is chosen.
+    shortcut_prompt: String,
+    /// Held to talk to the prompt box, registered while speech is downloaded (#105). Empty = off.
+    shortcut_speak: String,
     /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
     shortcut_timer: String,
     /// System-wide shortcut that pauses or resumes the running lock-in. Empty = off.
@@ -164,6 +209,8 @@ struct Settings {
     running_session: Option<WaitingSession>,
     /// Sessions a crash cut off, until the user logs them or throws them away.
     interrupted_sessions: Vec<WaitingSession>,
+    /// The lists of today's logged sessions.
+    session_buckets: Vec<SessionBucket>,
     /// First day of the week: "mon" | "sun".
     #[serde(deserialize_with = "week_start_or_default")]
     week_start: String,
@@ -179,6 +226,10 @@ struct Settings {
     shelf: Shelf,
     /// Habit slugs in the order the user gave them. Habits missing here come after, timed ones first.
     habit_order: Vec<String>,
+    /// Bucket paths in the order the user gave them. Buckets missing here come after, A to Z.
+    bucket_order: Vec<String>,
+    /// Folders whose `narai.md` is a bucket.
+    linked_folders: Vec<LinkedFolder>,
     /// The retired `theme` setting; read once to pick `mode`, never written back.
     #[serde(skip_serializing)]
     theme: Option<serde_json::Value>,
@@ -194,6 +245,9 @@ struct Settings {
     /// iCal feed URLs (secret addresses). Fetched over HTTPS only; never written to the vault.
     // shortcut: feed URLs sit in settings.json in plain text; move to Windows Credential Manager (keyring crate) before release
     calendars: Vec<String>,
+    /// The connected Google calendars whose events are shown, by id. The sign-in itself is in the
+    /// Windows Credential Manager.
+    google_calendars: Vec<String>,
 }
 
 /// A timer mode from the page: "up" or "down".
@@ -266,7 +320,7 @@ const BACKGROUNDS: [&str; 13] = [
     "plain",
 ];
 const MOTIONS: [&str; 4] = ["system", "full", "subtle", "off"];
-const TOASTS: [&str; 3] = ["stack", "pill", "top"];
+const TOASTS: [&str; 2] = ["stack", "top"];
 const SPOTS: [&str; 7] = [
     "free",
     "top-left",
@@ -277,7 +331,7 @@ const SPOTS: [&str; 7] = [
     "bottom-right",
 ];
 const SCALES: [u32; 4] = [80, 100, 125, 150];
-const TEXT_SIZES: [u32; 4] = [100, 110, 125, 150];
+const TEXT_SIZES: [u32; 6] = [80, 90, 100, 110, 125, 150];
 const WEEK_STARTS: [&str; 2] = ["mon", "sun"];
 /// The arrangement of the main screen: where the clock sits, how high the sheet of glass stands, and
 /// whether each small panel is "pin" (on screen), "chip" (a button in the header) or "off".
@@ -397,6 +451,39 @@ fn in_order(habits: &mut [keel_core::vault::HabitToday], order: &[String]) {
             .position(|s| *s == h.slug)
             .unwrap_or(usize::MAX)
     });
+}
+
+/// Depth-first, a bucket directly followed by everything inside it; siblings by their place in
+/// `order`, the unplaced ones after them by name.
+fn bucket_tree_order(buckets: &[String], order: &[String]) -> Vec<String> {
+    let mut out = buckets.to_vec();
+    // One key per level of the path, so a parent sorts right before its own insides.
+    out.sort_by_cached_key(|b| {
+        b.match_indices('/')
+            .map(|(end, _)| end)
+            .chain([b.len()])
+            .map(|end| {
+                let level = &b[..end];
+                let place = order.iter().position(|o| o == level);
+                (place.unwrap_or(usize::MAX), level.to_string())
+            })
+            .collect::<Vec<_>>()
+    });
+    out
+}
+
+/// `bucket_order` after `moved` becomes child number `index` of its parent.
+fn placed(buckets: &[String], order: &[String], moved: &str, index: usize) -> Vec<String> {
+    let parent = parent_of(moved);
+    let mut siblings = bucket_tree_order(buckets, order);
+    siblings.retain(|b| parent_of(b) == parent && b != moved);
+    siblings.insert(index.min(siblings.len()), moved.to_string());
+    let others = order.iter().filter(|b| parent_of(b) != parent).cloned();
+    others.chain(siblings).collect()
+}
+
+fn parent_of(bucket: &str) -> &str {
+    bucket.rsplit_once('/').map_or("", |(p, _)| p)
 }
 
 impl Settings {
@@ -524,6 +611,7 @@ impl Default for Settings {
             default_length: 25,
             daily_goal_hours: 8,
             calendars: Vec::new(),
+            google_calendars: Vec::new(),
             mode: "system".into(),
             painting: "snow".into(),
             window_style: STYLES[0].0.into(),
@@ -544,6 +632,10 @@ impl Default for Settings {
             autostart: false,
             close_quits: false,
             close_hint_shown: false,
+            assistants: false,
+            prompt_provider: "off".into(),
+            shortcut_prompt: "Ctrl+Alt+A".into(),
+            shortcut_speak: String::new(),
             shortcut_timer: "Ctrl+Alt+K".into(),
             shortcut_pause: "Ctrl+Alt+P".into(),
             shortcut_quickadd: "Ctrl+Alt+N".into(),
@@ -552,12 +644,15 @@ impl Default for Settings {
             waiting_sessions: Vec::new(),
             running_session: None,
             interrupted_sessions: Vec::new(),
+            session_buckets: Vec::new(),
             week_start: "mon".into(),
             day_start: 0,
             first_paint: false,
             notes_seen: String::new(),
             shelf: Shelf::from_value(&serde_json::Value::Null),
             habit_order: Vec::new(),
+            bucket_order: Vec::new(),
+            linked_folders: Vec::new(),
             theme: None,
             priority_buckets: Vec::new(),
         }
@@ -565,6 +660,8 @@ impl Default for Settings {
 }
 
 struct Keel {
+    /// Habits that ticked themselves and have not been announced yet.
+    ticked: Mutex<Vec<goals::Ticked>>,
     settings_path: PathBuf,
     settings: Mutex<Settings>,
     /// The running lock-in, if any. Kept here so a closed or hidden window cannot lose it.
@@ -645,6 +742,7 @@ impl Keel {
         }
         keel_fs::set_day_start(settings.day_start);
         Keel {
+            ticked: Mutex::new(Vec::new()),
             settings_path,
             settings: Mutex::new(settings),
             session: Mutex::new(None),
@@ -658,6 +756,42 @@ impl Keel {
 
     fn set_vault(&self, vault: PathBuf) -> Result<(), String> {
         self.update(|s| s.vault = Some(vault))
+    }
+
+    /// The linked folders that can be used; a hand-edited entry that can't is skipped.
+    fn links(&self) -> Vec<keel_fs::Link> {
+        let mut links: Vec<keel_fs::Link> = Vec::new();
+        for l in &self.settings.lock().unwrap().linked_folders {
+            let name = &l.bucket;
+            let fits = parse_bucket(name).is_ok_and(|s| s == [name.as_str()])
+                && not_the_root(name).is_ok()
+                && !links.iter().any(|o| same_name(&o.bucket, name));
+            if fits && l.folder.is_absolute() {
+                links.push(keel_fs::Link {
+                    bucket: name.clone(),
+                    folder: l.folder.clone(),
+                });
+            }
+        }
+        links
+    }
+
+    /// (name in habit files, name here) of each renamed linked list. An old name that another
+    /// list has now belongs to that list.
+    fn habit_names(&self, vault: &Path, buckets: &[String]) -> Vec<(String, String)> {
+        let links = self.links();
+        let settings = self.settings.lock().unwrap();
+        settings
+            .linked_folders
+            .iter()
+            .filter_map(|l| Some((l.habit_name.clone()?, l.bucket.clone())))
+            .filter(|(saved, now)| {
+                let taken = buckets.iter().chain(links.iter().map(|o| &o.bucket));
+                links.iter().any(|o| o.bucket == *now)
+                    && !keel_fs::clashes(vault, now)
+                    && !taken.filter(|b| *b != now).any(|b| same_name(b, saved))
+            })
+            .collect()
     }
 
     /// Change the settings and save them; nothing changes if the save fails.
@@ -695,15 +829,81 @@ enum Screen {
         unreadable: Vec<String>,
         read_only: bool,
         autostart: bool,
-        focus: Option<FocusStatus>,
+        focus: Box<Option<FocusStatus>>,
         prefs: Box<Settings>,
         /// False on Wayland, which never shows Narai the window in front.
         drift_available: bool,
+        /// The clock is in its own window.
+        popped_out: bool,
         /// The What's new page has not been read yet.
         notes_new: bool,
+        /// The words for a day in a typed task line, and the date each means.
+        due_words: Vec<(String, NaiveDate)>,
         /// The background of each small window, by `WINDOWS` name.
         backgrounds: BTreeMap<&'static str, String>,
+        links: Vec<LinkView>,
     },
+}
+
+/// A linked folder as the screen shows it.
+#[derive(Serialize)]
+struct LinkView {
+    bucket: String,
+    folder: String,
+    /// "ok" | "no_folder" | "no_file" | "unreadable" | "clash".
+    state: &'static str,
+}
+
+/// `keel_fs::load` plus the buckets of the linked folders.
+fn load_all(
+    keel: &Keel,
+    vault: &Path,
+    since: NaiveDate,
+) -> Result<(keel_fs::Snapshot, Vec<LinkView>), keel_fs::Error> {
+    // Read out first: no lock is held while a slow drive answers.
+    let links = keel.links();
+    let mut snapshot = keel_fs::load(vault, since)?;
+    let states = keel_fs::load_links(&mut snapshot, vault, &links);
+    // From here on, habits name linked lists as this PC does.
+    let names = keel.habit_names(vault, &snapshot.vault.buckets);
+    let goals = snapshot
+        .vault
+        .habits
+        .iter_mut()
+        .filter_map(|h| h.goal.as_mut());
+    for bucket in goals.filter_map(|g| g.bucket.as_mut()) {
+        if let Some((_, now)) = names.iter().find(|(saved, _)| saved == bucket) {
+            bucket.clone_from(now);
+        }
+    }
+    let views = links
+        .into_iter()
+        .zip(states)
+        .map(|(l, state)| LinkView {
+            folder: shown(&l.folder),
+            bucket: l.bucket,
+            state: match state {
+                keel_fs::LinkState::Ok => "ok",
+                keel_fs::LinkState::NoFolder => "no_folder",
+                keel_fs::LinkState::NoFile => "no_file",
+                keel_fs::LinkState::Unreadable => "unreadable",
+                keel_fs::LinkState::Clash => "clash",
+            },
+        })
+        .collect();
+    Ok((snapshot, views))
+}
+
+/// A goal as the habit file takes it: the reverse of what `load_all` does.
+fn stored_goal(keel: &Keel, vault: &Path, buckets: &[String], mut goal: Goal) -> Goal {
+    let names = keel.habit_names(vault, buckets);
+    let found = names
+        .into_iter()
+        .find(|(_, now)| Some(now) == goal.bucket.as_ref());
+    if let Some((saved, _)) = found {
+        goal.bucket = Some(saved);
+    }
+    goal
 }
 
 fn shown(path: &Path) -> String {
@@ -722,12 +922,13 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
     let today = keel_fs::today();
     // Never create a vault here: a missing folder at sign-in is usually sync still starting, and
     // an empty vault created now would later conflict with the real one.
-    match keel_fs::load(&vault, history_start(today)) {
+    match load_all(keel, &vault, history_start(today)) {
         Err(e) => Screen::Missing {
             vault: shown(&vault),
             reason: e.to_string(),
         },
-        Ok(s) => {
+        Ok((s, links)) => {
+            goals::announce(app);
             // Narai can die between writing the note and forgetting the session: nothing to ask then.
             let in_note = |w: &WaitingSession| {
                 let day = parse_iso_date(&w.date);
@@ -739,7 +940,11 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
                 let _ = keel.update(|set| set.interrupted_sessions.retain(|w| !in_note(w)));
             }
             let mut view = today_view(&s.vault, today);
-            in_order(&mut view.habits, &keel.settings.lock().unwrap().habit_order);
+            {
+                let set = keel.settings.lock().unwrap();
+                in_order(&mut view.habits, &set.habit_order);
+                view.buckets = bucket_tree_order(&view.buckets, &set.bucket_order);
+            }
             // The pill follows every change the dashboard sees, edits and other devices included.
             let _ = app.emit_to(PILL, "logged-today", ());
             let _ = app.emit_to(TIMER, "logged-today", ());
@@ -752,20 +957,24 @@ fn build_screen(app: &AppHandle, keel: &Keel) -> Screen {
             Screen::Today {
                 notes_new: prefs.notes_seen != NOTES,
                 backgrounds: prefs.backgrounds(),
+                due_words: due_words(today),
                 vault: shown(&vault),
                 today: Box::new(view),
                 conflicts: s.conflicts,
                 unreadable: s.unreadable,
                 read_only: s.read_only,
                 autostart: app.autolaunch().is_enabled().unwrap_or(false),
-                focus: keel
-                    .session
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .map(|s| s.status(Instant::now())),
+                focus: Box::new(
+                    keel.session
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .map(|s| s.status(Instant::now())),
+                ),
                 prefs: Box::new(prefs),
                 drift_available: focus::drift_available(),
+                popped_out: app.get_webview_window(TIMER).is_some(),
+                links,
             }
         }
     }
@@ -789,8 +998,8 @@ fn suggested_vault(app: &AppHandle) -> String {
 /// Load the vault for a write, refusing one this build must only read.
 fn writable_vault(keel: &Keel) -> Result<(PathBuf, keel_fs::Snapshot), String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
-    let snapshot =
-        keel_fs::load(&vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
+    let (snapshot, _) =
+        load_all(keel, &vault, history_start(keel_fs::today())).map_err(|e| e.to_string())?;
     if snapshot.read_only {
         return Err(
             "This vault was written by a newer Narai, so this version only reads it.".into(),
@@ -868,20 +1077,24 @@ fn set_habit(
     if parse_iso_date(&date) != Some(today) {
         return Err(DAY_CHANGED.into());
     }
-    let (vault, snapshot) = writable_vault(&keel)?;
+    tick_habit(&keel, today, &name, done)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn tick_habit(keel: &Keel, today: NaiveDate, name: &str, done: bool) -> Result<(), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
     let path = vault.join("daily").join(format!("{today}.md"));
     keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
-        edits::set_habit_done_among(text, &name, done, &snapshot.vault.habits)
+        edits::set_habit_done_among(text, name, done, &snapshot.vault.habits)
     })
     .map_err(|e| e.to_string())?;
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 /// Add `delta` milli to today's count of the counter `slug`. Returns a title like
 /// "Water: 1.5 glasses" and the new count in milli. Shared by the command and the shortcuts.
-fn bump_today(app: &AppHandle, slug: &str, delta: i64) -> Result<(String, u64), String> {
-    let keel = app.state::<Keel>();
-    let (vault, snapshot) = writable_vault(&keel)?;
+fn bump_today(keel: &Keel, slug: &str, delta: i64) -> Result<(String, u64), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
     let counter = snapshot
         .vault
         .counters
@@ -889,11 +1102,7 @@ fn bump_today(app: &AppHandle, slug: &str, delta: i64) -> Result<(String, u64), 
         .find(|c| c.slug == slug)
         .ok_or("Unknown counter.")?;
     let today = keel_fs::today();
-    let path = vault.join("daily").join(format!("{today}.md"));
-    keel_fs::edit(&path, Some(&edits::new_daily_file(today)), |text| {
-        edits::bump_counter(text, counter, delta)
-    })
-    .map_err(|e| e.to_string())?;
+    goals::bump(keel, &vault, &snapshot.vault, today, counter, delta)?;
     let before = snapshot
         .vault
         .days
@@ -919,7 +1128,7 @@ fn counter_bump(
     if parse_iso_date(&date) != Some(keel_fs::today()) {
         return Err(DAY_CHANGED.into());
     }
-    bump_today(&app, &slug, delta)?;
+    bump_today(&keel, &slug, delta)?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -979,6 +1188,20 @@ fn save_counter(
         return Err(format!(
             "Another counter is already called \u{201c}{}\u{201d}.",
             fields.name
+        ));
+    }
+    let timed = |h: &&Habit| h.goal.as_ref().is_some_and(|g| g.bucket.is_some());
+    let same = |name: &String| name.trim().to_lowercase() == fields.name.to_lowercase();
+    if let Some(h) = snapshot
+        .vault
+        .habits
+        .iter()
+        .filter(timed)
+        .find(|h| same(&h.name) || h.aliases.iter().any(same))
+    {
+        return Err(format!(
+            "The habit {} keeps its minutes under that name. Give the counter another one.",
+            h.name
         ));
     }
     let dir = vault.join("counters");
@@ -1043,36 +1266,96 @@ fn add_task(
     due: Option<String>,
     bucket: Option<String>,
 ) -> Result<Screen, String> {
-    named_task(&text)?;
-    let (vault, snapshot) = writable_vault(&keel)?;
-    let due = match due.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
-        Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
-        None => None,
-    };
-    let (path, initial) = bucket_target(&vault, bucket.as_deref())?;
-    keel_fs::edit(&path, Some(&initial), |file| {
-        edits::append_task(file, &text, due, snapshot.config.due_format)
-    })
-    .map_err(|e| e.to_string())?;
+    new_task(&keel, &text, due.as_deref(), bucket.as_deref())?;
     Ok(build_screen(&app, &keel))
 }
 
-/// The file of a bucket (`None` or "" = `tasks.md`) and what a new one starts with.
-fn bucket_target(vault: &Path, bucket: Option<&str>) -> Result<(PathBuf, String), String> {
+fn new_task(
+    keel: &Keel,
+    text: &str,
+    due: Option<&str>,
+    bucket: Option<&str>,
+) -> Result<(), String> {
+    named_task(text)?;
+    let (vault, snapshot) = writable_vault(keel)?;
+    let due = match due.map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => Some(parse_iso_date(d).ok_or("Due dates are written YYYY-MM-DD.")?),
+        None => None,
+    };
+    let (path, initial) = bucket_target(&keel.links(), &vault, bucket)?;
+    keel_fs::edit(&path, initial.as_deref(), |file| {
+        edits::append_task(file, text, due, snapshot.config.due_format)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The file of a bucket (`None` or "" = `tasks.md`) and what a new one starts with. A linked file is
+/// never created by a write, so it has no starting text.
+fn bucket_target(
+    links: &[keel_fs::Link],
+    vault: &Path,
+    bucket: Option<&str>,
+) -> Result<(PathBuf, Option<String>), String> {
     let segs = parse_bucket(bucket.unwrap_or(""))?;
+    if let Some(link) = segs.first().and_then(|name| linked(links, vault, name)) {
+        if segs.len() > 1 {
+            return Err(NO_BUCKETS_IN_LINK.into());
+        }
+        return match keel_fs::link_state(vault, link) {
+            keel_fs::LinkState::Ok => Ok((link.folder.join(keel_fs::LINKED_FILE), None)),
+            state => Err(refusal(state, &link.folder)),
+        };
+    }
     let initial = if segs.is_empty() {
         TASKS_FILE.to_string()
     } else {
         new_bucket_file(&segs)
     };
-    Ok((vault.join(bucket_file(&segs)), initial))
+    Ok((vault.join(bucket_file(&segs)), Some(initial)))
+}
+
+/// The link behind the top level bucket `name`, unless the vault's own bucket has taken the name.
+fn linked<'a>(links: &'a [keel_fs::Link], vault: &Path, name: &str) -> Option<&'a keel_fs::Link> {
+    links
+        .iter()
+        .find(|l| l.bucket == name && !keel_fs::clashes(vault, name))
+}
+
+/// Why nothing can be written to a linked folder in this state.
+fn refusal(state: keel_fs::LinkState, folder: &Path) -> String {
+    match state {
+        keel_fs::LinkState::NoFolder => {
+            format!(
+                "The folder {} isn't there. Nothing was changed.",
+                shown(folder)
+            )
+        }
+        keel_fs::LinkState::NoFile => format!(
+            "There's no narai.md in {}. Nothing was changed.",
+            shown(folder)
+        ),
+        _ => format!(
+            "{} can't be read, so nothing was changed.",
+            shown(&folder.join(keel_fs::LINKED_FILE))
+        ),
+    }
+}
+
+/// Bucket names that are the same file on Windows.
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+fn already_a_bucket(name: &str) -> String {
+    format!("There's already a list called {name}.")
 }
 
 /// True when bucket `to` sits below bucket `from`.
 /// "Tasks" is what the screen calls the tasks with no bucket; a second one would be confusing.
 fn not_the_root(path: &str) -> Result<(), String> {
     if path.eq_ignore_ascii_case("tasks") {
-        return Err("Tasks is already the name for tasks with no bucket.".into());
+        return Err("Tasks is already the name for tasks with no list.".into());
     }
     Ok(())
 }
@@ -1108,12 +1391,24 @@ fn make_bucket(keel: &Keel, path: &str) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
     let segs = parse_bucket(path)?;
     if segs.is_empty() {
-        return Err("Name the bucket first.".into());
+        return Err("Name the list first.".into());
     }
     not_the_root(&segs.join("/"))?;
-    let (file, initial) = bucket_target(&vault, Some(path))?;
+    let links = keel.links();
+    let taken = links
+        .iter()
+        .find(|l| same_name(&l.bucket, &segs[0]) && !keel_fs::clashes(&vault, &l.bucket));
+    if let Some(link) = taken {
+        return Err(if segs.len() > 1 {
+            NO_BUCKETS_IN_LINK.into()
+        } else {
+            already_a_bucket(&link.bucket)
+        });
+    }
+    let (file, initial) = bucket_target(&links, &vault, Some(path))?;
+    let initial = initial.unwrap_or_default();
     if !keel_fs::create_file(&file, &initial).map_err(|e| e.to_string())? {
-        return Err(format!("There's already a bucket called {}.", path.trim()));
+        return Err(format!("There's already a list called {}.", path.trim()));
     }
     Ok(())
 }
@@ -1125,32 +1420,128 @@ fn rename_bucket(
     from: String,
     to: String,
 ) -> Result<Screen, String> {
-    let (vault, _) = writable_vault(&keel)?;
-    let from = parse_bucket(&from)?.join("/");
-    let to = parse_bucket(&to)?.join("/");
+    move_bucket(&keel, &from, &to)?;
+    Ok(build_screen(&app, &keel))
+}
+
+/// Rename or move a bucket on disk, and everything saved that names it.
+fn move_bucket(keel: &Keel, from: &str, to: &str) -> Result<(), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
+    let from = parse_bucket(from)?.join("/");
+    let to = parse_bucket(to)?.join("/");
     if from.is_empty() || to.is_empty() {
-        return Err("Name the bucket first.".into());
+        return Err("Name the list first.".into());
     }
     not_the_root(&to)?;
     if inside(&from, &to) {
-        return Err("A bucket can't go inside itself.".into());
+        return Err("A list can't go inside itself.".into());
     }
     if from != to {
-        keel_fs::rename_bucket(&vault.join("tasks"), &from, &to).map_err(|e| match e {
-            keel_fs::Error::Exists(_) => format!("There's already a bucket called {to}."),
-            e => e.to_string(),
-        })?;
+        let links = keel.links();
+        // A linked bucket is renamed in the settings only: nothing moves on disk.
+        let ours = linked(&links, &vault, &from).is_some();
+        if ours {
+            if to.contains('/') {
+                return Err("A linked folder stays at the top level.".into());
+            }
+            let others = snapshot
+                .vault
+                .buckets
+                .iter()
+                .chain(links.iter().map(|l| &l.bucket));
+            if others.filter(|b| **b != from).any(|b| same_name(b, &to))
+                || keel_fs::clashes(&vault, &to)
+            {
+                return Err(already_a_bucket(&to));
+            }
+        } else {
+            let top = to.split('/').next().unwrap_or(&to);
+            if links
+                .iter()
+                .any(|l| same_name(&l.bucket, top) && !keel_fs::clashes(&vault, &l.bucket))
+            {
+                return Err(if top == to {
+                    already_a_bucket(&to)
+                } else {
+                    NO_BUCKETS_IN_LINK.into()
+                });
+            }
+            keel_fs::rename_bucket(&vault.join("tasks"), &from, &to).map_err(|e| match e {
+                keel_fs::Error::Exists(_) => already_a_bucket(&to),
+                e => e.to_string(),
+            })?;
+        }
         let moved = |b: &str| after_rename(b, &from, &to);
         if let Some(s) = keel.session.lock().unwrap().as_mut() {
             s.bucket = s.bucket.as_deref().map(moved);
         }
         keel.update(|s| {
+            for l in &mut s.linked_folders {
+                if ours && l.bucket == from {
+                    let known = l.habit_name.take().unwrap_or_else(|| from.clone());
+                    l.habit_name = Some(known).filter(|n| *n != to);
+                    l.bucket.clone_from(&to);
+                }
+            }
             s.current_bucket = s.current_bucket.as_deref().map(moved);
-            for b in &mut s.priority_buckets {
+            for b in s.priority_buckets.iter_mut().chain(&mut s.bucket_order) {
                 *b = moved(b);
             }
+            let sessions = s
+                .waiting_sessions
+                .iter_mut()
+                .chain(&mut s.interrupted_sessions)
+                .chain(&mut s.running_session);
+            for w in sessions {
+                w.bucket = w.bucket.as_deref().map(moved);
+            }
+            for w in &mut s.session_buckets {
+                w.bucket = moved(&w.bucket);
+            }
         })?;
+        // A linked list's name is this PC's alone: the habit files, which sync, stay as they are.
+        if !ours {
+            goals::follow_rename(&vault, &snapshot.vault.habits, &from, &to)?;
+        }
     }
+    Ok(())
+}
+
+/// Make `path` child number `index` of `parent` ("" = top level), moving it there first if need be.
+#[tauri::command]
+fn reorder_bucket(
+    app: AppHandle,
+    keel: State<Keel>,
+    path: String,
+    parent: String,
+    index: usize,
+) -> Result<Screen, String> {
+    let (vault, _) = writable_vault(&keel)?;
+    let path = parse_bucket(&path)?.join("/");
+    let parent = parse_bucket(&parent)?.join("/");
+    let today = keel_fs::today();
+    let (loaded, _) = load_all(&keel, &vault, history_start(today)).map_err(|e| e.to_string())?;
+    let buckets = loaded.vault.buckets;
+    if !buckets.contains(&path) || !(parent.is_empty() || buckets.contains(&parent)) {
+        return Err("That list isn't there any more.".into());
+    }
+    if parent == path || inside(&path, &parent) {
+        return Err("A list can't go inside itself.".into());
+    }
+    let leaf = path.rsplit('/').next().unwrap_or(&path);
+    let to = if parent.is_empty() {
+        leaf.to_string()
+    } else {
+        format!("{parent}/{leaf}")
+    };
+    if to != path {
+        move_bucket(&keel, &path, &to)?;
+    }
+    let buckets: Vec<String> = buckets
+        .iter()
+        .map(|b| after_rename(b, &path, &to))
+        .collect();
+    keel.update(|s| s.bucket_order = placed(&buckets, &s.bucket_order, &to, index))?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -1159,15 +1550,22 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
     let (vault, _) = writable_vault(&keel)?;
     let mut segs = parse_bucket(&path)?;
     if segs.is_empty() {
-        return Err("Name the bucket first.".into());
+        return Err("Name the list first.".into());
+    }
+    let links = keel.links();
+    if linked(&links, &vault, &segs.join("/")).is_some() {
+        return Err("Unlink it instead.".into());
     }
     let dir = vault.join("tasks").join(segs.join("/"));
     let file = vault.join(bucket_file(&segs));
+    let gone = segs.join("/");
     segs.pop();
-    let (parent, initial) = bucket_target(&vault, Some(&segs.join("/")))?;
+    // Never a linked folder: a vault bucket inside its name would be a clash.
+    let (parent, initial) = bucket_target(&links, &vault, Some(&segs.join("/")))?;
+    let initial = initial.unwrap_or_default();
     keel_fs::delete_bucket(&file, &dir, &parent, &initial).map_err(|e| match e {
         keel_fs::Error::NotEmpty(p) if p == dir => {
-            format!("Move or delete the buckets inside {path} first.")
+            format!("Move or delete the lists inside {path} first.")
         }
         keel_fs::Error::NotEmpty(_) => {
             format!("{path} has notes Narai can't move. Edit its file first.")
@@ -1177,6 +1575,7 @@ fn delete_bucket(app: AppHandle, keel: State<Keel>, path: String) -> Result<Scre
         ),
         e => e.to_string(),
     })?;
+    keel.update(|s| s.bucket_order.retain(|b| *b != gone && !inside(&gone, b)))?;
     Ok(build_screen(&app, &keel))
 }
 
@@ -1190,27 +1589,48 @@ fn move_task(
     to: Option<String>,
     index: Option<usize>,
 ) -> Result<Screen, String> {
-    let (vault, _) = writable_vault(&keel)?;
-    let (source, _) = bucket_target(&vault, bucket.as_deref())?;
-    let (target, initial) = bucket_target(&vault, to.as_deref())?;
+    move_to(
+        &keel,
+        bucket.as_deref(),
+        line,
+        &raw_text,
+        to.as_deref(),
+        index,
+    )?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn move_to(
+    keel: &Keel,
+    bucket: Option<&str>,
+    line: usize,
+    raw_text: &str,
+    to: Option<&str>,
+    index: Option<usize>,
+) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let links = keel.links();
+    let (source, _) = bucket_target(&links, &vault, bucket)?;
+    let (target, initial) = bucket_target(&links, &vault, to)?;
     if source != target {
-        keel_fs::move_task_at(&source, line, &raw_text, &target, &initial, index).map_err(|e| {
-            match e {
+        let initial = initial.as_deref();
+        keel_fs::move_task_at(&source, line, raw_text, &target, initial, index).map_err(
+            |e| match e {
                 keel_fs::MoveError::Gone => TASK_MOVED.to_string(),
                 keel_fs::MoveError::Failed(e) => e.to_string(),
                 keel_fs::MoveError::Copied(e) => format!(
                     "Copied the task to {} but couldn't remove it from {}: {e}",
-                    to.as_deref().unwrap_or("Tasks"),
-                    bucket.as_deref().unwrap_or("Tasks")
+                    to.unwrap_or("Tasks"),
+                    bucket.unwrap_or("Tasks")
                 ),
-            }
-        })?;
+            },
+        )?;
     } else if let Some(index) = index {
-        edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
+        edit_task(keel, bucket, line, raw_text, |file, i| {
             edits::move_entry(file, i, index)
         })?;
     }
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
 #[tauri::command]
@@ -1259,7 +1679,7 @@ fn reorder_step(
     to_index: usize,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         let at = edits::locate_task(file, line, &raw_text)
@@ -1322,7 +1742,7 @@ fn delete_task(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let undo = std::cell::RefCell::new(None);
     edit_task(&keel, bucket.as_deref(), line, &raw_text, |file, i| {
         let done = edits::remove_task(file, i);
@@ -1354,13 +1774,13 @@ fn undelete_task(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, initial) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, initial) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut deleted = keel.deleted.lock().unwrap();
     let at = deleted
         .iter()
         .rposition(|d| d.path == path && d.raw_text == raw_text)
         .ok_or("That task can't be brought back any more.")?;
-    keel_fs::edit(&path, Some(&initial), |file| deleted[at].restore(file))
+    keel_fs::edit(&path, initial.as_deref(), |file| deleted[at].restore(file))
         .map_err(|e| e.to_string())?;
     deleted.remove(at);
     drop(deleted);
@@ -1376,7 +1796,7 @@ fn edit_task(
     change: impl Fn(&str, usize) -> EditResult,
 ) -> Result<(), String> {
     let (vault, _) = writable_vault(keel)?;
-    let (path, _) = bucket_target(&vault, bucket)?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket)?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         match edits::locate_task(file, line, raw_text) {
@@ -1474,6 +1894,8 @@ fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String
         "pause" => Some(&mut s.shortcut_pause),
         "quickadd" => Some(&mut s.shortcut_quickadd),
         "now" => Some(&mut s.shortcut_now),
+        "prompt" => Some(&mut s.shortcut_prompt),
+        "speak" => Some(&mut s.shortcut_speak),
         _ => {
             let (add, slug) = match (
                 action.strip_prefix("counter+:"),
@@ -1501,7 +1923,7 @@ fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String
 
 /// Every shortcut action there is, counters included.
 fn all_actions(s: &Settings) -> Vec<String> {
-    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now"]
+    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now", "prompt", "speak"]
         .map(String::from)
         .into();
     for k in &s.counter_shortcuts {
@@ -1520,6 +1942,11 @@ fn set_shortcut(
     action: String,
     accel: String,
 ) -> Result<Screen, String> {
+    assign_shortcut(&app, &keel, &action, &accel)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn assign_shortcut(app: &AppHandle, keel: &Keel, action: &str, accel: &str) -> Result<(), String> {
     let accel = accel.trim().to_string();
     if !accel.is_empty()
         && accel
@@ -1531,7 +1958,7 @@ fn set_shortcut(
     let old = {
         let mut s = keel.settings.lock().unwrap().clone();
         let taken = all_actions(&s).iter().any(|a| {
-            *a != action
+            a != action
                 && !accel.is_empty()
                 && shortcut_slot(&mut s, a).is_some_and(|cur| cur.eq_ignore_ascii_case(&accel))
         });
@@ -1540,18 +1967,18 @@ fn set_shortcut(
                 "{accel} is already used by another Narai shortcut."
             ));
         }
-        shortcut_slot(&mut s, &action)
+        shortcut_slot(&mut s, action)
             .ok_or("Unknown shortcut.")?
             .clone()
     };
     let swap = |to: &str| -> Result<Vec<String>, String> {
         keel.update(|s| {
-            if let Some(v) = shortcut_slot(s, &action) {
+            if let Some(v) = shortcut_slot(s, action) {
                 *v = to.to_string();
             }
         })?;
         let _ = app.global_shortcut().unregister_all();
-        Ok(register_shortcuts(&app))
+        Ok(register_shortcuts(app))
     };
     let failed = swap(&accel)?;
     if failed.iter().any(|m| m.contains(&format!(" {accel} "))) {
@@ -1561,11 +1988,18 @@ fn set_shortcut(
             if old.is_empty() { "it off" } else { &old }
         ));
     }
-    Ok(build_screen(&app, &keel))
+    Ok(())
 }
 
-/// Today's events from every saved feed. Never fails: when a feed can't be read, the last good
-/// events come back with `offline: true`.
+/// Speech came or went, and its shortcut with it.
+#[cfg(windows)]
+fn register_again(app: &AppHandle) {
+    let _ = app.global_shortcut().unregister_all();
+    report_shortcut_failures(app, register_shortcuts(app));
+}
+
+/// Today's events from every saved feed and the connected Google account. Never fails: when one
+/// can't be read, its last good events come back with `offline: true`.
 #[tauri::command]
 async fn calendar_today(app: AppHandle) -> serde_json::Value {
     let urls = app
@@ -1577,7 +2011,7 @@ async fn calendar_today(app: AppHandle) -> serde_json::Value {
         .clone();
     let today = keel_fs::today();
     let offset = keel_fs::utc_offset_minutes();
-    let (events, offline) = tauri::async_runtime::spawn_blocking(move || {
+    let (events, offline, google_ended) = tauri::async_runtime::spawn_blocking(move || {
         CALENDAR_CACHE
             .lock()
             .unwrap()
@@ -1605,16 +2039,20 @@ async fn calendar_today(app: AppHandle) -> serde_json::Value {
                 }
             }
         }
+        let google = google::events(&app);
+        events.extend(google.events);
+        offline |= google.offline;
         events.sort_by(|a, b| (a.start_minute, &a.title).cmp(&(b.start_minute, &b.title)));
-        (events, offline)
+        (events, offline, google.ended)
     })
     .await
-    .unwrap_or_else(|_| (Vec::new(), true));
+    .unwrap_or_else(|_| (Vec::new(), true, false));
     serde_json::json!({
         "events": events.iter().map(|e| serde_json::json!({
             "start": e.start_minute, "end": e.end_minute, "title": e.title,
         })).collect::<Vec<_>>(),
         "offline": offline,
+        "google_ended": google_ended,
     })
 }
 
@@ -1632,6 +2070,22 @@ fn download_update(app: AppHandle) -> Result<(), String> {
     app.opener()
         .open_url(update::DOWNLOAD, None::<&str>)
         .map_err(|e| e.to_string())
+}
+
+/// The website's form in the browser, with the kind, the version and the system filled in. Narai
+/// itself sends nothing.
+#[tauri::command]
+fn open_feedback(app: AppHandle, bug: bool) -> Result<(), String> {
+    app.opener()
+        .open_url(feedback_url(bug), None::<&str>)
+        .map_err(|_| "Couldn't open your browser.".to_string())
+}
+
+fn feedback_url(bug: bool) -> String {
+    let kind = if bug { "bug" } else { "suggestion" };
+    let os = if cfg!(windows) { "Windows" } else { "Linux" };
+    let version = env!("CARGO_PKG_VERSION");
+    format!("https://narai-orpin.vercel.app/feedback.html?kind={kind}&version={version}&os={os}")
 }
 
 /// The last 30 days: habit consistency and lock-in time (never streaks).
@@ -1670,13 +2124,19 @@ struct HabitItem {
     time: Option<String>,
     /// `None` means every day.
     days: Option<Vec<&'static str>>,
+    cue: Option<String>,
     archived: bool,
+    /// The target as the form shows it; the three below are only read with one.
+    target: Option<String>,
+    unit: Option<String>,
+    counter: Option<String>,
+    bucket: Option<String>,
 }
 
 #[tauri::command]
 fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
     let vault = keel.vault().ok_or("Choose a folder first.")?;
-    let snapshot = keel_fs::load(&vault, keel_fs::today()).map_err(|e| e.to_string())?;
+    let (snapshot, _) = load_all(&keel, &vault, keel_fs::today()).map_err(|e| e.to_string())?;
     let name_of = |day: &Weekday| {
         WEEKDAYS
             .iter()
@@ -1689,6 +2149,10 @@ fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
         .habits
         .into_iter()
         .map(|h| HabitItem {
+            target: h.goal.as_ref().map(|g| counters::format_amount(g.target)),
+            unit: h.goal.as_ref().and_then(|g| g.unit.clone()),
+            counter: h.goal.as_ref().and_then(|g| g.counter.clone()),
+            bucket: h.goal.as_ref().and_then(|g| g.bucket.clone()),
             days: match &h.schedule {
                 Schedule::Daily => None,
                 Schedule::Days(days) => Some(days.iter().map(name_of).collect()),
@@ -1698,6 +2162,7 @@ fn habits(keel: State<Keel>) -> Result<Vec<HabitItem>, String> {
             identity: h.identity,
             minimum: h.minimum,
             time: h.time,
+            cue: h.cue,
             archived: h.archived,
         })
         .collect())
@@ -1729,6 +2194,7 @@ fn save_habit(
     time: Option<String>,
     cue: Option<String>,
     days: Option<Vec<String>>,
+    goal: Option<goals::GoalForm>,
 ) -> Result<Screen, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -1755,7 +2221,10 @@ fn save_habit(
             parse_time_of_day(t).ok_or("Write the time of day as HH:MM, from 00:00 to 23:59.")?,
         ),
     };
+    let goal = goals::wanted(goal, slug.as_deref(), &name, &snapshot.vault)?
+        .map(|g| stored_goal(&keel, &vault, &snapshot.vault.buckets, g));
     let fields = edits::HabitFields {
+        goal,
         name,
         identity,
         minimum,
@@ -1876,12 +2345,14 @@ async fn focus_start(
     label: Option<String>,
 ) -> Result<Screen, String> {
     start_focus(&app, minutes, label)?;
+    // The pop-out timer can start one too, so every window has to hear of it.
+    let _ = app.emit("focus-changed", ());
     Ok(build_screen(&app, &app.state::<Keel>()))
 }
 
 fn start_focus(app: &AppHandle, minutes: Option<u64>, label: Option<String>) -> Result<(), String> {
     if minutes.is_some_and(|m| !(1..=600).contains(&m)) {
-        return Err("A lock-in lasts between 1 and 600 minutes.".into());
+        return Err("A focus session lasts between 1 and 600 minutes.".into());
     }
     let keel = app.state::<Keel>();
     writable_vault(&keel)?;
@@ -2019,6 +2490,28 @@ async fn focus_logged_today(app: AppHandle) -> u32 {
         .map_or(0, |s| today_view(&s.vault, today).focus_minutes)
 }
 
+/// What the pop-out timer's idle face needs. `minutes` is None when counting up.
+#[derive(Serialize)]
+struct TimerIdle {
+    minutes: Option<u64>,
+    read_only: bool,
+}
+
+// Not `build_screen`: that tells the pop-out to load again, which would call this forever.
+#[tauri::command]
+async fn timer_idle(app: AppHandle) -> TimerIdle {
+    let keel = app.state::<Keel>();
+    let read_only = keel
+        .vault()
+        .and_then(|v| keel_fs::load(&v, keel_fs::today()).ok())
+        .is_some_and(|s| s.read_only);
+    let s = keel.settings.lock().unwrap();
+    TimerIdle {
+        minutes: (s.timer_mode == "down").then_some(s.default_length),
+        read_only,
+    }
+}
+
 const TIMER: &str = "timer";
 const CURRENT: &str = "current";
 const PILL: &str = "pill";
@@ -2100,19 +2593,21 @@ fn current_view(keel: State<Keel>) -> Result<CurrentView, String> {
         Some(s) => (true, s.label.clone()),
         None => (false, None),
     };
-    let (saved, priority, order) = {
+    let (saved, priority, order, bucket_order) = {
         let s = keel.settings.lock().unwrap();
         (
             s.current_bucket.clone(),
             s.priority_buckets.clone(),
             s.habit_order.clone(),
+            s.bucket_order.clone(),
         )
     };
     let vault = keel.vault().ok_or("Choose a folder first.")?;
     let today = keel_fs::today();
-    let snapshot = keel_fs::load(&vault, history_start(today)).map_err(|e| e.to_string())?;
+    let (snapshot, _) = load_all(&keel, &vault, history_start(today)).map_err(|e| e.to_string())?;
     let mut view = today_view(&snapshot.vault, today);
     in_order(&mut view.habits, &order);
+    view.buckets = bucket_tree_order(&view.buckets, &bucket_order);
     let bucket = known_bucket(saved, &view.buckets);
     let picked = next_tasks(&snapshot.vault.tasks, bucket.as_deref(), &priority);
     let next = picked
@@ -2484,7 +2979,7 @@ async fn pill_open(app: AppHandle) -> Result<(), String> {
         (s.timer_on_top, s.pill_window, s.pill_spot, s.pill_scale)
     };
     let window = WebviewWindowBuilder::new(&app, PILL, WebviewUrl::App("pill.html".into()))
-        .title("Narai pill")
+        .title("Narai floating clock")
         .inner_size(170.0, 34.0)
         .decorations(false)
         .transparent(true)
@@ -2569,6 +3064,7 @@ async fn pill_close(app: AppHandle) {
 }
 
 const QUICKADD: &str = "quickadd";
+const PROMPT: &str = "prompt";
 const DRIFT: &str = "drift";
 
 /// Quick-add window size in logical pixels: the card at the bottom, and room above it for the suggestions.
@@ -2578,16 +3074,30 @@ const QUICKADD_SIZE: (f64, f64) = (440.0, 420.0);
 /// Async on purpose: a sync window build deadlocks on Windows.
 #[tauri::command]
 async fn quickadd_open(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(QUICKADD) {
+    popup_open(&app, QUICKADD, "quickadd.html", "Quick add")
+}
+
+/// The prompt box, in the same place and way as quick add. Async for the same reason.
+async fn prompt_open(app: AppHandle) -> Result<(), String> {
+    let off = app.state::<Keel>().settings.lock().unwrap().prompt_provider == "off";
+    if off {
+        return Ok(());
+    }
+    popup_open(&app, PROMPT, "prompt.html", "Prompt box")
+}
+
+/// Call from async code only: a window build in a sync command deadlocks.
+fn popup_open(app: &AppHandle, label: &'static str, page: &str, title: &str) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(label) {
         let _ = window.show();
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let Some(_opening) = Opening::claim(QUICKADD) else {
+    let Some(_opening) = Opening::claim(label) else {
         return Ok(());
     };
     let (w, h) = QUICKADD_SIZE;
-    let window = WebviewWindowBuilder::new(&app, QUICKADD, WebviewUrl::App("quickadd.html".into()))
-        .title("Quick add")
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(title)
         .inner_size(w, h)
         .decorations(false)
         .transparent(true)
@@ -2614,10 +3124,25 @@ async fn quickadd_open(app: AppHandle) -> Result<(), String> {
     window.set_focus().map_err(|e| e.to_string())
 }
 
-/// What the quick-add window needs: the bucket names and the one used last.
+/// The distinct tags of the open tasks, ignoring case (first spelling kept), A to Z.
+fn open_tags(tasks: &[keel_core::tasks::Task]) -> Vec<String> {
+    let mut tags = std::collections::BTreeMap::new();
+    for tag in tasks.iter().filter(|t| !t.done).flat_map(|t| &t.tags) {
+        tags.entry(tag.to_lowercase())
+            .or_insert_with(|| tag.clone());
+    }
+    tags.into_values().collect()
+}
+
+/// What the quick-add window needs: the bucket names, the tags and the bucket used last.
 #[tauri::command]
 fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
-    let screen = serde_json::to_value(build_screen(&app, &keel)).unwrap_or_default();
+    let screen = build_screen(&app, &keel);
+    let tags = match &screen {
+        Screen::Today { today, .. } => open_tags(&today.tasks),
+        _ => Vec::new(),
+    };
+    let screen = serde_json::to_value(screen).unwrap_or_default();
     let buckets = screen
         .pointer("/today/buckets")
         .cloned()
@@ -2627,7 +3152,8 @@ fn quickadd_state(app: AppHandle, keel: State<Keel>) -> serde_json::Value {
     serde_json::json!({
         "current_bucket": current,
         "buckets": buckets,
-        "today": keel_fs::today().to_string()
+        "tags": tags,
+        "due_words": due_words(keel_fs::today())
     })
 }
 
@@ -2719,35 +3245,90 @@ async fn focus_discard(app: AppHandle) -> Result<Screen, String> {
 }
 
 /// Apply `change` to the session the view showed, in today's file only (past days are read-only,
-/// spec section 4).
+/// spec section 4). `becomes` is its length and label afterwards, None when it is deleted: the
+/// habits it counted for move with it, in the same write.
 fn edit_session(
     keel: &Keel,
     line: usize,
     minutes: u32,
     label: Option<&str>,
+    becomes: Option<(u32, Option<String>)>,
     change: impl Fn(&str, usize) -> EditResult,
 ) -> Result<(), String> {
-    let (vault, _) = writable_vault(keel)?;
-    let path = vault.join("daily").join(format!("{}.md", keel_fs::today()));
-    let mut gone = false;
+    let (vault, snapshot) = writable_vault(keel)?;
+    let today = keel_fs::today();
+    let path = vault.join("daily").join(format!("{today}.md"));
+    let delta = i64::from(becomes.as_ref().map_or(0, |b| b.0)) - i64::from(minutes);
+    let (mut gone, mut counted, mut names) = (false, None, Vec::new());
     keel_fs::edit(&path, None, |file| {
-        match edits::locate_focus(file, line, minutes, label) {
-            Some(i) => change(file, i),
-            None => {
-                gone = true;
-                EditResult {
-                    text: file.to_string(),
-                    changed: false,
-                }
-            }
+        (gone, counted, names) = (false, None, Vec::new());
+        let unchanged = || EditResult {
+            text: file.to_string(),
+            changed: false,
+        };
+        let Some(i) = edits::locate_focus(file, line, minutes, label) else {
+            gone = true;
+            return unchanged();
+        };
+        let edited = change(file, i);
+        if !edited.changed && delta != 0 {
+            return edited;
+        }
+        let focus = parse_daily(file, today).focus;
+        let Some(entry) = focus.into_iter().find(|e| e.line_index == i) else {
+            return edited;
+        };
+        let remembered = keel.settings.lock().unwrap().session_buckets.clone();
+        counted = remembered.into_iter().find(|w| {
+            w.date == today.to_string()
+                && Some(&w.start) == entry.start.as_ref()
+                && w.label == entry.label
+        });
+        let Some(was) = &counted else {
+            return edited;
+        };
+        let (next, reached) = keel_core::goals::add_minutes(
+            &edited.text,
+            today,
+            Some(&was.bucket),
+            delta,
+            &snapshot.vault.habits,
+            &snapshot.vault.counters,
+        );
+        names = reached;
+        EditResult {
+            changed: edited.changed || next.changed,
+            ..next
         }
     })
     .map_err(|e| e.to_string())?;
     if gone {
-        Err(FOCUS_MOVED.into())
-    } else {
-        Ok(())
+        return Err(FOCUS_MOVED.into());
     }
+    goals::queue(keel, &snapshot.vault.habits, today, names);
+    if let Some(was) = counted {
+        // The note is written; a failed save here only loses the link for a later edit.
+        let _ = keel.update(|s| match becomes {
+            None => s.session_buckets.retain(|w| *w != was),
+            Some((_, label)) => {
+                let now = SessionBucket {
+                    label: focus::clean_label(label),
+                    ..was
+                };
+                // The old label's entry stays: Undo in the prompt box puts that line back.
+                if !s.session_buckets.contains(&now) {
+                    s.session_buckets.push(now);
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// The longest a session may be made, when `new` would end it after `now`. Shortening always works.
+fn over_present(start: Option<&str>, now: &str, current: u32, new: u32) -> Option<u32> {
+    let max = minutes_since(start?, now)?.max(1);
+    (new > max && new > current).then_some(max)
 }
 
 #[tauri::command]
@@ -2762,6 +3343,20 @@ fn edit_focus(
     new_minutes: u32,
     new_label: Option<String>,
 ) -> Result<Screen, String> {
+    change_focus(&keel, line, minutes, label, start, new_minutes, new_label)?;
+    goals::announce(&app);
+    Ok(build_screen(&app, &keel))
+}
+
+fn change_focus(
+    keel: &Keel,
+    line: usize,
+    minutes: u32,
+    label: Option<String>,
+    start: Option<String>,
+    new_minutes: u32,
+    new_label: Option<String>,
+) -> Result<(), String> {
     if !(1..=600).contains(&new_minutes) {
         return Err("A session lasts a whole number of minutes, from 1 to 600.".into());
     }
@@ -2770,10 +3365,32 @@ fn edit_focus(
             "Start the label with a word: a time there would read as the start time.".into(),
         );
     }
-    edit_session(&keel, line, minutes, label.as_deref(), |file, i| {
+    let refused = Cell::new(None);
+    let becomes = Some((new_minutes, new_label.clone()));
+    edit_session(keel, line, minutes, label.as_deref(), becomes, |file, i| {
+        // The start is read from the line itself: the page's copy is not to be trusted.
+        let start = parse_daily(file, keel_fs::today())
+            .focus
+            .into_iter()
+            .find(|e| e.line_index == i)
+            .and_then(|e| e.start);
+        let now = keel_fs::now_hhmm();
+        refused.set(over_present(start.as_deref(), &now, minutes, new_minutes));
+        if refused.get().is_some() {
+            return EditResult {
+                text: file.to_string(),
+                changed: false,
+            };
+        }
         edits::set_focus(file, i, new_minutes, new_label.as_deref())
     })?;
-    Ok(build_screen(&app, &keel))
+    if let Some(max) = refused.get() {
+        let unit = if max == 1 { "minute" } else { "minutes" };
+        return Err(format!(
+            "That would end in the future. Use {max} {unit} or less."
+        ));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2784,8 +3401,19 @@ fn delete_focus(
     minutes: u32,
     label: Option<String>,
 ) -> Result<Screen, String> {
-    edit_session(&keel, line, minutes, label.as_deref(), edits::remove_focus)?;
+    drop_focus(&keel, line, minutes, label)?;
     Ok(build_screen(&app, &keel))
+}
+
+fn drop_focus(keel: &Keel, line: usize, minutes: u32, label: Option<String>) -> Result<(), String> {
+    edit_session(
+        keel,
+        line,
+        minutes,
+        label.as_deref(),
+        None,
+        edits::remove_focus,
+    )
 }
 
 /// Windows can drop a window's topmost flag (hide/show, another topmost window closing), so
@@ -2836,6 +3464,7 @@ fn finish_focus(app: &AppHandle, log: bool) -> Result<u32, String> {
     }
     close_card(app);
     close_timer(app);
+    goals::announce(app);
     let error = result.as_ref().err().cloned();
     let _ = app.emit(
         "focus-finished",
@@ -2858,6 +3487,7 @@ fn to_log(session: &Session, now: Instant) -> Option<WaitingSession> {
         minutes,
         label: session.label.clone(),
         start: Some(session.started_at.clone()),
+        bucket: session.bucket.clone(),
     })
 }
 
@@ -2942,25 +3572,67 @@ fn already_logged(focus: &[FocusEntry], session: &WaitingSession) -> bool {
 }
 
 fn log_focus(keel: &Keel, session: &WaitingSession) -> Result<(), String> {
-    let (vault, _) = writable_vault(keel)?;
+    let (vault, snapshot) = writable_vault(keel)?;
     let day = parse_iso_date(&session.date).ok_or("That is not a date.")?;
     let path = vault.join("daily").join(format!("{day}.md"));
+    let habits = &snapshot.vault.habits;
+    let mut names = Vec::new();
     keel_fs::edit(&path, Some(&edits::new_daily_file(day)), |t| {
+        names.clear();
         if already_logged(&parse_daily(t, day).focus, session) {
             return EditResult {
                 text: t.to_string(),
                 changed: false,
             };
         }
-        edits::append_focus(
+        let logged = edits::append_focus(
             t,
             session.minutes,
             session.label.as_deref(),
             session.start.as_deref(),
-        )
+        );
+        // The same write, so a session's minutes are never added twice.
+        let (next, reached) = keel_core::goals::add_minutes(
+            &logged.text,
+            day,
+            session.bucket.as_deref(),
+            i64::from(session.minutes),
+            habits,
+            &snapshot.vault.counters,
+        );
+        names = reached;
+        EditResult {
+            changed: logged.changed || next.changed,
+            ..next
+        }
     })
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    goals::queue(keel, habits, day, names);
+    remember_bucket(keel, session);
+    Ok(())
+}
+
+/// Keep which list today's session was on. Earlier days can't be edited, so theirs are dropped.
+fn remember_bucket(keel: &Keel, session: &WaitingSession) {
+    let today = keel_fs::today().to_string();
+    let (Some(start), Some(bucket)) = (&session.start, &session.bucket) else {
+        return;
+    };
+    if session.date != today {
+        return;
+    }
+    let entry = SessionBucket {
+        date: today,
+        start: start.clone(),
+        label: session.label.clone(),
+        bucket: bucket.clone(),
+    };
+    // Logged either way.
+    let _ = keel.update(|s| {
+        s.session_buckets
+            .retain(|w| w.date == entry.date && *w != entry);
+        s.session_buckets.push(entry);
+    });
 }
 
 /// Change one preference. Values come from the page, so each is checked here before it is saved.
@@ -3024,6 +3696,22 @@ fn set_preference(
         "close_quits" => {
             let on = value.as_bool().ok_or("Use true or false.")?;
             keel.update(|s| s.close_quits = on)?
+        }
+        "assistants" => {
+            let on = value.as_bool().ok_or("Use true or false.")?;
+            keel.update(|s| s.assistants = on)?;
+            assistants::apply(&app);
+        }
+        "prompt_provider" => {
+            let v = one_of(&value, prompting::PROVIDERS, "provider")?;
+            prompting::closed(&app);
+            if let Some(window) = app.get_webview_window(PROMPT) {
+                let _ = window.destroy();
+            }
+            keel.update(|s| s.prompt_provider = v)?;
+            let _ = app.global_shortcut().unregister_all();
+            report_shortcut_failures(&app, register_shortcuts(&app));
+            refresh_tray(&app);
         }
         "mode" | "painting" | "accent" | "motion" => {
             let v = match key.as_str() {
@@ -3134,7 +3822,7 @@ fn set_preference(
                 .as_u64()
                 .and_then(|n| u32::try_from(n).ok())
                 .filter(|n| TEXT_SIZES.contains(n))
-                .ok_or("Use 100, 110, 125 or 150.")?;
+                .ok_or("Use 80, 90, 100, 110, 125 or 150.")?;
             keel.update(|s| s.text_size = n)?;
             if let Some(w) = app.get_webview_window("main") {
                 w.set_zoom(f64::from(n) / 100.0)
@@ -3301,7 +3989,7 @@ fn set_step(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         match edits::locate_step(file, line, &raw_text, &step) {
@@ -3332,7 +4020,7 @@ fn delete_step(
     bucket: Option<String>,
 ) -> Result<Screen, String> {
     let (vault, _) = writable_vault(&keel)?;
-    let (path, _) = bucket_target(&vault, bucket.as_deref())?;
+    let (path, _) = bucket_target(&keel.links(), &vault, bucket.as_deref())?;
     let mut gone = false;
     keel_fs::edit(&path, None, |file| {
         match edits::locate_step(file, line, &raw_text, &step) {
@@ -3351,6 +4039,132 @@ fn delete_step(
         return Err(TASK_MOVED.into());
     }
     Ok(build_screen(&app, &keel))
+}
+
+/// Link a project folder: its `narai.md` becomes a top level bucket named after it.
+#[tauri::command]
+fn link_folder(app: AppHandle, keel: State<Keel>, folder: String) -> Result<Screen, String> {
+    add_link(&keel, &folder)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn add_link(keel: &Keel, folder: &str) -> Result<(), String> {
+    let (vault, snapshot) = writable_vault(keel)?;
+    let folder = PathBuf::from(folder.trim());
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Pick a folder that is there.".into());
+    }
+    let real = fs::canonicalize(&folder).map_err(|e| e.to_string())?;
+    let home = fs::canonicalize(&vault).map_err(|e| e.to_string())?;
+    if real.starts_with(&home) || home.starts_with(&real) {
+        return Err("Pick a folder outside your Narai folder, and not one that holds it.".into());
+    }
+    let links = keel.links();
+    let again = links
+        .iter()
+        .any(|l| l.folder == folder || fs::canonicalize(&l.folder).is_ok_and(|p| p == real));
+    if again {
+        return Err("That folder is already linked.".into());
+    }
+    let own = folder.file_name().unwrap_or_default().to_string_lossy();
+    let bucket = folder_bucket_name(&own, |name| {
+        let mut taken = snapshot
+            .vault
+            .buckets
+            .iter()
+            .chain(links.iter().map(|l| &l.bucket));
+        taken.any(|b| same_name(b, name)) || keel_fs::clashes(&vault, name)
+    });
+    keel.update(|s| {
+        s.linked_folders.push(LinkedFolder {
+            bucket,
+            folder,
+            habit_name: None,
+        })
+    })
+}
+
+/// Whether the folder about to be linked already has its `narai.md`.
+#[tauri::command]
+fn linked_file_exists(folder: String) -> bool {
+    Path::new(folder.trim())
+        .join(keel_fs::LINKED_FILE)
+        .symlink_metadata()
+        .is_ok()
+}
+
+/// The one time Narai creates `narai.md`: the user pressed Create.
+#[tauri::command]
+fn create_linked_file(app: AppHandle, keel: State<Keel>, bucket: String) -> Result<Screen, String> {
+    start_linked_file(&keel, &bucket)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn start_linked_file(keel: &Keel, bucket: &str) -> Result<(), String> {
+    let (vault, _) = writable_vault(keel)?;
+    let links = keel.links();
+    let link = linked(&links, &vault, bucket).ok_or("That list isn't linked.")?;
+    match keel_fs::link_state(&vault, link) {
+        // The folder is there, so nothing but the file gets created.
+        keel_fs::LinkState::NoFile => {}
+        keel_fs::LinkState::Ok => return Ok(()),
+        state => return Err(refusal(state, &link.folder)),
+    }
+    let file = link.folder.join(keel_fs::LINKED_FILE);
+    let text = new_bucket_file(std::slice::from_ref(&link.bucket));
+    keel_fs::create_file(&file, &text).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Forget the link. The folder and its file stay as they are.
+#[tauri::command]
+fn unlink_folder(app: AppHandle, keel: State<Keel>, bucket: String) -> Result<Screen, String> {
+    remove_link(&keel, &bucket)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn remove_link(keel: &Keel, bucket: &str) -> Result<(), String> {
+    // In a clash the saved places belong to the vault's own bucket.
+    let ours = !keel
+        .vault()
+        .is_some_and(|vault| keel_fs::clashes(&vault, bucket));
+    keel.update(|s| {
+        s.linked_folders.retain(|l| l.bucket != bucket);
+        if ours {
+            s.current_bucket = s.current_bucket.take().filter(|b| b != bucket);
+            s.priority_buckets.retain(|b| b != bucket);
+            s.bucket_order.retain(|b| b != bucket);
+        }
+    })
+}
+
+/// Look at every linked file now and then, so a change made elsewhere (git, an editor) shows up.
+fn watch_links(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut seen = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            // The settings lock is released before the disk is touched: a dead drive can block.
+            let links = app.state::<Keel>().links();
+            if links.is_empty() {
+                seen = None;
+                continue;
+            }
+            let now: Vec<_> = links
+                .into_iter()
+                .map(|l| {
+                    let file = fs::symlink_metadata(l.folder.join(keel_fs::LINKED_FILE))
+                        .ok()
+                        .map(|m| (m.len(), m.modified().ok()));
+                    (l.folder.is_dir(), l.folder, file)
+                })
+                .collect();
+            if seen.as_ref().is_some_and(|s| *s != now) {
+                let _ = app.emit("focus-changed", ());
+            }
+            seen = Some(now);
+        }
+    });
 }
 
 fn show_main(app: &AppHandle) {
@@ -3435,12 +4249,28 @@ fn set_taskbar_icon(window: &WebviewWindow, png: &'static [u8]) {
     }
 }
 
-fn tray(app: &AppHandle) -> tauri::Result<()> {
+/// The tray menu; the prompt box is in it only while it is on.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, "open", "Open Narai", true, None::<&str>)?;
-    let lock_in = MenuItem::with_id(app, "lock_in", "Lock in for 25 minutes", true, None::<&str>)?;
+    let lock_in = MenuItem::with_id(app, "lock_in", "Focus for 25 minutes", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quickadd", "Quick add task", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Narai", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &lock_in, &quick, &quit])?;
+    if app.state::<Keel>().settings.lock().unwrap().prompt_provider != "off" {
+        let ask = MenuItem::with_id(app, "prompt", "Prompt box", true, None::<&str>)?;
+        menu.insert(&ask, 3)?;
+    }
+    Ok(menu)
+}
+
+fn refresh_tray(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = tray_menu(app)?;
     TrayIconBuilder::with_id("main")
         .icon(tauri::include_image!("icons/tray.png"))
         .tooltip("Narai")
@@ -3463,6 +4293,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = quickadd_open(app).await;
+                });
+            }
+            "prompt" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = prompt_open(app).await;
                 });
             }
             "quit" => quit_narai(app),
@@ -3491,7 +4327,9 @@ fn counter_press(app: &AppHandle, slug: &str, add: bool) -> serde_json::Value {
         return serde_json::json!({ "name": "", "error": "Unknown counter." });
     };
     let delta = if add { c.step as i64 } else { -(c.step as i64) };
-    match bump_today(app, slug, delta) {
+    let bumped = bump_today(&app.state::<Keel>(), slug, delta);
+    goals::announce(app);
+    match bumped {
         Ok((_, now)) => serde_json::json!({
             "name": c.name,
             "count": counters::format_amount(now),
@@ -3580,6 +4418,14 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
         keys.push((k.add.clone(), format!("counter+:{}", k.counter)));
         keys.push((k.remove.clone(), format!("counter-:{}", k.counter)));
     }
+    // Last, so keys already given to something else keep working.
+    if s.prompt_provider != "off" {
+        keys.push((s.shortcut_prompt.clone(), "prompt".into()));
+    }
+    #[cfg(windows)]
+    if speech::is_installed(app) {
+        keys.push((s.shortcut_speak.clone(), "speak".into()));
+    }
     if s.counter_shortcuts
         .iter()
         .any(|k| !k.add.is_empty() || !k.remove.is_empty())
@@ -3596,6 +4442,15 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
         let result = app
             .global_shortcut()
             .on_shortcut(accel.as_str(), move |app, _, event| {
+                // Held, not toggled.
+                #[cfg(windows)]
+                if action == "speak" {
+                    match event.state {
+                        ShortcutState::Pressed => speech::press(app),
+                        ShortcutState::Released => speech::release(app),
+                    }
+                    return;
+                }
                 if event.state != ShortcutState::Pressed {
                     return;
                 }
@@ -3629,6 +4484,13 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
                         Some(window) => drop(window.destroy()),
                         None => drop(tauri::async_runtime::spawn(async move {
                             let _ = quickadd_open(app).await;
+                        })),
+                    }
+                } else if action == "prompt" {
+                    match app.get_webview_window(PROMPT) {
+                        Some(window) => drop(window.destroy()),
+                        None => drop(tauri::async_runtime::spawn(async move {
+                            let _ = prompt_open(app).await;
                         })),
                     }
                 } else if action == "now" {
@@ -3717,6 +4579,12 @@ fn drop_old_startup_entry() {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    // Before the builder: the single-instance plugin would hand this off to the running app.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
+        assistants::stdio(&context.config().identifier);
+        return;
+    }
     tauri::Builder::default()
         // First, so a second launch (sign-in autostart plus a click on the shortcut) focuses
         // the running Narai instead of starting another.
@@ -3736,6 +4604,11 @@ fn main() {
             let _ = carry_over_settings(&config_dir);
             app.manage(Keel::load(config_dir.join("settings.json")));
             drop_old_startup_entry();
+            app.manage(assistants::Assistants::default());
+            app.manage(prompting::Prompts::default());
+            #[cfg(windows)]
+            app.manage(speech::Speech::default());
+            assistants::apply(app.handle());
             // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
             let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
             if wanted || app.autolaunch().is_enabled().unwrap_or(false) {
@@ -3755,6 +4628,7 @@ fn main() {
                     std::thread::sleep(Duration::from_secs(3600));
                 }
             });
+            watch_links(app.handle().clone());
             let failed = register_shortcuts(app.handle());
             report_shortcut_failures(app.handle(), failed);
             if app.state::<Keel>().settings.lock().unwrap().floating_timer {
@@ -3788,6 +4662,11 @@ fn main() {
                     }
                 }
             }
+            if window.label() == PROMPT && matches!(event, WindowEvent::Destroyed) {
+                prompting::closed(window.app_handle());
+                #[cfg(windows)]
+                speech::closed(window.app_handle());
+            }
             if matches!(event, WindowEvent::Moved(_))
                 && (window.label() == PILL || window.label() == CURRENT)
             {
@@ -3818,6 +4697,7 @@ fn main() {
             use_vault,
             set_habit,
             counter_bump,
+            goals::habit_bump,
             save_counter,
             delete_counter,
             add_task,
@@ -3833,6 +4713,11 @@ fn main() {
             create_bucket,
             rename_bucket,
             delete_bucket,
+            reorder_bucket,
+            link_folder,
+            linked_file_exists,
+            create_linked_file,
+            unlink_folder,
             move_task,
             reorder_task,
             set_task_due,
@@ -3868,6 +4753,7 @@ fn main() {
             focus_logged_today,
             timer_open,
             timer_close,
+            timer_idle,
             set_preference,
             suggest_steps,
             add_steps,
@@ -3878,10 +4764,37 @@ fn main() {
             set_shortcut,
             calendar_remove,
             calendar_today,
+            google::google_status,
+            google::google_connect,
+            google::google_cancel,
+            google::google_disconnect,
+            google::google_choose,
             check_updates,
-            download_update
+            download_update,
+            open_feedback,
+            assistants::assistant_setup,
+            prompting::prompt_ask,
+            prompting::prompt_cancel,
+            prompting::prompt_apply,
+            prompting::prompt_undo,
+            prompting::prompt_providers,
+            prompting::set_api_key,
+            prompting::clear_api_key,
+            prompting::has_api_key,
+            #[cfg(windows)]
+            speech::speech_state,
+            #[cfg(windows)]
+            speech::speech_cancel,
+            #[cfg(windows)]
+            speech::speech_status,
+            #[cfg(windows)]
+            speech::speech_download,
+            #[cfg(windows)]
+            speech::speech_cancel_download,
+            #[cfg(windows)]
+            speech::speech_remove
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Narai failed to start");
 }
 
@@ -3895,6 +4808,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn quick_add_offers_each_open_tag_once_a_to_z() {
+        let tasks = keel_core::tasks::parse_tasks(
+            "- [ ] a #work #Errand\n- [ ] b #errand #Admin\n- [x] c #gone\n",
+        );
+        assert_eq!(open_tags(&tasks), ["Admin", "Errand", "work"]);
+    }
+
+    #[test]
+    fn a_session_cannot_be_stretched_past_the_present() {
+        let at = |new| over_present(Some("09:00"), "09:45", 30, new);
+        assert_eq!(at(46), Some(45));
+        assert_eq!(at(45), None);
+        assert_eq!(over_present(Some("09:00"), "09:00", 1, 5), Some(1));
+        // An odd line can still be relabelled or shortened.
+        assert_eq!(over_present(Some("09:00"), "09:45", 90, 90), None);
+        assert_eq!(over_present(Some("09:00"), "09:45", 90, 60), None);
+        assert_eq!(over_present(None, "09:45", 30, 600), None);
     }
 
     #[test]
@@ -3932,7 +4865,7 @@ mod tests {
         assert_eq!(s.counter_shortcuts[0].remove, "Ctrl+Alt+E");
         assert!(shortcut_slot(&mut s, "nope").is_none());
         let all = all_actions(&s);
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 8);
         assert!(all.contains(&"counter-:water".to_string()));
     }
 
@@ -3953,19 +4886,85 @@ mod tests {
     #[test]
     fn bucket_target_maps_root_and_nested() {
         let v = Path::new("V");
+        let target = |b| bucket_target(&[], v, b);
         assert_eq!(
-            bucket_target(v, None).unwrap(),
-            (v.join("tasks.md"), TASKS_FILE.to_string())
+            target(None).unwrap(),
+            (v.join("tasks.md"), Some(TASKS_FILE.to_string()))
         );
-        assert_eq!(bucket_target(v, Some("")).unwrap().0, v.join("tasks.md"));
-        let (p, init) = bucket_target(v, Some("School/Math")).unwrap();
+        assert_eq!(target(Some("")).unwrap().0, v.join("tasks.md"));
+        let (p, init) = target(Some("School/Math")).unwrap();
         assert_eq!(p, v.join("tasks/School/Math.md"));
+        assert_eq!(init.as_deref(), Some("# Math\n"));
+        assert!(target(Some("a/..")).is_err());
+    }
+
+    #[test]
+    fn a_linked_folder_is_a_bucket_with_its_own_rules() {
+        let dir = temp_root("links");
+        let vault = dir.join("vault");
+        let project = dir.join("code/Site");
+        std::fs::create_dir_all(vault.join("habits")).unwrap();
+        std::fs::create_dir_all(vault.join("tasks")).unwrap();
+        std::fs::write(vault.join("tasks/Home.md"), "# Home\n").unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let path = project.to_str().unwrap();
+        assert!(add_link(&keel, dir.to_str().unwrap()).is_err());
+        assert!(add_link(&keel, vault.join("tasks").to_str().unwrap()).is_err());
+        add_link(&keel, path).unwrap();
         assert_eq!(
-            init,
-            "# Math
-"
+            add_link(&keel, path).unwrap_err(),
+            "That folder is already linked."
         );
-        assert!(bucket_target(v, Some("a/..")).is_err());
+
+        // No file: listed, and no write creates it.
+        let err = new_task(&keel, "Ship", None, Some("Site")).unwrap_err();
+        assert!(err.starts_with("There's no narai.md in "), "{err}");
+        assert!(!project.join("narai.md").exists());
+        start_linked_file(&keel, "Site").unwrap();
+        new_task(&keel, "Ship", None, Some("Site")).unwrap();
+        let file = || std::fs::read_to_string(project.join("narai.md")).unwrap();
+        assert_eq!(file(), "# Site\n- [ ] Ship\n");
+
+        assert_eq!(
+            make_bucket(&keel, "Site/In").unwrap_err(),
+            NO_BUCKETS_IN_LINK
+        );
+        assert!(make_bucket(&keel, "site").is_err());
+        assert_eq!(
+            move_bucket(&keel, "Home", "Site/Home").unwrap_err(),
+            NO_BUCKETS_IN_LINK
+        );
+        assert!(move_bucket(&keel, "Site", "Home").is_err());
+        assert!(move_bucket(&keel, "Site", "Home/Site").is_err());
+        keel.update(|s| s.current_bucket = Some("Site".into()))
+            .unwrap();
+        move_bucket(&keel, "Site", "Web").unwrap();
+        assert_eq!(keel.links()[0].bucket, "Web");
+        assert_eq!(
+            keel.settings.lock().unwrap().current_bucket.as_deref(),
+            Some("Web")
+        );
+        assert!(!vault.join("tasks/Web.md").exists());
+        move_to(&keel, Some("Web"), 1, "Ship", Some("Home"), None).unwrap();
+        assert_eq!(file(), "# Site\n");
+
+        std::fs::remove_dir_all(&project).unwrap();
+        let err = new_task(&keel, "Ship", None, Some("Web")).unwrap_err();
+        assert!(err.ends_with("isn't there. Nothing was changed."), "{err}");
+        assert!(!project.exists());
+
+        // The vault's own bucket wins the name, and unlinking leaves its places alone.
+        std::fs::write(vault.join("tasks/Web.md"), "# Web\n").unwrap();
+        new_task(&keel, "Own", None, Some("Web")).unwrap();
+        remove_link(&keel, "Web").unwrap();
+        assert!(keel.links().is_empty());
+        assert_eq!(
+            keel.settings.lock().unwrap().current_bucket.as_deref(),
+            Some("Web")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3976,6 +4975,57 @@ mod tests {
             "School/Home/Kitchen"
         );
         assert_eq!(after_rename("Homework", "Home", "House"), "Homework");
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn buckets_keep_the_users_order_with_their_insides() {
+        // As the vault hands them over: A to Z by full path.
+        let all = strings(&[
+            "Home",
+            "School",
+            "School - old",
+            "School/Art",
+            "School/Math",
+            "Work",
+        ]);
+        let tree = |order: &[&str]| bucket_tree_order(&all, &strings(order));
+        assert_eq!(
+            tree(&[]),
+            strings(&[
+                "Home",
+                "School",
+                "School/Art",
+                "School/Math",
+                "School - old",
+                "Work"
+            ])
+        );
+        assert_eq!(
+            tree(&["Work", "gone", "School/Math", "School/gone"]),
+            strings(&[
+                "Work",
+                "Home",
+                "School",
+                "School/Math",
+                "School/Art",
+                "School - old"
+            ])
+        );
+    }
+
+    #[test]
+    fn a_dropped_bucket_takes_its_place_among_its_siblings() {
+        let all = strings(&["Home", "School", "School/Art", "School/Math", "Work"]);
+        let order = strings(&["School/Math", "Work", "gone"]);
+        assert_eq!(
+            placed(&all, &order, "Home", 1),
+            strings(&["School/Math", "Work", "Home", "School"]),
+            "the parent's old entries, stale ones too, are replaced"
+        );
     }
 
     #[test]
@@ -3990,6 +5040,7 @@ mod tests {
         let read = |text: &str| read_settings(text.as_bytes());
         for bad in [
             r#""habit_order": {}"#,
+            r#""bucket_order": {}"#,
             r#""idle_minutes": "5""#,
             r#""daily_goal_hours": -1"#,
             r#""distractions": null"#,
@@ -4138,6 +5189,7 @@ mod tests {
             minutes: 25,
             label: Some(label.into()),
             start: Some("21:46".into()),
+            bucket: None,
         };
         keel.update(|s| s.interrupted_sessions = vec![one("A"), one("B")])
             .unwrap();
@@ -4161,6 +5213,7 @@ mod tests {
             minutes: 25,
             label: Some("Thesis".into()),
             start: Some("21:46".into()),
+            bucket: None,
         };
 
         fs::rename(&vault, &away).unwrap();
@@ -4180,6 +5233,291 @@ mod tests {
     }
 
     #[test]
+    fn a_session_adds_its_minutes_to_a_bucket_habit_once_on_its_own_day() {
+        let dir = temp_root("bucket-goal");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        fs::write(
+            vault.join("habits/study.md"),
+            "---\ntype: habit\nname: Study\ntarget: 45\nbucket: School\n---\n",
+        )
+        .unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let yesterday = keel_fs::today().pred_opt().unwrap().to_string();
+        let on = |date: &str, start: &str, minutes| WaitingSession {
+            date: date.into(),
+            minutes,
+            label: None,
+            start: Some(start.into()),
+            bucket: Some("School/Math".into()),
+        };
+        let note = |date: &str| {
+            fs::read_to_string(vault.join("daily").join(format!("{date}.md"))).unwrap()
+        };
+        let today = keel_fs::today().to_string();
+
+        log_focus(&keel, &on(&today, "09:00", 30)).unwrap();
+        log_focus(&keel, &on(&today, "09:00", 30)).unwrap();
+        assert!(
+            note(&today).contains("- Study: 30 min\n"),
+            "{}",
+            note(&today)
+        );
+        assert!(keel.ticked.lock().unwrap().is_empty());
+
+        log_focus(&keel, &on(&yesterday, "22:00", 50)).unwrap();
+        let past = note(&yesterday);
+        assert!(
+            past.contains("- Study: 50 min\n") && past.contains("- [x] Study"),
+            "{past}"
+        );
+        assert!(!note(&today).contains("[x]"));
+        let ticked = keel.ticked.lock().unwrap().clone();
+        assert_eq!(
+            ticked,
+            [goals::Ticked {
+                name: "Study".into(),
+                slug: "study".into(),
+                date: yesterday,
+            }]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn editing_or_deleting_a_session_moves_the_minutes_it_counted() {
+        let dir = temp_root("recount");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        for (slug, name, target, bucket) in [
+            ("study", "Study", 45, "School"),
+            ("math", "Math", 20, "School/Math"),
+        ] {
+            let text = format!(
+                "---\ntype: habit\nname: {name}\ntarget: {target}\nbucket: {bucket}\n---\n"
+            );
+            fs::write(vault.join(format!("habits/{slug}.md")), text).unwrap();
+        }
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        let today = keel_fs::today();
+        let path = vault.join(format!("daily/{today}.md"));
+        let note = || fs::read_to_string(&path).unwrap();
+        let has = |study: u32, math: u32| {
+            let n = note();
+            assert!(n.contains(&format!("- Study: {study} min\n")), "{n}");
+            assert!(n.contains(&format!("- Math: {math} min\n")), "{n}");
+        };
+        let on = |start: &str, minutes, bucket: &str| WaitingSession {
+            date: today.to_string(),
+            minutes,
+            label: Some("A".into()),
+            start: Some(start.into()),
+            bucket: Some(bucket.into()),
+        };
+        let find = |start: &str| {
+            parse_daily(&note(), today)
+                .focus
+                .into_iter()
+                .find(|e| e.start.as_deref() == Some(start))
+                .unwrap()
+        };
+        let edit = |start: &str, minutes, label: &str| {
+            let e = find(start);
+            change_focus(
+                &keel,
+                e.line_index,
+                e.minutes,
+                e.label,
+                e.start,
+                minutes,
+                Some(label.into()),
+            )
+        };
+        let delete = |start: &str| {
+            let e = find(start);
+            drop_focus(&keel, e.line_index, e.minutes, e.label).unwrap();
+        };
+
+        log_focus(&keel, &on("00:00", 15, "School/Math")).unwrap();
+        log_focus(&keel, &on("00:01", 10, "School")).unwrap();
+        has(25, 15);
+        assert!(!note().contains("[x]"));
+        keel.ticked.lock().unwrap().clear();
+
+        // Up: a raise can tick. The parent list's habit counts the nested one.
+        edit("00:00", 40, "A").unwrap();
+        has(50, 40);
+        assert!(note().contains("- [x] Study") && note().contains("- [x] Math"));
+        assert_eq!(keel.ticked.lock().unwrap().len(), 2);
+
+        // Down: ticks stay.
+        edit("00:00", 5, "A").unwrap();
+        has(15, 5);
+        assert!(note().contains("- [x] Math"));
+
+        // A note that can't be written leaves it, and what is remembered, as they were.
+        let before = (
+            note(),
+            keel.settings.lock().unwrap().session_buckets.clone(),
+        );
+        // Linux replaces a read-only file, so there the folder is locked.
+        let locked = if cfg!(windows) {
+            path.as_path()
+        } else {
+            path.parent().unwrap()
+        };
+        let mut perms = fs::metadata(locked).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(locked, perms.clone()).unwrap();
+        assert!(edit("00:00", 4, "Z").is_err());
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(locked, perms).unwrap();
+        let after = (
+            note(),
+            keel.settings.lock().unwrap().session_buckets.clone(),
+        );
+        assert_eq!(before, after);
+
+        // Relabelled, then deleted: only the other session with that start label is left.
+        edit("00:00", 5, "B").unwrap();
+        delete("00:00");
+        has(10, 0);
+
+        // Logged with no list: nothing is remembered, no habit moves.
+        log_focus(
+            &keel,
+            &WaitingSession {
+                bucket: None,
+                ..on("00:02", 8, "")
+            },
+        )
+        .unwrap();
+        edit("00:02", 30, "A").unwrap();
+        delete("00:02");
+        has(10, 0);
+        delete("00:01");
+        has(0, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_is_logged_and_editable_when_the_settings_cannot_be_saved() {
+        let dir = temp_root("unsaved");
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        keel.set_vault(vault.clone()).unwrap();
+        // A folder where the new settings file would go.
+        fs::create_dir_all(dir.join("settings.json.tmp")).unwrap();
+        let session = WaitingSession {
+            date: keel_fs::today().to_string(),
+            minutes: 25,
+            label: None,
+            start: Some("00:00".into()),
+            bucket: Some("School".into()),
+        };
+        log_focus(&keel, &session).unwrap();
+        let note = vault.join(format!("daily/{}.md", session.date));
+        assert!(
+            fs::read_to_string(note)
+                .unwrap()
+                .contains("- 25m — 00:00\n")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn habits_keep_counting_a_linked_list_renamed_on_this_pc() {
+        let dir = temp_root("linked-rename");
+        let vault = dir.join("vault");
+        let project = dir.join("code/Site");
+        fs::create_dir_all(vault.join("habits")).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        let file = vault.join("habits/build.md");
+        let text = "---\r\ntype: habit\r\nname: Build\r\ntarget: 500\r\nbucket: Site\r\n---\r\n";
+        fs::write(&file, text).unwrap();
+        // Saved before the field existed.
+        let old = serde_json::json!({
+            "vault": vault,
+            "linked_folders": [{ "bucket": "Site", "folder": project }],
+        });
+        fs::write(dir.join("settings.json"), old.to_string()).unwrap();
+        let keel = Keel::load(dir.join("settings.json"));
+        let today = keel_fs::today();
+        let note = || fs::read_to_string(vault.join(format!("daily/{today}.md"))).unwrap();
+        let counted = |n: u32| {
+            let note = note();
+            assert!(note.contains(&format!("- Build: {n} min\n")), "{note}");
+        };
+        let log = |start: &str, bucket: &str| {
+            let session = WaitingSession {
+                date: today.to_string(),
+                minutes: 10,
+                label: None,
+                start: Some(start.into()),
+                bucket: Some(bucket.into()),
+            };
+            log_focus(&keel, &session).unwrap();
+        };
+        let kept = || {
+            keel.settings.lock().unwrap().linked_folders[0]
+                .habit_name
+                .clone()
+        };
+        let shown = || {
+            let (_, snapshot) = writable_vault(&keel).unwrap();
+            let goal = snapshot.vault.habits[0].goal.clone().unwrap();
+            let saved = stored_goal(&keel, &vault, &snapshot.vault.buckets, goal.clone());
+            (goal.bucket.unwrap(), saved.bucket.unwrap())
+        };
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        log("00:00", "Site");
+        assert_eq!(kept(), None);
+
+        move_bucket(&keel, "Site", "Web").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        assert_eq!(kept().as_deref(), Some("Site"));
+        log("00:01", "Web");
+        counted(20);
+        // The screen shows the present name, the form saves the one the file has.
+        assert_eq!(shown(), pair("Web", "Site"));
+
+        move_bucket(&keel, "Web", "Docs").unwrap();
+        assert_eq!(kept().as_deref(), Some("Site"));
+        // A session remembered before the renames still moves the count.
+        let first = parse_daily(&note(), today).focus.remove(0);
+        drop_focus(&keel, first.line_index, first.minutes, first.label).unwrap();
+        counted(10);
+
+        // An ordinary list with the old name has the habits to itself.
+        make_bucket(&keel, "Site").unwrap();
+        assert_eq!(shown(), pair("Site", "Site"));
+        log("00:02", "Docs");
+        counted(10);
+        log("00:03", "Site");
+        counted(20);
+        fs::remove_file(vault.join("tasks/Site.md")).unwrap();
+
+        move_bucket(&keel, "Docs", "Site").unwrap();
+        assert_eq!(kept(), None);
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        assert_eq!(shown(), pair("Site", "Site"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_feedback_page_gets_only_kind_version_and_system() {
+        let url = tauri::Url::parse(&feedback_url(true)).unwrap();
+        let names: Vec<_> = url.query_pairs().map(|(k, _)| k.into_owned()).collect();
+        assert_eq!(names, ["kind", "version", "os"]);
+        assert!(url.as_str().contains("kind=bug"));
+        assert!(feedback_url(false).contains("kind=suggestion"));
+    }
+
+    #[test]
     fn inside_means_strictly_below() {
         assert!(inside("a", "a/b"));
         assert!(!inside("a", "ab"));
@@ -4192,6 +5530,14 @@ mod tests {
         let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
         assert_eq!(s.default_due, DefaultDue::None);
         assert!(!s.auto_steps);
+    }
+
+    #[test]
+    fn settings_saved_before_speech_have_no_shortcut_for_it() {
+        let mut s: Settings = serde_json::from_value(json!({ "shortcut_prompt": "F8" })).unwrap();
+        assert_eq!(s.shortcut_speak, "");
+        assert_eq!(shortcut_slot(&mut s, "speak"), Some(&mut String::new()));
+        assert!(all_actions(&s).contains(&"speak".to_string()));
     }
 
     #[test]
@@ -4300,6 +5646,7 @@ mod tests {
     #[test]
     fn habits_follow_the_users_order_and_new_ones_come_last() {
         let habit = |slug: &str| keel_core::vault::HabitToday {
+            goal: None,
             slug: slug.into(),
             name: slug.into(),
             identity: None,
@@ -4365,6 +5712,12 @@ mod tests {
         assert_eq!(parse_toast_seconds(&json!(15)), Ok(15));
         assert!(parse_toast_seconds(&json!(16)).is_err());
         assert!(parse_toast_seconds(&json!("5")).is_err());
+    }
+
+    #[test]
+    fn a_saved_pill_notification_spot_reads_as_stack() {
+        let (s, _) = read_settings(br#"{"toasts":"pill"}"#);
+        assert_eq!(s.toasts, "stack");
     }
 
     #[test]

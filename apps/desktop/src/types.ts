@@ -12,6 +12,27 @@ export interface HabitToday {
   time: string | null;
   done: boolean;
   nudge: boolean;
+  goal: HabitGoal | null;
+}
+
+/** A habit's target and today's progress. Amounts are thousandths (milli). */
+export interface HabitGoal {
+  count: number;
+  target: number;
+  unit: string | null;
+  step: number;
+  /** Filled by focus sessions on `bucket`. */
+  minutes: boolean;
+  /** Slug of the counter it follows. */
+  counter: string | null;
+  bucket: string | null;
+}
+
+/** Sent with "habit-ticked" when a habit ticks itself. */
+export interface HabitTicked {
+  name: string;
+  slug: string;
+  date: IsoDate;
 }
 
 export interface Step {
@@ -25,6 +46,7 @@ export interface Task {
   raw_text: string;
   done: boolean;
   due: IsoDate | null;
+  tags: string[];
   bucket: string;
   line_index: number;
   steps: Step[];
@@ -83,6 +105,7 @@ export interface CutOff {
   minutes: number;
   label: string | null;
   start: string | null;
+  bucket: string | null;
 }
 
 export interface Prefs {
@@ -97,6 +120,11 @@ export interface Prefs {
   drift_seconds: number;
   pause_on_drift: boolean;
   close_quits: boolean;
+  assistants: boolean;
+  /** Who reads the prompt box: "off" | "claude" | "opencode" | "api" | "test". */
+  prompt_provider: string;
+  shortcut_prompt: string;
+  shortcut_speak: string;
   timer_mode: "up" | "down";
   default_length: number;
   daily_goal_hours: number;
@@ -106,7 +134,7 @@ export interface Prefs {
   window_style: StyleId;
   accent: string;
   motion: "system" | "full" | "subtle" | "off";
-  toasts: "stack" | "pill" | "top";
+  toasts: "stack" | "top";
   toast_seconds: number;
   floating_timer: boolean;
   timer_on_top: boolean;
@@ -116,7 +144,7 @@ export interface Prefs {
   now_scale: 80 | 100 | 125 | 150;
   keel_on_top: boolean;
   /** Zoom of the main window in percent. */
-  text_size: 100 | 110 | 125 | 150;
+  text_size: 80 | 90 | 100 | 110 | 125 | 150;
   week_start: "mon" | "sun";
   /** Hour a new day starts, 0-11. */
   day_start: number;
@@ -125,6 +153,8 @@ export interface Prefs {
   current_bucket: string | null;
   /** iCal feed URLs (secret addresses). */
   calendars: string[];
+  /** Ids of the connected Google calendars that are shown. */
+  google_calendars: string[];
   /** System-wide shortcuts, e.g. "Ctrl+Alt+K"; "" = off. */
   shortcut_timer: string;
   shortcut_pause: string;
@@ -149,14 +179,25 @@ export interface Focus {
   drifts: number;
 }
 
+/** A project folder whose narai.md is a bucket. */
+export interface LinkedFolder {
+  bucket: string;
+  folder: string;
+  state: "ok" | "no_folder" | "no_file" | "unreadable" | "clash";
+}
+
 export interface TodayScreen {
   screen: "today";
+  links: LinkedFolder[];
   vault: string;
   today: TodayView;
   conflicts: string[];
   unreadable: string[];
   read_only: boolean;
   autostart: boolean;
+  popped_out: boolean;
+  /** Words for a day and the date each means, counted from the app's today. */
+  due_words: [string, IsoDate][];
   focus: Focus | null;
   prefs: Prefs;
   drift_available: boolean;
@@ -178,7 +219,23 @@ export interface HabitItem {
   minimum: string | null;
   time: string | null;
   days: string[] | null;
+  cue: string | null;
   archived: boolean;
+  /** As typed, e.g. "2.5"; `unit`, `counter` and `bucket` are only set with it. */
+  target: string | null;
+  unit: string | null;
+  counter: string | null;
+  bucket: string | null;
+}
+
+/** `save_habit`'s `goal`. Leave it out to keep the habit's goal; a blank target clears it. */
+export interface GoalForm {
+  target: string | null;
+  unit: string | null;
+  /** A counter's name. */
+  counter: string | null;
+  /** A bucket path, "Tasks" for the root. */
+  bucket: string | null;
 }
 
 /** One day of `habit_history`, oldest first. */

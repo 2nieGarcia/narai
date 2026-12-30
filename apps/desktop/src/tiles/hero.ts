@@ -21,8 +21,6 @@ let customLen = "";
 /** What the next lock-in is for, as typed; kept across renders. */
 let nextLabel = "";
 let breakingDown = false;
-/** The clock is in its own window (`timer_open`) until that window says it closed. */
-let poppedOut = false;
 
 /** Called when a fresh Screen arrives. */
 export function anchorFocus(s: TodayScreen): void {
@@ -40,7 +38,7 @@ export const elapsedMs = (f: Focus): number => f.elapsed_ms + (stopped(f) ? 0 : 
 function askStop(anchor: HTMLElement, f: Focus): void {
   const m = Math.floor(elapsedMs(f) / 60000);
   askAt(anchor, {
-    title: "Stop the lock-in?",
+    title: "Stop the focus session?",
     detail: m > 0 ? `${hm(m)} so far.` : "Less than a minute so far, so nothing gets logged.",
     confirm: m > 0 ? `Log ${hm(m)}` : "Stop",
     cancel: "Keep going",
@@ -99,8 +97,19 @@ export function onFocusFinished(p: { minutes: number; discarded: boolean; waitin
   void fetchScreen();
 }
 export function onTimerClosed(): void {
-  poppedOut = false;
   void fetchScreen();
+}
+
+async function togglePopOut(out: boolean): Promise<void> {
+  if (out) return void invoke("timer_close"); // `timer-closed` redraws
+  try {
+    await invoke("timer_open");
+  } catch (e) {
+    toast({ kind: "err", title: String(e) });
+  }
+  await fetchScreen();
+  // The label changed, so focus cannot be found again by name.
+  document.querySelector<HTMLElement>("[data-focus='popout']")?.focus({ preventScroll: true });
 }
 
 // ---------- hero ----------
@@ -117,7 +126,7 @@ function nudgeBox(f: Focus, writable: boolean): HTMLElement | null {
   }
   if (n.kind === "drift") {
     return h("aside", { class: "nudge-box", role: "status" },
-      h("p", {}, `You drifted to ${n.app}. Back to ${task}?`),
+      h("p", {}, `You got distracted by ${n.app}. Back to ${task}?`),
       h("div", { class: "row" }, h("button", { class: "btn accent", onclick: () => void act("focus_dismiss") }, "Back to work")));
   }
   const step = h("input", { class: "input", type: "text", placeholder: "Smallest next step", "aria-label": "Smallest next step" });
@@ -153,6 +162,7 @@ export function hero(s: TodayScreen): HTMLElement {
           : h("button", { class: "btn accent", "data-focus": "timer", onclick: () => void act("focus_pause") }, ic("pause", 14), "Pause"),
         h("button", { class: "btn", "data-focus": "timer", onclick: (e: Event) => askStop(e.currentTarget as HTMLElement, f) }, "Stop…"),
       ];
+  const popLabel = s.popped_out ? "Bring the clock back" : "Pop the clock out";
   return h("section", { class: `hero clock-${s.prefs.shelf.clock}`, "aria-label": "Timer" },
     pins(s, "left"),
     h("div", { class: "timer" },
@@ -164,14 +174,15 @@ export function hero(s: TodayScreen): HTMLElement {
       h("div", { class: "timer-do", "data-move": "controls" },
         h("div", { class: "timer-what" },
           f
-            ? h("p", { class: "timer-label" }, f.label ?? "Locked in")
+            ? h("p", { class: "timer-label" }, f.label ?? "Focusing")
             : writable && h("input", { class: "input", type: "text", maxLength: 80, placeholder: "What are you working on?", "aria-label": "What are you working on?", value: nextLabel,
                 oninput: (e) => { nextLabel = e.target.value; },
                 onkeydown: (e) => { if (e.key === "Enter") startTimer(); } }),
           bucketPicker(s)),
         h("div", { class: "timer-acts" },
           buttons,
-          h("button", { class: "btn", type: "button", "data-opens": "timer", "aria-label": `Timer options: ${down ? `count down, ${hm(f?.planned_minutes ?? idleLength(s))}` : "count up"}`, title: "Count up or down, length, pop out", onclick: () => openPanel("timer") },
+          h("button", { class: "btn icon", type: "button", "data-focus": "popout", "aria-label": popLabel, title: popLabel, "aria-pressed": String(s.popped_out), onclick: () => void togglePopOut(s.popped_out) }, ic("popout", 16)),
+          h("button", { class: "btn", type: "button", "data-opens": "timer", "aria-label": `Timer options: ${down ? `count down, ${hm(f?.planned_minutes ?? idleLength(s))}` : "count up"}`, title: "Count up or down, length", onclick: () => openPanel("timer") },
             down ? hm(f?.planned_minutes ?? idleLength(s)) : "Count up", ic("chev", 12))))),
     pins(s, "right"),
     f && nudgeBox(f, writable));
@@ -205,11 +216,7 @@ export function timerOptions(s: TodayScreen): Child[] {
         onkeydown: (e) => { if (e.key === "Enter") startTimer(); },
       })),
     tick("Keep Narai on top", "The Narai window stays above other windows", s.prefs.keel_on_top, "keel_on_top"),
-    tick("Floating timer pill", "A small clock above every other window", s.prefs.floating_timer, "floating_timer"),
-    h("button", { class: "btn", type: "button", disabled: !f, title: f ? null : "Start the timer first", onclick: () => {
-      if (poppedOut) return void invoke("timer_close");
-      invoke("timer_open").then(() => { poppedOut = true; }, (e) => toast({ kind: "err", title: String(e) })).finally(() => render());
-    } }, poppedOut ? "Bring the clock back" : "Pop the clock out"),
+    tick("Floating clock", "A small clock above every other window", s.prefs.floating_timer, "floating_timer"),
   ];
 }
 
@@ -217,7 +224,7 @@ export function timerOptions(s: TodayScreen): Child[] {
 function bucketPicker(s: TodayScreen): HTMLElement {
   const current = s.prefs.current_bucket;
   const btn = h("button", {
-    class: "btn bucket-pick", "aria-haspopup": "listbox", "aria-label": `Working in: ${bucketLabel(current)}`, title: "The bucket you are working in. A lock-in starts with it.",
+    class: "btn bucket-pick", "aria-haspopup": "listbox", "aria-label": `Working in: ${bucketLabel(current)}`, title: "The list you are working in. A focus session starts with it.",
     onclick: () => openBucketTree({ anchor: btn, buckets: s.today.buckets, current, allowNone: true, onPick: (b) => void act("focus_bucket", { bucket: b }) }),
   }, h("span", {}, bucketLabel(current)), ic("chev", 12));
   return btn;
@@ -261,7 +268,7 @@ export function paintClocks(): void {
   const goal = s.prefs.daily_goal_hours * 3600000;
   if (sub) {
     const today = `${hm(Math.floor(total / 60000))} of ${s.prefs.daily_goal_hours} h`;
-    sub.textContent = f?.drift_paused ? "Paused while you drifted" : f?.paused ? `Paused at ${hms(e)}` : f && !down ? `Session ${hms(e)}` : today;
+    sub.textContent = f?.drift_paused ? "Paused while distracted" : f?.paused ? `Paused at ${hms(e)}` : f && !down ? `Session ${hms(e)}` : today;
   }
   const bar = byId("goal-bar");
   if (bar) bar.style.width = `${Math.min(100, (total / goal) * 100)}%`;

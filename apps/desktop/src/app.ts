@@ -5,14 +5,16 @@ import { keepTyping } from "./ui/typing.js";
 import { h, ic, type Child } from "./ui/dom.js";
 import { fmtDue, hm, parseIso } from "./ui/fmt.js";
 import { afterRender, flipSnapshot, keepSideways, layoutSegs, requestSwap } from "./ui/motion.js";
+import { isDragging } from "./ui/drag.js";
 import { closePop, isPopOpen, menu, oncePopClosed } from "./ui/pop.js";
-import { configureToasts, restorePillToast, toast } from "./ui/toast.js";
+import { configureToasts, toast } from "./ui/toast.js";
 import type { PanelId, Screen, TodayScreen } from "./types.js";
 import { anchorFocus, hero, paintClocks } from "./tiles/hero.js";
 import { habitsTile, openHabitDialog, refreshList } from "./tiles/habits.js";
 import { counterStrip, openCounterDialog } from "./tiles/counter.js";
 import { tasksTile } from "./tiles/tasks.js";
-import { settingsPane } from "./settings.js";
+import { linkFolder } from "./tiles/tasks-parts.js";
+import { settingsPane, TEXT_SIZES } from "./settings.js";
 import { applyFit, chips, closePanel, glide, isRaised, openPanel, panelView, placePanel, raise, sheet, shelfSnapshot } from "./shelf.js";
 import { missingView, setupView } from "./welcome.js";
 
@@ -40,6 +42,7 @@ export interface UiState {
   taskView: "board" | "folders" | "columns" | "projects";
   taskGroup: "bucket" | "due";
   bucketFilter: string[];
+  tagFilter: string[];
   boardNest: "inside" | "columns";
   gridWeeks: 12 | 26 | 52;
   consView: string;
@@ -47,7 +50,7 @@ export interface UiState {
   folds: string[];
   at: string;
 }
-const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], boardNest: "inside", gridWeeks: 52, consView: "all", sessSort: "latest", folds: [], at: "" };
+const UI_DEFAULTS: UiState = { taskView: "board", taskGroup: "bucket", bucketFilter: [], tagFilter: [], boardNest: "inside", gridWeeks: 52, consView: "all", sessSort: "latest", folds: [], at: "" };
 export const ui: UiState = { ...UI_DEFAULTS };
 try {
   Object.assign(ui, JSON.parse(localStorage.getItem("narai-ui") ?? "{}"));
@@ -77,9 +80,9 @@ export const view: {
 
 // ---------- commands ----------
 /** Run a command that answers with a Screen. On failure: an error toast, then the latest state. */
-export async function act(cmd: string, args?: Record<string, unknown>): Promise<boolean> {
+export async function act(cmd: string, args?: Record<string, unknown>, unasked = false): Promise<boolean> {
   try {
-    show(await invoke<Screen>(cmd, args));
+    show(await invoke<Screen>(cmd, args), unasked);
     return true;
   } catch (error) {
     toast({ kind: "err", title: String(error) });
@@ -104,12 +107,18 @@ export async function once(key: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then(async (s) => { await refreshList(); return s; }).then((s) => (isPopOpen() ? oncePopClosed(refreshScreen) : show(s, true)), (e) => toast({ kind: "err", title: String(e) }));
+/** True while something is open or being dragged; the refresh then comes right after it. */
+function held(): boolean {
+  if (isPopOpen()) oncePopClosed(refreshScreen);
+  else if (isDragging()) document.addEventListener("dragdone", refreshScreen, { once: true });
+  else return false;
+  return true;
+}
+export const fetchScreen = (): Promise<void> => invoke<Screen>("screen").then(async (s) => { await refreshList(); return s; }).then((s) => { if (!held()) show(s, true); }, (e) => toast({ kind: "err", title: String(e) }));
 
 /** A refresh nobody asked for (the minute timer, another window). It waits for an open question or picker. */
 export function refreshScreen(): void {
-  if (isPopOpen()) oncePopClosed(refreshScreen);
-  else void fetchScreen();
+  if (!held()) void fetchScreen();
 }
 
 /** `unasked`: the redraw is not the answer to something the user did here. */
@@ -117,7 +126,7 @@ export function show(s: Screen, unasked = false): void {
   const fresh = s !== screen;
   screen = s;
   if (s.screen === "today") {
-    configureToasts(s.prefs.toasts, s.prefs.toast_seconds, false);
+    configureToasts(s.prefs.toasts, s.prefs.toast_seconds);
     if (fresh) anchorFocus(s);
   }
   render(unasked);
@@ -177,6 +186,32 @@ document.addEventListener("keydown", (e) => {
   else if (isRaised() && !(e.target instanceof Element && e.target.closest("input, textarea"))) raise(false);
 });
 
+// Ctrl with plus, minus or 0 sizes this window. Caught on the way down, so typing boxes and popovers cannot swallow it.
+let wantedSize: number | null = null; // asked for but not yet answered: the next press steps from here
+let sizing = 0;
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return; // AltGr is Ctrl+Alt
+  if (e.target instanceof HTMLElement && "shortcut" in e.target.dataset) return; // a box that is binding keys
+  const step = e.key === "+" || e.key === "=" || e.code === "NumpadAdd" ? 1
+    : e.key === "-" || e.key === "_" || e.code === "NumpadSubtract" ? -1
+    : e.key === "0" || e.code === "Numpad0" ? 0
+    : null;
+  if (step === null) return;
+  e.preventDefault();
+  const s = today();
+  if (!s) return;
+  const from = wantedSize ?? s.prefs.text_size;
+  const at = (TEXT_SIZES as readonly number[]).indexOf(from);
+  const value = step === 0 ? 100 : TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, at + step))]!;
+  if (value === from) return;
+  wantedSize = value;
+  sizing++;
+  void act("set_preference", { key: "text_size", value }, true).then((ok) => {
+    if (!--sizing) wantedSize = null;
+    if (ok) announce(`Text size ${value}%`);
+  });
+}, true);
+
 /** "+ New": the things that can be added, in one place that is always on screen. */
 function newMenu(): HTMLElement {
   const btn = h("button", { class: "btn icon", type: "button", "aria-label": "New", title: "New task, habit or counter", "aria-haspopup": "menu", onclick: () => menu(btn, "New", [
@@ -188,6 +223,7 @@ function newMenu(): HTMLElement {
     } },
     { label: "Habit", icon: "reset", run: () => openHabitDialog(null) },
     { label: "Counter", icon: "plus", run: () => openCounterDialog(null) },
+    { label: "Link a folder…", icon: "link", run: () => void linkFolder("button[aria-label='New']") },
   ]) }, ic("plus"));
   return btn;
 }
@@ -225,11 +261,13 @@ function markFocus(): FocusMark | null {
 function restoreFocus(m: FocusMark | null): void {
   if (!m) return;
   const q = (sel: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(sel)];
-  const to = m.label
+  const hit = m.label
     ? q(`[aria-label="${CSS.escape(m.label)}"]`)[0]
     : q("#app button").find((b) => m.text !== "" && b.textContent?.trim() === m.text && (b.parentElement?.closest("[aria-label]")?.getAttribute("aria-label") ?? null) === m.group)
       // Start turns into Pause: the same place, another name.
       ?? (m.also ? q(`[data-focus="${m.also}"]`)[0] : undefined);
+  // A button that just disabled itself cannot take the focus: its neighbour with the same mark does.
+  const to = hit?.matches(":disabled") ? q(`[data-focus="${m.also}"]:not(:disabled)`)[0] : hit;
   to?.focus({ preventScroll: true });
 }
 /** What had the focus when Settings or a dialog opened, to go back to when it closes. */
@@ -262,7 +300,6 @@ export function render(unasked = false): void {
       ];
   root.replaceChildren(...(kids.flat(Infinity as 1) as (Node | string | false | null | undefined)[]).filter((k): k is Node | string => !!k));
   applyFit();
-  restorePillToast();
 
   // A settings change redraws the pane: don't replay its entrance.
   if (wasOpen) document.querySelectorAll<HTMLElement>(".prefs, .dialog, .scrim").forEach((n) => (n.style.animation = "none"));

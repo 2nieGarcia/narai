@@ -50,10 +50,12 @@ html.skin, html.skin body { height: 100%; margin: 0; overflow: hidden; backgroun
 .w-clock { display: flex; justify-content: center; gap: 0.24em; font: var(--nw) min(18cqw, 36cqh)/1 var(--num); }
 .w-task { padding: 0 14px; text-align: center; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 160ms; }
 .w-low:has(> .w-task:empty) { visibility: hidden; }
-.w-empty { color: var(--muted); }
 .w-ctl { position: absolute; inset: auto 0 10px; display: flex; gap: 8px; justify-content: center; opacity: 0; transition: opacity 160ms; }
 .w-timer:hover .w-ctl, .w-timer:focus-within .w-ctl { opacity: 1; }
 .w-timer:hover .w-task, .w-timer:focus-within .w-task { opacity: 0; }
+/* A start error stays readable: the buttons move off it. */
+.w-timer:has(.w-task.err) .w-task { opacity: 1; }
+.w-timer:has(.w-task.err) .w-ctl { top: 8px; bottom: auto; }
 .w-prog { position: absolute; inset: 0; pointer-events: none; }
 .w-ring, .w-marks { display: none; }
 .w-ring circle { fill: none; stroke: var(--edge); stroke-width: 2.4; }
@@ -233,9 +235,12 @@ html[data-win="count"] .w { position: fixed; right: 4px; bottom: 4px; max-width:
 
 /* ---------- Brush: large letters and almost nothing else ---------- */
 [data-style="ink"] { --num: var(--display); --rad: 0px; }
-[data-style="ink"] .w-clock { font-size: min(21cqw, 43cqh); gap: 0.16em; }
+/* --clock also places the line: it sits in the 22px gap, above a task line 1.4 x 14px tall. */
+[data-style="ink"] .w-in { --clock: min(21cqw, 43cqh); }
+[data-style="ink"] .w-clock { font-size: var(--clock); gap: 0.16em; }
 [data-style="ink"] .w-timer .w-in { gap: 22px; }
-[data-style="ink"] .w-bar { left: 9%; bottom: auto; top: calc(50% + min(7cqw, 14cqh)); height: 12px; width: 82%; clip-path: polygon(0 40%, 3% 12%, 12% 0, 40% 14%, 70% 4%, 92% 20%, 100% 46%, 94% 62%, 97% 74%, 80% 70%, 62% 88%, 30% 80%, 9% 100%, 2% 78%); }
+[data-style="ink"] .w-timer .w-task { min-height: 1.4em; }
+[data-style="ink"] .w-bar { left: 9%; bottom: auto; top: calc(50% + var(--clock) / 2 - (22px + 1.4 * 14px) / 2 + 5px); height: 12px; width: 82%; clip-path: polygon(0 40%, 3% 12%, 12% 0, 40% 14%, 70% 4%, 92% 20%, 100% 46%, 94% 62%, 97% 74%, 80% 70%, 62% 88%, 30% 80%, 9% 100%, 2% 78%); }
 [data-style="ink"] .w h1 { font: 600 23px/1.3 var(--display); }
 [data-style="ink"] .w-now li.sel { background: none; }
 [data-style="ink"] .w-now li.sel span { font-weight: 650; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; text-underline-offset: 5px; }
@@ -243,6 +248,18 @@ html[data-win="count"] .w { position: fixed; right: 4px; bottom: 4px; max-width:
 [data-style="ink"] .w-btn { padding: 0 6px; border-radius: 0; background: none; text-decoration: underline; text-underline-offset: 5px; }
 [data-style="ink"] .w-btn.main { padding: 0 18px; background: var(--accent); text-decoration: none; }
 [data-style="ink"] #cp-n { font-size: 26px; }
-@container (max-aspect-ratio: 13/10) { [data-style="ink"] .w-clock { font-size: min(22cqw, 30cqh); } }
+@container (max-aspect-ratio: 13/10) { [data-style="ink"] .w-in { --clock: min(22cqw, 30cqh); } }
 
 @media (prefers-reduced-motion: reduce) { .w *, #cp-n.pulse { transition: none; } #cp-n.pulse { animation: none; } }
+
+/* ---------- Prompt box: quick add's card, with the list it understood ---------- */
+.pb-body { max-height: 230px; overflow: auto; overflow-wrap: anywhere; }
+.pb-body ul { margin: 0; padding-left: 18px; }
+.pb-body li { padding: 2px 0; }
+.pb-note { color: var(--muted); font-size: 13px; }
+.pb-bad { color: var(--warn); }
+.pb-acts { display: flex; gap: 8px; padding-top: 8px; }
+.pb-acts:empty { display: none; }
+
+/* The microphone is open: a steady mark, nothing moving. */
+.pb-mic { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #e5342b; }

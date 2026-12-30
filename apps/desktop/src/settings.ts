@@ -1,8 +1,10 @@
 // Settings: one pane of glass, its groups on the left and the open one on the right. Every change goes through `set_preference` (or `set_autostart`); a refusal
 // from Rust becomes an error toast and the pane shows the saved value again.
-import { act, invoke, render, saveUi, ui, view } from "./app.js";
+import { act, invoke, refreshScreen, render, saveUi, ui, view } from "./app.js";
 import { layoutChoices } from "./shelf.js";
 import { openNotes } from "./notes.js";
+import { linkedFolders } from "./tiles/tasks-parts.js";
+import { googleSettings } from "./tiles/google.js";
 import { PAINTINGS } from "./ui/paintings.js";
 import { BACKGROUNDS, lookOf, progressMarks, shapeOf, STYLES, WINDOWS, type StyleId, type WinId } from "./ui/backgrounds.js";
 import { h, ic, type Child } from "./ui/dom.js";
@@ -10,7 +12,7 @@ import { drawSky } from "./ui/sky.js";
 import { dress } from "./ui/dress.js";
 import { appearance } from "./theme.js";
 import { toast } from "./ui/toast.js";
-import { fmtAmt } from "./tiles/counter.js";
+import { fmtAmt } from "./ui/fmt.js";
 import type { TodayScreen } from "./types.js";
 
 export const ACCENTS: [string, string][] = [["painting", "From the painting"], ["#f2602b", "Ember"], ["#f5b301", "Amber"], ["#a3e635", "Lime"], ["#22c55e", "Green"], ["#4c8dff", "Electric"], ["#8b5cf6", "Violet"], ["#f43f5e", "Rose"], ["mono", "Mono"]];
@@ -82,6 +84,35 @@ function calendarsView(feeds: string[]): HTMLElement {
       h("button", { class: "btn sm", onclick: () => void act("calendar_remove", { url }) }, "Remove"))));
 }
 
+/** What to paste into an assistant, from Rust: it knows where this program is. */
+interface AssistantSetup { claude: string; opencode: string; error: string | null }
+let assistant: AssistantSetup | null = null;
+
+function loadAssistant(): void {
+  void invoke<AssistantSetup>("assistant_setup").then((setup) => {
+    const same = JSON.stringify(setup) === JSON.stringify(assistant);
+    assistant = setup;
+    if (!same) document.getElementById("assistant-setup")?.replaceWith(assistantSetup());
+  });
+}
+
+function copyBlock(label: string, text: string): HTMLElement {
+  return h("div", { class: "set stackd" },
+    h("div", { class: "l" }, h("span", {}, label)),
+    h("pre", { class: "copy-block", tabindex: "0" }, text),
+    h("div", {}, h("button", { class: "btn sm", "aria-label": `Copy for ${label}`, onclick: () => void navigator.clipboard.writeText(text).then(
+      () => toast({ kind: "ok", title: "Copied" }),
+      () => toast({ kind: "err", title: "Couldn't copy. Select the text and copy it yourself." })) }, "Copy")));
+}
+
+function assistantSetup(): HTMLElement {
+  return h("div", { id: "assistant-setup" }, assistant && [
+    assistant.error && h("p", { class: "copy-error", role: "alert" }, assistant.error),
+    copyBlock("Claude Code: run this once", assistant.claude),
+    copyBlock("OpenCode: add this to opencode.json", assistant.opencode),
+  ]);
+}
+
 /** Keys from a keydown as a global-shortcut string ("Ctrl+Alt+K", "Ctrl+Alt+Equal"), "mods" while only
  *  modifiers are down, or "plain" for a key that needs Ctrl, Alt or Win. The Rust side validates the key name. */
 function accelFrom(e: KeyboardEvent): string {
@@ -96,7 +127,7 @@ function accelFrom(e: KeyboardEvent): string {
 
 /** Click a box, press the new keys. Backspace turns the shortcut off, Escape keeps it. */
 export function shortcutInput(action: string, cur: string, label: string, onSet?: () => void): HTMLElement {
-  const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, style: "width:9.5rem;text-align:center;cursor:pointer" });
+  const input = h("input", { class: "input", readonly: true, value: cur || "Off", "aria-label": `${label} shortcut`, "data-shortcut": "", style: "width:9.5rem;text-align:center;cursor:pointer" });
   input.onfocus = (): void => { input.value = "Press keys…"; };
   input.onblur = (): void => { input.value = cur || "Off"; };
   input.onkeydown = (e: KeyboardEvent): void => {
@@ -119,7 +150,101 @@ export function shortcutInput(action: string, cur: string, label: string, onSet?
   return input;
 }
 
-const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying locked in", "Tasks and calendar", "Calendars", "Shortcuts", "Folder and updates"] as const;
+/** The sizes of the main window in percent, smallest first. Mirrors `TEXT_SIZES` in main.rs. */
+export const TEXT_SIZES = [80, 90, 100, 110, 125, 150] as const;
+
+/** Which of the prompt box's choices can be used on this PC. */
+interface Providers { claude: boolean; opencode: boolean; api: boolean; key: boolean; test: boolean }
+let providers: Providers | null = null;
+const PROMPT_NAMES: Record<string, string> = { claude: "Claude Code", opencode: "OpenCode", api: "Anthropic", test: "the test program" };
+
+function loadProviders(chosen: string): void {
+  void invoke<Providers>("prompt_providers").then((found) => {
+    const same = JSON.stringify(found) === JSON.stringify(providers);
+    providers = found;
+    if (!same) document.getElementById("prompt-setup")?.replaceWith(promptSetup(chosen));
+  });
+}
+
+function promptSetup(chosen: string): HTMLElement {
+  const p = providers;
+  const options: [string, string][] = [["off", "Off"], ["claude", "Claude Code"], ["opencode", "OpenCode"]];
+  if (p?.api || chosen === "api") options.push(["api", "Anthropic API key"]);
+  if (p?.test) options.push(["test", "Test program"]);
+  const found = (yes: boolean) => (yes ? "found" : "not found");
+  const status = p && `Claude Code: ${found(p.claude)}. OpenCode: ${found(p.opencode)}.${p.api ? ` API key: ${p.key ? "saved" : "none saved"}.` : ""}`;
+  const input = h("input", { class: "input", type: "password", autocomplete: "off", "aria-label": "Anthropic API key", placeholder: p?.key ? "Saved. Paste to replace it" : "Paste your API key", style: "flex:1;min-width:8rem" });
+  const change = (cmd: string, args: Record<string, unknown>, done: string): void =>
+    void invoke(cmd, args).then(() => {
+      input.value = "";
+      toast({ kind: "ok", title: done });
+      loadProviders(chosen);
+    }, (error) => toast({ kind: "err", title: String(error) }));
+  const save = (): void => {
+    if (input.value.trim()) change("set_api_key", { key: input.value }, "Key saved");
+  };
+  input.onkeydown = (e: KeyboardEvent): void => {
+    if (e.key === "Enter") save();
+  };
+  return h("div", { id: "prompt-setup" },
+    h("div", { class: "set" },
+      h("div", { class: "l" }, h("span", {}, "Prompt box"),
+        h("small", {}, "Type “gym done, essay due Friday” in a box any app can open. Narai lists the changes, and nothing is written until you apply them."),
+        chosen !== "off" && h("small", {}, `Your sentence and today's tasks, habits and counters go to ${PROMPT_NAMES[chosen]}, using your account there.`),
+        status && h("small", {}, status)),
+      h("select", { class: "input", "aria-label": "Prompt box", onchange: (e) => void act("set_preference", { key: "prompt_provider", value: e.target.value }) },
+        options.map(([v, l]) => h("option", { value: v, selected: chosen === v }, l)))),
+    p?.api && (chosen === "api" || p.key) && h("div", { class: "set stackd" },
+      h("div", { style: "display:flex;gap:6px" }, input,
+        h("button", { class: "btn sm", onclick: save }, "Save"),
+        p.key && h("button", { class: "btn sm", onclick: () => change("clear_api_key", {}, "Key removed") }, "Remove")),
+      h("small", {}, "Kept in the Windows Credential Manager, never in your folder or in Narai's settings file.")));
+}
+
+/** Talking to the prompt box (Windows). Stays null where there is none. */
+interface SpeechStatus { installed: boolean; downloading: number | null; mb: number }
+let speech: SpeechStatus | null = null;
+let speechListening = false;
+/** The screen Settings was last drawn from. */
+let latest: TodayScreen | null = null;
+
+function loadSpeech(): void {
+  if (!speechListening) {
+    speechListening = true;
+    void window.__TAURI__.event.listen("speech-download", loadSpeech);
+  }
+  void invoke<SpeechStatus>("speech_status").then((found) => {
+    const before = speech;
+    speech = found;
+    if (JSON.stringify(found) === JSON.stringify(before)) return;
+    // Only the number moves while downloading, so the focus stays on Cancel.
+    const running = typeof before?.downloading === "number" && found.downloading !== null;
+    const status = document.querySelector("#speech-setup [role=status]");
+    if (running && status) status.textContent = `Downloading: ${found.downloading}%`;
+    // The Shortcuts list gains or loses a row, so that one is drawn whole.
+    else if (section === "Shortcuts") render();
+    else if (latest) document.getElementById("speech-setup")?.replaceWith(speechSetup(latest.prefs.shortcut_speak));
+  }, () => undefined);
+}
+
+function speechSetup(shortcut: string): HTMLElement {
+  const sp = speech;
+  const failed = (error: unknown) => toast({ kind: "err", title: String(error) });
+  const get = (): void => {
+    void invoke<string | null>("speech_download").then((note) => note && toast({ kind: "info", title: note }), failed).finally(() => void refreshScreen());
+  };
+  const remove = (): void => void invoke("speech_remove").then(() => refreshScreen(), failed);
+  return h("div", { id: "speech-setup" }, sp && h("div", { class: "set" },
+    h("div", { class: "l" }, h("span", {}, "Speak to the prompt box"),
+      h("small", {}, `Hold a shortcut and talk. It runs on this PC, and sound is never saved or sent. ${sp.installed ? "" : `A ${sp.mb} MB download.`}`),
+      sp.downloading !== null && h("small", { role: "status" }, `Downloading: ${sp.downloading}%`)),
+    h("div", { style: "display:flex;gap:6px;align-items:center" },
+      sp.downloading !== null ? h("button", { class: "btn sm", onclick: () => void invoke("speech_cancel_download") }, "Cancel")
+      : sp.installed ? [shortcutInput("speak", shortcut, "Speak"), h("button", { class: "btn sm", onclick: remove }, "Remove")]
+      : h("button", { class: "btn sm", onclick: get }, "Download"))));
+}
+
+const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying focused", "Tasks and calendar", "Calendars", "Shortcuts", "Assistants", "Folder and updates"] as const;
 type Section = (typeof SECTIONS)[number];
 let section: Section = "Appearance";
 
@@ -151,6 +276,7 @@ function stylePreview(s: TodayScreen, id: StyleId, background: string): HTMLElem
 }
 
 export function settingsPane(s: TodayScreen): Node[] {
+  latest = s;
   const p = s.prefs;
   const close = (): void => {
     view.drawer = false;
@@ -193,7 +319,7 @@ export function settingsPane(s: TodayScreen): Node[] {
   const open: Record<Section, () => Child[]> = {
     Appearance: () => [
           row("Mode", "Applies at once to every Narai window.", seg(p.mode, [["dark", "Dark"], ["light", "Light"], ["system", "System"]], "Mode", (v) => set("mode", v))),
-          row("Text size", "Makes everything in this window larger.", seg(p.text_size, [[100, "100%"], [110, "110%"], [125, "125%"], [150, "150%"]], "Text size", (v) => set("text_size", v))),
+          row("Text size", "Makes everything in this window larger or smaller. Ctrl and plus, minus or 0 work too.", seg(p.text_size, TEXT_SIZES.map((n): [number, string] => [n, `${n}%`]), "Text size", (v) => set("text_size", v))),
           row("Motion", "System follows the Windows animation setting.", seg(p.motion, [["system", "System"], ["full", "Full"], ["subtle", "Subtle"], ["off", "Off"]], "Motion", (v) => set("motion", v))),
           h("div", { class: "set stackd" }, h("span", {}, "Accent"),
             h("div", { class: "swatches", role: "radiogroup", "aria-label": "Accent" },
@@ -213,9 +339,9 @@ export function settingsPane(s: TodayScreen): Node[] {
             h("select", { class: "input", "aria-label": `${name} background`, onchange: (e) => set("window_background", { window: win, background: e.target.value }) },
               BACKGROUNDS.map(([v, l]) => h("option", { value: v, selected: s.backgrounds[win] === v }, l)))))),
           h("h4", {}, "Size and place"),
-          row("Floating timer pill", `A small clock that stays above other windows.${p.shortcut_timer ? ` ${p.shortcut_timer} shows or hides it.` : ""}`, sw(p.floating_timer, "Floating timer pill", (v) => set("floating_timer", v))),
-          row("Pill position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Pill position")),
-          row("Pill size", null, seg(p.pill_scale, SIZES, "Pill size", (v) => set("pill_scale", v))),
+          row("Floating clock", `A small clock that stays above other windows.${p.shortcut_timer ? ` ${p.shortcut_timer} shows or hides it.` : ""}`, sw(p.floating_timer, "Floating clock", (v) => set("floating_timer", v))),
+          row("Floating clock position", "Snaps to a spot when you drop it near one", spot("pill_spot", p.pill_spot, "Floating clock position")),
+          row("Floating clock size", null, seg(p.pill_scale, SIZES, "Floating clock size", (v) => set("pill_scale", v))),
           row("Now window position", `The small window with your next tasks and habits.${p.shortcut_now ? ` ${p.shortcut_now} opens it.` : ""}`, spot("now_spot", p.now_spot, "Now window position")),
           row("Now window size", null, seg(p.now_scale, SIZES, "Now window size", (v) => set("now_scale", v))),
           row("Keep the pop-out timer on top", "Above other windows", sw(p.timer_on_top, "Keep the pop-out timer on top", (v) => set("timer_on_top", v))),
@@ -226,27 +352,27 @@ export function settingsPane(s: TodayScreen): Node[] {
     Timer: () => [
           row("Default mode", "Count up runs open-ended. Count down stops and logs at zero.", seg(p.timer_mode, [["up", "Up"], ["down", "Down"]], "Timer mode", (v) => set("timer_mode", v))),
           row("Count-down length", null, seg(p.default_length, [[15, "15"], [25, "25"], [50, "50"], [90, "90"]], "Default length", (v) => set("default_length", v))),
-          row("Daily goal", "Hours of lock-in you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
+          row("Daily goal", "Hours of focus you aim for", unit(num("daily_goal_hours", p.daily_goal_hours, 1, 16, "Daily goal"), "h")),
           row("Keep Narai on top", "The main window stays above other windows", sw(p.keel_on_top, "Keep Narai on top", (v) => set("keel_on_top", v))),
     ],
     Notifications: () => [
-          row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["pill", "In the pill"], ["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
+          row("Show them", "Try each one, then keep the one you like", seg(p.toasts, [["stack", "Bottom right"], ["top", "Top"]], "Notification position", (v) => set("toasts", v))),
           row("Hide after", "Errors stay until you close them", unit(num("toast_seconds", p.toast_seconds, 2, 15, "Seconds"), "s")),
           h("div", { class: "set" }, h("span", {}, "Test"), h("div", { style: "display:flex;gap:6px" },
             h("button", { class: "btn sm", onclick: () => toast({ kind: "ok", title: "Moved to School › Math", body: "Buy printer ink", undo: () => undefined }) }, "Success"),
             h("button", { class: "btn sm", onclick: () => toast({ kind: "info", title: "Sync conflict copy found", body: "tasks (DESKTOP-7Q2).md" }) }, "Info"),
             h("button", { class: "btn sm", onclick: () => toast({ kind: "err", title: "Couldn't save the task", body: "tasks.md changed in another app. Nothing was lost.", action: { label: "Open folder", run: () => void invoke("open_vault") } }) }, "Error"))),
     ],
-    "Staying locked in": () => [
+    "Staying focused": () => [
           row("Ask “still working?” after", "Idle minutes, anywhere on the PC. 0 is off.", num("idle_minutes", p.idle_minutes, 0, 240, "Idle minutes")),
           row("Ask to resume after a pause of", "Minutes. 0 is off.", num("pause_minutes", p.pause_minutes, 0, 120, "Pause minutes")),
-          row("Pull me back after", "Seconds in a distraction. 0 is at once.", num("drift_seconds", p.drift_seconds, 0, 600, "Drift seconds")),
-          row("Pause the timer while drifted", null, sw(p.pause_on_drift, "Pause while drifted", (v) => set("pause_on_drift", v))),
+          row("Pull me back after", "Seconds in a distraction. 0 is at once.", num("drift_seconds", p.drift_seconds, 0, 600, "Distraction seconds")),
+          row("Pause the timer while distracted", null, sw(p.pause_on_drift, "Pause while distracted", (v) => set("pause_on_drift", v))),
           h("div", { class: "set stackd" },
             h("div", { class: "l" }, h("span", {}, "Distractions"),
               h("small", {}, s.drift_available
-                ? "Words in a window title. Only checked during a lock-in; nothing is saved."
-                : "Drift detection isn't available on Wayland: it doesn't let apps read other windows' titles.")),
+                ? "Words in a window title. Only checked during a focus session; nothing is saved."
+                : "Narai can't notice distractions on Wayland: it doesn't let apps read other windows' titles.")),
             h("div", { class: "chips" },
               p.distractions.map((w, i) => h("span", { class: "chip" }, w, h("button", { "aria-label": `Remove ${w}`, onclick: () => set("distractions", p.distractions.filter((_, j) => j !== i).join(", ")) }, "×"))),
               distractionInput)),
@@ -258,16 +384,20 @@ export function settingsPane(s: TodayScreen): Node[] {
             h("select", { class: "input", "aria-label": "Day starts at", onchange: (e) => set("day_start", Number(e.target.value)) },
               Array.from({ length: 12 }, (_, i) => h("option", { value: String(i), selected: p.day_start === i }, `${String(i).padStart(2, "0")}:00`)))),
           row("Consistency window", null, seg(ui.gridWeeks, [[12, "12w"], [26, "26w"], [52, "1y"]], "Window", (v) => { ui.gridWeeks = v; saveUi(); render(); })),
-          row("Sub-buckets on the board", "Inside keeps each project in one column; Own columns lays every bucket side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Sub-buckets on the board", (v) => { ui.boardNest = v; saveUi(); render(); })),
+          row("Lists inside lists", "Inside keeps each project in one column; Own columns lays every list side by side.", seg(ui.boardNest, [["inside", "Inside parent"], ["columns", "Own columns"]], "Lists inside lists on the board", (v) => { ui.boardNest = v; saveUi(); render(); })),
+          ...linkedFolders(),
     ],
     Calendars: () => [
+          googleSettings(),
           calendarsView(p.calendars),
     ],
-    Shortcuts: () => [
-          row("Show or hide the pill", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Pill")),
+    Shortcuts: () => (loadSpeech(), [
+          row("Show or hide the floating clock", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Floating clock")),
           row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
           row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
           row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now")),
+          row("Open the prompt box", "Only while the prompt box is on, in Assistants.", shortcutInput("prompt", p.shortcut_prompt, "Prompt box")),
+          speech?.installed && row("Speak to the prompt box", "Hold to talk, let go to stop.", shortcutInput("speak", p.shortcut_speak, "Speak")),
           ...s.today.counters.flatMap((c) => {
             const keys = p.counter_shortcuts.find((k) => k.counter === c.slug);
             const st = fmtAmt(c.step);
@@ -276,7 +406,20 @@ export function settingsPane(s: TodayScreen): Node[] {
               row(`${c.name}: remove ${st}`, null, shortcutInput("counter-:" + c.slug, keys?.remove ?? "", c.name + " remove")),
             ];
           }),
-    ],
+    ]),
+    Assistants: () => {
+      // Asked again on each draw: switching it on may have failed.
+      if (p.assistants) loadAssistant();
+      loadProviders(p.prompt_provider);
+      loadSpeech();
+      return [
+        promptSetup(p.prompt_provider),
+        speechSetup(p.shortcut_speak),
+        row("Let assistants change Narai", "An assistant on this PC can read today's tasks, habits and counters, change them, and run your timer. It can't delete anything. What it reads goes to the company behind it.",
+          sw(p.assistants, "Let assistants change Narai", (v) => set("assistants", v))),
+        p.assistants && assistantSetup(),
+      ];
+    },
     "Folder and updates": () => [
           h("div", { class: "set stackd" }, h("code", { class: "path" }, s.vault),
             h("div", { style: "display:flex;gap:6px" },
@@ -286,9 +429,12 @@ export function settingsPane(s: TodayScreen): Node[] {
                 if (picked) await act("use_vault", { path: picked, autostart: s.autostart });
               } }, "Use another folder…"))),
           row("Open Narai when I sign in", null, sw(s.autostart, "Open at sign-in", (v) => void act("set_autostart", { enabled: v }))),
-          row("Close button", "In the tray, shortcuts and the pill keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
-          row("Quit Narai now", "A running lock-in is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
+          row("Close button", "In the tray, shortcuts and the floating clock keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
+          row("Quit Narai now", "A running focus session is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
           updatesView(),
+          row("Feedback", "Opens a form in your browser with the version and system filled in. Narai itself sends nothing.",
+            h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end" }, ([["Send feedback", false], ["Report a bug", true]] as const).map(([name, bug]) =>
+              h("button", { class: "btn sm", onclick: () => void invoke("open_feedback", { bug }).catch((e) => toast({ kind: "err", title: String(e) })) }, name)))),
     ],
   };
   const go = (name: Section): void => {

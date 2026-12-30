@@ -45,6 +45,16 @@ pub fn parse_time_of_day(s: &str) -> Option<String> {
     (h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
 }
 
+/// Minutes from `start` to `now`, both `HH:MM`. A start still to come belongs to the evening before.
+pub fn minutes_since(start: &str, now: &str) -> Option<u32> {
+    let minute = |s| {
+        let t = parse_time_of_day(s)?;
+        let (h, m) = t.split_once(':')?;
+        Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
+    };
+    Some((minute(now)? + 24 * 60 - minute(start)?) % (24 * 60))
+}
+
 pub fn is_iso_date(value: &str) -> bool {
     parse_iso_date(value).is_some()
 }
@@ -63,4 +73,40 @@ pub fn parse_weekday(value: &str) -> Option<Weekday> {
         .iter()
         .find(|(_, name)| *name == value)
         .map(|(day, _)| *day)
+}
+
+/// The words a typed line may use for a due day, with the date each means on `today`: "today",
+/// "tomorrow", "tmr", and each weekday from its first three letters up. A weekday is the next such
+/// day, never today.
+pub fn due_words(today: NaiveDate) -> Vec<(String, NaiveDate)> {
+    const NAMES: [&str; 7] = [
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+    ];
+    let tomorrow = add_days(today, 1);
+    let mut words = vec![
+        ("today".to_string(), today),
+        ("tomorrow".to_string(), tomorrow),
+        ("tmr".to_string(), tomorrow),
+    ];
+    let from = i64::from(today.weekday().num_days_from_sunday());
+    for (day, name) in (0i64..).zip(NAMES) {
+        let date = add_days(today, (day - from + 6).rem_euclid(7) + 1);
+        words.extend((3..=name.len()).map(|n| (name[..n].to_string(), date)));
+    }
+    words
+}
+
+/// The date a word or a `YYYY-MM-DD` value stands for, ignoring case and outer spaces.
+pub fn due_word(word: &str, today: NaiveDate) -> Option<NaiveDate> {
+    let word = word.trim().to_ascii_lowercase();
+    parse_iso_date(&word).or_else(|| {
+        let mut words = due_words(today).into_iter();
+        words.find(|(w, _)| *w == word).map(|(_, date)| date)
+    })
 }

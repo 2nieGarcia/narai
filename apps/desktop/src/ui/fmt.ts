@@ -24,4 +24,6 @@ export const ms2 = (ms: number): string => {
   return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 };
 export const hm = (min: number): string => (min < 60 ? `${min}m` : `${Math.floor(min / 60)}h ${pad(min % 60)}m`);
+/** Milli to text: up to 3 decimals, no trailing zeros. */
+export const fmtAmt = (milli: number): string => String(Math.round(milli) / 1000);
 export const WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;

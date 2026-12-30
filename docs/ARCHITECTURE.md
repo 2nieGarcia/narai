@@ -11,6 +11,8 @@ crates/keel-fs/    The filesystem port: load, read-verify-write, atomic replace,
 apps/desktop/      Tauri 2 shell + TypeScript UI. Thin.
 ```
 
+What an assistant may do is one list, `apps/desktop/src-tauri/src/actions.rs` ([ACTIONS.md](ACTIONS.md)).
+
 `keel-core` takes file text in and returns file text out. It never opens a file, never reaches
 the network, and never reads a clock: callers hand it `today`. This is enforced by
 `crates/keel-core/tests/purity.rs`, because it is easy to violate by accident and invisible in
@@ -72,6 +74,16 @@ written (spec section 4).
 A bucket is a Markdown file under `tasks/` (`School/Math` is `tasks/School/Math.md`); `tasks.md`
 stays the root. Moving a task writes it to the target file first, then removes it from the source,
 so a crash or a sync conflict can leave a double but never lose the task.
+
+### A linked folder is one file outside the vault
+
+A project folder can be linked, and the `narai.md` inside it is a top level bucket. Narai reads and
+writes that file and nothing else there, so a project's tasks are versioned with the project. The
+list of links is per PC in `settings.json`, because paths differ between PCs. A missing folder or
+file is never created by a write: a moved drive or another git branch must not grow a stray file.
+A symlink is never followed. If the vault has its own bucket by the same name, that one wins.
+Changes are picked up by looking at each file's size and time every two seconds; a file watcher
+would be a new dependency for one file per link.
 
 ### Only today's sessions can be edited
 
@@ -196,7 +208,7 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   later open is instant. The first close says so once in a notification, and Settings can make the
   close button quit instead. Every way of quitting goes through `quit_narai`, which logs a running
   lock-in first.
-- **One request goes over the network, and only on click.** No telemetry, no background or
+- **The update check goes over the network only on click.** No telemetry, no background or
   startup check. The **Check for updates** button in Settings sends one HTTPS
   `GET https://api.github.com/repos/2nieGarcia/narai/releases/latest` with
   `User-Agent: Narai/<version>` and `Accept: application/vnd.github+json` (ureq with rustls on
@@ -213,9 +225,22 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   start (issue #86).
 - **The logo follows the date.** From December 1 to January 7 the taskbar button and the tray icon wear
   snow (`set_logo`, checked every hour). The exe, the installer and shortcuts keep the everyday one.
-- **Calendar feeds are the other network use.** Narai fetches only the iCal URLs the user adds, over
+- **The prompt box is the third network use, off by default** (below).
+- **Speech for the prompt box is optional and local** (`speech.rs`, Windows). whisper.cpp and its
+  model are not in the installer: they are fetched on click from fixed addresses, checked by SHA-256
+  before use. The microphone (waveIn) is open only while the shortcut is held; sound stays in memory
+  and reaches `whisper-cli` on stdin.
+- **Calendar feeds are another.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.
+- **Google Calendar is one more, only once connected** (`google.rs`, Windows only). OAuth for desktop
+  apps: the browser signs in and comes back to a listener on 127.0.0.1 that exists only for that
+  moment and answers only a request carrying the random `state`; the code is traded with PKCE. The
+  scopes are `calendar.calendarlist.readonly` and `calendar.events.readonly`. Only the refresh token
+  is stored (Credential Manager), the chosen calendar ids are in settings.json, and today's events
+  are kept in one file in the cache folder for when there is no network. The client id and secret
+  come from `NARAI_GOOGLE_CLIENT_ID` and `NARAI_GOOGLE_CLIENT_SECRET` at build time; without them
+  there is no button. Google does not treat a desktop app's secret as confidential.
 
 ### The screen is a set of small modules
 
@@ -263,6 +288,34 @@ only the clock text updates every 250 ms. Motion level comes from `html[data-mot
 
 **Step suggestions are disabled in the screen** (issue #29): no button, no setting. `breakdown.rs`
 and its command stay in Rust so the feature can come back without a rewrite.
+
+### Assistants come in through a local pipe
+
+`narai --mcp` is a relay: MCP on stdin and stdout on one side, and on the other a named pipe (a Unix
+socket on Linux) to the running app, which does the work through the same code as the buttons
+([ACTIONS.md](ACTIONS.md)). A second process writing the files itself would not know about the
+running timer and would not refresh the screen. A local HTTP server would be a network port that
+web pages can reach. It is off by default, and nothing else depends on it. `mcp.rs` is the protocol,
+`bridge*.rs` the transport (all its unsafe code is in `bridge_windows.rs`), `assistants.rs` joins
+them to the app. No new dependency.
+
+### The prompt box proposes, the user applies
+
+A sentence goes to a model the user chose: Claude Code or OpenCode already on the PC, or Anthropic's
+API with the user's key. No model ships with Narai and no server of Narai's exists, so this is the
+only way to read free text without either. Decisions:
+
+- **The reply is only a list of [actions](ACTIONS.md)** (`prompt.rs`, strict), planned by the code
+  that performs them, without writing (`actions::plan`). The window gets the lines and an id; Rust
+  keeps the list, plans it again on apply and shows it again if a line reads differently. Text in the
+  vault can steer a model, so the list on screen is the protection, and nothing can be deleted.
+- **The installed program gets no tools** and runs in an empty folder of Narai's own (`ask.rs`).
+  The prompt goes in on stdin, never as an argument, because an npm `.cmd` goes through cmd.exe.
+  One request at a time, 60 s, 1 MiB, and Cancel ends the process and its children (a job object).
+- **The API key is in the Windows Credential Manager only.** It never returns to the screen. Linux
+  has no such choice yet, to avoid a new dependency.
+- **One Undo for the list** (`keel_fs::keep`): the bytes of each file before, put back only where
+  the file still holds what the list wrote. The two files of a move go back together or not at all.
 
 ## Roadmap
 

@@ -86,6 +86,10 @@ svg { flex: none; }
 input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 
 .tag { display: inline-flex; align-items: center; height: 1.25rem; padding: 0 0.5rem; border-radius: 4px; font: 600 0.7813rem/1 var(--sans); white-space: nowrap; background: var(--card-2); color: var(--muted); }
+.tagb { position: relative; max-width: 100%; border: 0; cursor: pointer; }
+.tagb::after { content: ""; position: absolute; inset: -0.3125rem 0; }
+.tag.tagb:hover { text-decoration: underline; }
+.tag.tagb[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; }
 .tag.accent { background: var(--accent-soft); color: var(--accent-text); }
 .tag.bad { background: color-mix(in srgb, var(--bad) 15%, var(--card)); color: var(--bad); }
 .tag.warn { background: color-mix(in srgb, var(--warn) 15%, var(--card)); color: var(--warn); }
@@ -231,22 +235,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .sess .tools { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
 .sess:hover .tools, .sess:focus-within .tools { opacity: 1; }
 
-/* ---------- Floating pill + toasts ---------- */
-.pill { position: fixed; z-index: 70; left: 50%; bottom: 1.375rem; transform: translateX(-50%); display: flex; align-items: center; gap: 0.625rem; height: 2.625rem; padding: 0 0.375rem 0 1rem; border-radius: 1.3125rem; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--pop); transition: border-color 200ms, box-shadow 200ms, padding 200ms; max-width: calc(100vw - 1.5rem); }
-.pill.run { border-color: color-mix(in srgb, var(--ok) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent), 0 0 1.5rem color-mix(in srgb, var(--ok) 22%, transparent); }
-.pill.pause { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
-.pill .pd { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--faint); }
-.pill.run .pd { background: var(--ok); box-shadow: 0 0 0.5rem var(--ok); }
-.pill.pause .pd { background: var(--warn); }
-.pill .pt { font: 600 0.8125rem var(--mono); min-width: 5ch; }
-.pill .pb { width: 1.875rem; height: 1.875rem; border-radius: 50%; border: 0; background: var(--hover); cursor: pointer; display: grid; place-items: center; color: var(--text); }
-.pill .pmsg { display: flex; align-items: center; gap: 0.625rem; max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width 320ms cubic-bezier(.16,1,.3,1), opacity 200ms; }
-.pill.msg .pmsg { max-width: 28.75rem; opacity: 1; }
-.pill.msg .ptimer { display: none; }
-.pill .ptimer { display: flex; align-items: center; gap: 0.625rem; }
-.pill.msg.err { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 16%, transparent); }
-.pill .pmsg .mt { font-weight: 600; } .pill .pmsg .mb { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-
+/* ---------- Toasts ---------- */
 .toasts { position: fixed; z-index: 75; display: flex; gap: 0.5rem; pointer-events: none; width: min(23.75rem, calc(100vw - 1.5rem)); }
 .toasts.stack { right: 1.25rem; bottom: 5rem; flex-direction: column-reverse; }
 .toasts.at-top { left: 50%; top: 1rem; transform: translateX(-50%); flex-direction: column; }
@@ -264,10 +253,11 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
 .toast .tt, .toast .tb { min-width: 0; overflow-wrap: anywhere; }
 .toast .tt { font-weight: 600; padding-top: 1px; }
 .toast .tb { grid-column: 2; color: var(--muted); font-size: 0.8125rem; }
+.toast[data-key="assistant"] .tb { white-space: pre-line; }
 .toast .ta { grid-column: 2; display: flex; gap: 0.375rem; margin-top: 0.375rem; }
 .toast .tx { grid-row: 1; grid-column: 3; }
 .toast .drain { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; animation: drain linear forwards; }
-.toast:hover .drain, .pill:hover .drain { animation-play-state: paused; }
+.toast:hover .drain { animation-play-state: paused; }
 @keyframes drain { to { transform: scaleX(0); } }
 
 /* ---------- Settings + dialog ---------- */
@@ -359,6 +349,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none 
 .drop-line { position: relative; height: 2px; margin: 2px 0 2px 1.125rem; border-radius: 2px; background: var(--accent); list-style: none; pointer-events: none; }
 .drop-line::before { content: ""; position: absolute; left: -0.375rem; top: -3px; width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 2px solid var(--accent); background: var(--card); box-sizing: border-box; }
 .bcol .drop-line, .steps-dnd .drop-line { margin-left: 4px; }
+.drop-line.at-edge { position: fixed; z-index: 90; margin: 0; }
+.drop-line.at-edge.x { width: 2px; }
+.drop-line.at-edge.x::before { left: -3px; top: -0.25rem; }
 .bcol .dnd-list.over { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 body.dragging .bcol .dnd-list:empty { outline: 1px dashed var(--line-2); outline-offset: -2px; } /* no size change: a jump would move the target under the pointer */
 .drop-hot { background: var(--accent-soft) !important; color: var(--accent-text) !important; border-radius: 0.375rem; }
@@ -389,6 +382,7 @@ summary:hover .btools, summary:focus-within .btools, .bcol-head:hover .btools, .
 .fl-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.5rem; border-radius: 0.3125rem; cursor: pointer; }
 .fl-row:hover { background: var(--hover); }
 .fl-row input { accent-color: var(--accent); width: 0.9375rem; height: 0.9375rem; margin: 0; }
+.fl-sub { display: block; padding: 0.5rem 0.5rem 0.25rem; }
 .fl-row.covered { color: var(--muted); cursor: default; }
 .fchips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin: -4px 0 0.625rem; font-size: 0.7813rem; }
 .fchip { display: inline-flex; align-items: center; gap: 4px; height: 1.5rem; padding: 0 4px 0 0.5625rem; border-radius: 4px; background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
@@ -398,7 +392,7 @@ summary:hover .btools, summary:focus-within .btools, .bcol-head:hover .btools, .
 /* ---------- Motion ---------- */
 .pre { opacity: 0; }
 .exit-ghost { position: fixed; z-index: 60; margin: 0; pointer-events: none; list-style: none; box-sizing: border-box; }
-.btn, .seg button, .pb, .newrow, .menu-item, .quick button { position: relative; overflow: hidden; }
+.btn, .seg button, .newrow, .menu-item, .quick button { position: relative; overflow: hidden; }
 .ripple { position: absolute; border-radius: 50%; background: currentColor; pointer-events: none; }
 .seg { position: relative; }
 .seg-ind { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; background: var(--accent-soft); pointer-events: none; }
@@ -485,6 +479,7 @@ summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
 .ppane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 .phead { display: flex; align-items: center; gap: 0.625rem; }
 .phead .btools { margin-left: auto; }
+.phead > div:has(input) { flex: 1; }
 .ptitle { font: 600 1.375rem/1.2 var(--display); }
 .subchip { display: inline-flex; align-items: center; gap: 0.375rem; align-self: flex-start; height: 1.625rem; padding: 0 0.5rem; border-radius: 0.3125rem; border: 1px dashed var(--line-2); background: none; color: var(--muted); cursor: pointer; font-size: 0.75rem; }
 .subchip:hover { color: var(--accent-text); border-color: var(--accent-line); }
@@ -509,13 +504,14 @@ summary[data-drag="bucket"], .bcol-head[data-drag="bucket"] { cursor: grab; }
 .nudge-box .row { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; padding: 0; border: 0; }
 .nudge-box form { display: flex; gap: 0.5rem; width: 100%; }
 .nudge-box form .input { flex: 1; }
-.pill .pt-ok { color: var(--ok); }
 
 /* ---------- Habits tile extras ---------- */
 .tpl-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .tpl-chips button { height: 1.625rem; padding: 0 0.5625rem; border-radius: 4px; border: 1px solid var(--line-2); background: var(--card-2); cursor: pointer; font-size: 0.75rem; }
 .tpl-chips button:hover { border-color: var(--accent); color: var(--accent-text); }
 .set code.path, code.path { font: 0.75rem var(--code); color: var(--muted); word-break: break-all; }
+pre.copy-block { margin: 0; font: 0.75rem var(--code); color: var(--muted); white-space: pre-wrap; word-break: break-all; user-select: text; }
+.copy-error { color: var(--bad); margin: 0; }
 
 /* ---------- Welcome / missing folder ---------- */
 .welcome { max-width: 35rem; margin: 0 auto; padding: 3rem 1rem; display: flex; flex-direction: column; gap: 0.875rem; }

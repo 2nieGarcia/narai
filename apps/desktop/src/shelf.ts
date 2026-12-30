@@ -98,6 +98,7 @@ export function applyFit(): void {
 addEventListener("resize", () => {
   applyFit();
   layoutSegs();
+  placePanel(); // a zoom can report its new size after the redraw
 });
 
 /** Raise the sheet over the clock, or put it back. */

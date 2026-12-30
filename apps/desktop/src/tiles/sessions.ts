@@ -8,7 +8,7 @@ import type { FocusEntry, TodayScreen } from "../types.js";
 import { startMs } from "./rhythm.js";
 
 /** The session being edited and what is typed so far; transient, so a re-render keeps it. */
-let editing: { of: FocusEntry; mins: string; label: string; focused: boolean } | null = null;
+let editing: { of: FocusEntry; mins: string; label: string; focused: boolean; err?: string } | null = null;
 const same = (a: FocusEntry, b: FocusEntry): boolean => a.minutes === b.minutes && a.label === b.label && a.start === b.start;
 /** Lines added or removed on another device shift positions: stay on the same session, or stop. */
 function followEdit(log: FocusEntry[]): void {
@@ -21,9 +21,14 @@ function followEdit(log: FocusEntry[]): void {
 
 const key = (e: FocusEntry): { line: number; minutes: number; label: string | null } => ({ line: e.line_index, minutes: e.minutes, label: e.label });
 
-function editRow(e: FocusEntry, d: NonNullable<typeof editing>): HTMLElement {
-  const mins = h("input", { class: "input num", type: "number", min: 1, max: 600, value: d.mins, "aria-label": "Minutes", oninput: () => { d.mins = mins.value; } });
-  const label = h("input", { class: "input", value: d.label, oninput: () => { d.label = label.value; }, placeholder: "Label (optional)", "aria-label": "Label", style: "flex:1;min-width:8rem" });
+function editRow(s: TodayScreen, e: FocusEntry, d: NonNullable<typeof editing>): HTMLElement {
+  const err = h("p", { style: "color:var(--bad);font-size:12.5px;flex-basis:100%", role: "alert", hidden: !d.err }, d.err ?? "");
+  const clear = (): void => {
+    delete d.err;
+    err.hidden = true;
+  };
+  const mins = h("input", { class: "input num", type: "number", min: 1, max: 600, value: d.mins, "aria-label": "Minutes", oninput: () => { d.mins = mins.value; clear(); } });
+  const label = h("input", { class: "input", value: d.label, oninput: () => { d.label = label.value; clear(); }, placeholder: "Label (optional)", "aria-label": "Label", style: "flex:1;min-width:8rem" });
   const cancel = (): void => {
     editing = null;
     render();
@@ -31,6 +36,17 @@ function editRow(e: FocusEntry, d: NonNullable<typeof editing>): HTMLElement {
   const save = async (): Promise<void> => {
     const v = Number(mins.value);
     if (!Number.isInteger(v) || v < 1 || v > 600) return toast({ kind: "err", title: "Use a whole number of minutes, 1 to 600." });
+    // The start stays, so more minutes move the end; Rust checks this again against the file.
+    if (e.start && v > e.minutes) {
+      const max = Math.max(1, Math.floor((Date.now() - startMs(s.today.date, e.start, s.prefs.day_start)) / 60000));
+      if (v > max) {
+        d.err = `That would end in the future. Use ${max} ${max === 1 ? "minute" : "minutes"} or less.`;
+        err.textContent = d.err;
+        err.hidden = false;
+        mins.focus();
+        return;
+      }
+    }
     const ok = await act("edit_focus", { ...key(e), start: e.start, newMinutes: v, newLabel: label.value.trim() || null });
     if (ok) {
       editing = null;
@@ -47,11 +63,12 @@ function editRow(e: FocusEntry, d: NonNullable<typeof editing>): HTMLElement {
   d.focused = true;
   return h("div", { class: "sess", style: "flex-wrap:wrap" }, mins, h("span", { class: "faint" }, "min"), label,
     h("button", { class: "btn accent sm", onclick: () => void save() }, "Save"),
-    h("button", { class: "btn ghost sm", onclick: cancel }, "Cancel"));
+    h("button", { class: "btn ghost sm", onclick: cancel }, "Cancel"),
+    err);
 }
 
 function row(s: TodayScreen, e: FocusEntry): HTMLElement {
-  if (editing?.of === e) return editRow(e, editing);
+  if (editing?.of === e) return editRow(s, e, editing);
   const writable = !s.read_only;
   const from = e.start ? startMs(s.today.date, e.start, s.prefs.day_start) : null;
   return h("div", { class: "sess", "data-flip": `sess:${e.line_index}` },

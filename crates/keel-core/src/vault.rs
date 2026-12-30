@@ -10,6 +10,7 @@ use crate::counters::{Counter, count_on};
 use crate::daily::{DailyLog, FocusEntry};
 use crate::dates::{Datelike, NaiveDate, add_days, days_ending_at};
 use crate::frontmatter::{as_string, parse_frontmatter};
+use crate::goals::progress_counter;
 use crate::habit::{Habit, find_duplicate_keys};
 use crate::resolve::resolve_entries;
 use crate::schedule::{Consistency, consistency, is_scheduled_on, should_nudge};
@@ -83,6 +84,35 @@ pub struct HabitToday {
     pub done: bool,
     /// The never-miss-twice nudge (see `should_nudge`).
     pub nudge: bool,
+    pub goal: Option<GoalToday>,
+}
+
+/// A habit's target and today's progress towards it. Amounts are thousandths, like a counter's.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct GoalToday {
+    pub count: u64,
+    pub target: u64,
+    pub unit: Option<String>,
+    pub step: u64,
+    /// Filled by focus sessions on `bucket`.
+    pub minutes: bool,
+    /// The slug of the counter it follows.
+    pub counter: Option<String>,
+    pub bucket: Option<String>,
+}
+
+fn goal_today(habit: &Habit, counters: &[Counter], log: Option<&DailyLog>) -> Option<GoalToday> {
+    let goal = habit.goal.as_ref()?;
+    let c = progress_counter(habit, counters)?;
+    Some(GoalToday {
+        count: log.map_or(0, |log| count_on(log, &c)),
+        target: goal.target,
+        minutes: goal.bucket.is_some(),
+        counter: (!c.slug.is_empty()).then_some(c.slug),
+        bucket: goal.bucket.clone(),
+        unit: c.unit,
+        step: c.step,
+    })
 }
 
 /// A non-archived counter as today's screen renders it: its definition plus today's count and the
@@ -180,6 +210,7 @@ pub fn habit_has_history(vault: &Vault, slug: &str) -> bool {
 pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
     let done = completions(vault);
     let none = HashSet::new();
+    let log = vault.days.iter().find(|d| d.date == today);
     let mut habits: Vec<HabitToday> = vault
         .habits
         .iter()
@@ -194,6 +225,7 @@ pub fn today_view(vault: &Vault, today: NaiveDate) -> TodayView {
                 time: h.time.clone(),
                 done: completed.contains(&today),
                 nudge: should_nudge(h, completed, today),
+                goal: goal_today(h, &vault.counters, log),
             }
         })
         .collect();

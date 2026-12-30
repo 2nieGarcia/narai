@@ -5,7 +5,7 @@ import { PAINTINGS, paintingOf } from "./paintings.js";
 import type { SkyShape } from "./sky.js";
 
 export type WinId = "timer" | "pill" | "now" | "quick" | "drift" | "count";
-export const WINDOWS: [WinId, string][] = [["timer", "Pop-out timer"], ["pill", "Pill"], ["now", "Now window"], ["quick", "Quick add"], ["drift", "Drift card"], ["count", "Count pop-up"]];
+export const WINDOWS: [WinId, string][] = [["timer", "Pop-out timer"], ["pill", "Floating clock"], ["now", "Now window"], ["quick", "Quick add"], ["drift", "Distraction card"], ["count", "Count pop-up"]];
 
 export type StyleId = "sheet" | "pane" | "horizon" | "studio" | "fall" | "ink";
 /** Id, name, and the background it comes with (the same as `STYLES` in main.rs). */

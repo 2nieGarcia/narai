@@ -13,8 +13,8 @@ use crate::counters::{Counter, counts_in, format_amount, matches, parse_counter}
 use crate::daily::{Section, SectionName, entries_in, find_section, focus_in, split_note};
 use crate::dates::{NaiveDate, WEEKDAYS};
 use crate::frontmatter::{parse_frontmatter, yaml_list, yaml_scalar};
-use crate::habit::{Habit, habit_keys, normalise_key};
-use crate::habit::{Schedule, parse_habit};
+use crate::habit::{Goal, Habit, habit_keys, normalise_key};
+use crate::habit::{Schedule, after_cue_prefix, cue_line, is_plain_text, parse_habit};
 use crate::tasks::{DueFormat, extract_due, format_due, format_task_line};
 use crate::text::{
     Doc, insert_lines, is_continuation, join_lines, one_line, remove_lines, split_lines,
@@ -291,10 +291,23 @@ pub struct HabitFields {
     pub days: Option<Vec<crate::dates::Weekday>>,
     pub created: NaiveDate,
     pub cue: Option<String>,
+    pub goal: Option<Goal>,
+}
+
+/// The goal's frontmatter keys, each with its value as YAML.
+fn goal_keys(goal: Option<&Goal>) -> [(&'static str, Option<String>); 4] {
+    let text =
+        |v: fn(&Goal) -> &Option<String>| goal.and_then(|g| v(g).as_deref().map(yaml_scalar));
+    [
+        ("target", goal.map(|g| format_amount(g.target))),
+        ("unit", text(|g| &g.unit)),
+        ("counter", text(|g| &g.counter)),
+        ("bucket", text(|g| &g.bucket)),
+    ]
 }
 
 /// A new habit file in the one form this writer emits. The cue becomes the body, which belongs to
-/// the user from then on and is never rewritten.
+/// the user from then on: only `set_cue` touches it, and only its cue line.
 pub fn new_habit_file(fields: &HabitFields) -> String {
     let mut lines = vec!["---".to_string(), "type: habit".into()];
     lines.push(format!("name: {}", yaml_scalar(&fields.name)));
@@ -311,18 +324,15 @@ pub fn new_habit_file(fields: &HabitFields) -> String {
         Some(days) if !days.is_empty() => lines.push(format!("days: {}", days_yaml(days))),
         _ => lines.push("frequency: daily".into()),
     }
+    for (key, value) in goal_keys(fields.goal.as_ref()) {
+        if let Some(v) = value {
+            lines.push(format!("{key}: {v}"));
+        }
+    }
     lines.push(format!("created: {}", fields.created));
     lines.push("---".into());
-    let mut text = lines.join("\n") + "\n";
-    if let Some(cue) = fields
-        .cue
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-    {
-        text.push_str(&format!("\n{cue}\n"));
-    }
-    text
+    let text = lines.join("\n") + "\n";
+    set_cue(&text, fields.cue.as_deref()).text
 }
 
 /// Weekdays as the format writes them: `[mon, fri]`, in calendar order.
@@ -447,6 +457,16 @@ pub fn update_habit_file(text: &str, fields: &HabitFields) -> EditResult {
         }
     }
 
+    // Without a valid target the file has no goal, and its other keys stay until one is set.
+    if current.goal != fields.goal {
+        let old = goal_keys(current.goal.as_ref());
+        for ((key, new), (_, old)) in goal_keys(fields.goal.as_ref()).into_iter().zip(old) {
+            if current.goal.is_none() || new != old {
+                changes.push((key, new));
+            }
+        }
+    }
+
     let mut result = unchanged(text);
     for (key, value) in changes {
         let next = set_frontmatter_field(&result.text, key, value.as_deref());
@@ -455,7 +475,67 @@ pub fn update_habit_file(text: &str, fields: &HabitFields) -> EditResult {
             text: next.text,
         };
     }
-    result
+    let next = set_cue(&result.text, fields.cue.as_deref());
+    EditResult {
+        changed: result.changed || next.changed,
+        text: next.text,
+    }
+}
+
+/// Change the cue line in a habit file's body and no other line.
+pub fn set_cue(text: &str, cue: Option<&str>) -> EditResult {
+    let mut doc = split_lines(text);
+    let Some(fm) = parse_frontmatter(&doc) else {
+        return unchanged(text);
+    };
+    let cue = cue
+        .map(|c| one_line(c).trim().to_string())
+        .filter(|c| !c.is_empty());
+    let found = cue_line(&doc);
+    let current = found.as_ref().map(|(_, c)| c).filter(|c| !c.is_empty());
+    if current == cue.as_ref() {
+        return unchanged(text);
+    }
+    let prefixed = |c: &str| {
+        if is_plain_text(c) && after_cue_prefix(c).is_none() {
+            c.to_string()
+        } else {
+            format!("Cue: {c}")
+        }
+    };
+    let blank = |doc: &Doc, i: usize| doc.lines.get(i).is_some_and(|l| l.text.trim().is_empty());
+    match (found, cue) {
+        (Some((i, old)), Some(cue)) => {
+            let line = &mut doc.lines[i].text;
+            *line = match after_cue_prefix(line) {
+                Some(rest) => {
+                    let mut kept = line[..line.len() - rest.trim_start().len()].to_string();
+                    if old.is_empty() && !kept.ends_with(char::is_whitespace) {
+                        kept.push(' ');
+                    }
+                    kept + &cue
+                }
+                None => prefixed(&cue),
+            };
+        }
+        (Some((i, _)), None) => {
+            let next_blank = blank(&doc, i + 1);
+            let doubled = blank(&doc, i - 1) && (next_blank || i + 1 == doc.lines.len());
+            let from = if doubled && !next_blank { i - 1 } else { i };
+            let to = if doubled && next_blank { i + 2 } else { i + 1 };
+            remove_lines(&mut doc, from, to);
+        }
+        (None, Some(cue)) => {
+            let at = fm.end_index + 1;
+            let mut lines = vec![String::new(), prefixed(&cue)];
+            if at < doc.lines.len() && !blank(&doc, at) {
+                lines.push(String::new());
+            }
+            insert_lines(&mut doc, at, &lines);
+        }
+        (None, None) => return unchanged(text),
+    }
+    changed(&doc)
 }
 
 /// A readable file name for a new habit, unique among `taken` (compared case-insensitively, as

@@ -6,22 +6,26 @@
 //! copies surfaced and never touched, and no file held open longer than one read or write.
 
 mod bucket_ops;
+mod kept;
+mod links;
 
 pub use bucket_ops::{
     MoveError, create_file, delete_bucket, move_task, move_task_at, rename_bucket,
 };
+pub use kept::{Kept, keep};
+pub use links::{LINKED_FILE, Link, LinkState, clashes, link_state, load_links};
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::Duration;
 
-use chrono::{NaiveDateTime, Timelike};
+use chrono::{DateTime, NaiveDateTime, TimeZone, Timelike};
 
 use keel_core::conflicts::{detect_conflict, is_task_copy, possible_originals};
 use keel_core::counters::parse_counter;
@@ -133,6 +137,36 @@ fn day_of(now: NaiveDateTime, hour: u32) -> NaiveDate {
 /// Local minus UTC, in minutes, right now (for reading calendar feeds).
 pub fn utc_offset_minutes() -> i32 {
     chrono::Local::now().offset().local_minus_utc() / 60
+}
+
+/// The first moment of `date` here, as RFC 3339.
+pub fn day_begins(date: NaiveDate) -> String {
+    midnight_in(&chrono::Local, date)
+}
+
+/// An RFC 3339 time on the local clock: its date and the minute after midnight.
+pub fn local_clock(rfc3339: &str) -> Option<(NaiveDate, u16)> {
+    clock_in(&chrono::Local, rfc3339)
+}
+
+/// Where the clocks skip midnight, the day begins at the first hour there is.
+fn midnight_in<Z: TimeZone>(zone: &Z, date: NaiveDate) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    (0..4)
+        .find_map(|h| {
+            zone.from_local_datetime(&date.and_hms_opt(h, 0, 0)?)
+                .earliest()
+        })
+        .map(|t| t.to_rfc3339())
+        .unwrap_or_default()
+}
+
+fn clock_in<Z: TimeZone>(zone: &Z, rfc3339: &str) -> Option<(NaiveDate, u16)> {
+    let then = DateTime::parse_from_rfc3339(rfc3339).ok()?;
+    let here = then.with_timezone(zone).naive_local();
+    Some((here.date(), (here.hour() * 60 + here.minute()) as u16))
 }
 
 /// The local time of day as `HH:MM`, for the display-only start of a focus session (spec section 6).
@@ -364,6 +398,13 @@ fn walk_buckets(
     }
 }
 
+// A shortcut, the timer and the screen can save at the same moment: one at a time, or a check
+// and its rename could straddle another thread's write.
+fn one_writer() -> MutexGuard<'static, ()> {
+    static ONE_WRITER: Mutex<()> = Mutex::new(());
+    ONE_WRITER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Apply `intent` to the file at `path` and save the result. Returns whether anything was written.
 ///
 /// `initial` is the content to start from when the file does not exist yet; it is only written if
@@ -375,10 +416,7 @@ pub fn edit(
     initial: Option<&str>,
     mut intent: impl FnMut(&str) -> EditResult,
 ) -> Result<bool, Error> {
-    // A shortcut, the timer and the screen can save at the same moment: one at a time, or the check
-    // below and the rename could straddle another thread's write.
-    static ONE_WRITER: Mutex<()> = Mutex::new(());
-    let _guard = ONE_WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = one_writer();
     for _ in 0..MAX_ATTEMPTS {
         let before = read_bytes(path)?;
         let text = match &before {
@@ -441,6 +479,14 @@ fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Error> {
 /// Temp file in the same directory, flushed to disk, then renamed over the target, so a reader
 /// (or a sync client) only ever sees the old file or the new one, never half of one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    // `decode` would refuse this file from then on, and everything in it would be out of reach.
+    if bytes.contains(&0) {
+        let why = "the text holds a character that can't be saved";
+        return Err(io_error(
+            path,
+            io::Error::new(io::ErrorKind::InvalidInput, why),
+        ));
+    }
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(|e| io_error(path, e))?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -516,5 +562,71 @@ mod tests {
         assert_eq!(day_of(at(mar1, 4, 0), 4), mar1);
         assert_eq!(day_of(at(day(2026, 1, 1), 0, 0), 4), day(2025, 12, 31));
         assert_eq!(day_of(at(mar1, 0, 0), 0), mar1);
+    }
+}
+
+#[cfg(test)]
+mod day_tests {
+    use chrono::{FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, TimeZone};
+
+    use super::*;
+
+    /// Like Santiago: clocks jump from 00:00 to 01:00 on 2026-09-06, UTC-4 before, UTC-3 after.
+    #[derive(Clone)]
+    struct Zone;
+
+    fn hours(h: i32) -> FixedOffset {
+        FixedOffset::east_opt(h * 3600).unwrap()
+    }
+
+    fn at(text: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    impl TimeZone for Zone {
+        type Offset = FixedOffset;
+        fn from_offset(_: &FixedOffset) -> Self {
+            Zone
+        }
+        fn offset_from_local_date(&self, d: &NaiveDate) -> MappedLocalTime<FixedOffset> {
+            self.offset_from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap())
+        }
+        fn offset_from_local_datetime(&self, l: &NaiveDateTime) -> MappedLocalTime<FixedOffset> {
+            if *l < at("2026-09-06 00:00") {
+                MappedLocalTime::Single(hours(-4))
+            } else if *l < at("2026-09-06 01:00") {
+                MappedLocalTime::None
+            } else {
+                MappedLocalTime::Single(hours(-3))
+            }
+        }
+        fn offset_from_utc_date(&self, d: &NaiveDate) -> FixedOffset {
+            self.offset_from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap())
+        }
+        fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
+            hours(if *utc < at("2026-09-06 04:00") {
+                -4
+            } else {
+                -3
+            })
+        }
+    }
+
+    #[test]
+    fn a_day_starts_at_its_first_hour_that_exists() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 9, d).unwrap();
+        assert_eq!(midnight_in(&Zone, day(5)), "2026-09-05T00:00:00-04:00");
+        assert_eq!(midnight_in(&Zone, day(6)), "2026-09-06T01:00:00-03:00");
+        assert_eq!(midnight_in(&Zone, day(7)), "2026-09-07T00:00:00-03:00");
+    }
+
+    #[test]
+    fn a_time_reads_on_the_local_clock_of_its_moment() {
+        let read = |s| clock_in(&Zone, s).map(|(d, m)| (d.to_string(), m));
+        let is = |d: &str, m| Some((d.to_string(), m));
+        assert_eq!(read("2026-09-06T03:30:00Z"), is("2026-09-05", 23 * 60 + 30));
+        assert_eq!(read("2026-09-06T04:00:00Z"), is("2026-09-06", 60));
+        assert_eq!(read("2026-09-07T09:00:00+08:00"), is("2026-09-06", 22 * 60));
+        assert_eq!(read("soon"), None);
     }
 }

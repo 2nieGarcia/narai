@@ -49,13 +49,13 @@ async function load(): Promise<void> {
   task.replaceChildren("Working on ");
   const b = document.createElement("b");
   const where = focus.bucket === null ? null : focus.bucket ? focus.bucket.replaceAll("/", " › ") : "Tasks";
-  b.textContent = focus.label ?? where ?? "Locked in";
+  b.textContent = focus.label ?? where ?? "Focusing";
   task.append(b);
   if (focus.label && where) task.append(`, ${where}`);
   $("time").textContent = shown(focus);
 }
 
-$("text").textContent = window.__DRIFT__?.text ?? "You drifted. Back to work?";
+$("text").textContent = window.__DRIFT__?.text ?? "You got distracted. Back to work?";
 $("where").textContent = window.__DRIFT__?.window ?? "";
 const invoke = (cmd: string) => void window.__TAURI__.core.invoke(cmd);
 $("back").addEventListener("click", () => invoke("focus_dismiss"));

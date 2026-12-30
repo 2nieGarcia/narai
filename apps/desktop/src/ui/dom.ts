@@ -37,6 +37,7 @@ export const P = {
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/>',
   reset: '<path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   minus: '<path d="M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  popout: '<rect x="1.8" y="3" width="12.4" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.5" y="7.5" width="4.8" height="3.6" rx="0.8" fill="currentColor"/>',
   layout: '<rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 7.5h12M6.5 7.5V13" stroke="currentColor" stroke-width="1.5"/>',
   plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   up: '<path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -54,6 +55,7 @@ export const P = {
   folderPlus: '<path d="M2 4.5V12.5h12V5.5H7.5L6 4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 7.3v3.6M6.2 9.1h3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
   filter: '<path d="M2.5 3.5h11L9.3 8.6v4l-2.6 1.2V8.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   folderFill: '<path d="M1.5 4.2A1.7 1.7 0 013.2 2.5h3l1.6 1.6h5A1.7 1.7 0 0114.5 5.8v5.5a1.7 1.7 0 01-1.7 1.7H3.2a1.7 1.7 0 01-1.7-1.7z" fill="currentColor"/>',
+  link: '<path d="M6.5 9.5l3-3M7.2 4.6l1-1a2.6 2.6 0 013.7 3.7l-1.9 1.9M8.8 11.4l-1 1a2.6 2.6 0 01-3.7-3.7L6 6.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
   folder: '<path d="M2 4.5V12.5h12V5.5H7.5L6 4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
 } as const;
 

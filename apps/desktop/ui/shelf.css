@@ -112,6 +112,7 @@ html:not(.narrow) .hero:has(> .nudge-box) { z-index: 7; }
 
 .timer-do { max-width: 100%; }
 .timer-do .btn { flex: none; }
+.main .timer-do .btn.icon { width: 2.4rem; }
 .timer-do .bucket-pick { flex: 0 1 auto; min-width: 5rem; }
 
 /* The label gets its own line. */
@@ -173,7 +174,13 @@ html:not(.narrow) .hero:has(> .nudge-box) { z-index: 7; }
 .two .habit-list > .muted, .two .habit-archived { grid-column: 1 / -1; }
 .habit { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; min-height: 2.35rem; }
 .habit.editing { grid-template-columns: minmax(0, 1fr) auto; }
+/* A habit with a target: its two buttons sit under the week, so the name keeps its width. */
+.habit.goal { row-gap: 0.1rem; }
+.habit.goal > :is(.check, .habit-name) { grid-row: 1 / 3; }
+.goal-btns { grid-area: 2 / 3; display: flex; justify-content: end; gap: 0.25rem; }
+.main .goal-btns .btn.round { width: 1.5rem; height: 1.5rem; }
 .many .habit:not(.editing) { min-height: 1.85rem; }
+.habit[data-drag] { user-select: none; }
 .habit .check { width: 1.2rem; height: 1.2rem; margin: 0; }
 .habit .check input { inset: -0.4rem; width: 2rem; height: 2rem; }
 .habit-name { min-width: 0; display: block; margin-left: -0.35rem; padding: 0.15rem 0.35rem; border: 0; border-radius: 0.5rem; background: none; text-align: left; line-height: 1.25; }
@@ -251,7 +258,7 @@ button.habit-name:hover { background: var(--hole); }
 .strip-title { font-size: 0.9375rem; font-weight: 650; }
 .strip-row { flex: 1; min-width: 0; display: flex; gap: 1.5rem; padding-right: 1.4rem; overflow: auto hidden; mask: linear-gradient(90deg, #000 calc(100% - 1.6rem), transparent); }
 .strip-row::-webkit-scrollbar { display: none; }
-.strip-one { flex: none; display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 0.5rem; padding-left: 0.4rem; }
+.strip-one { flex: none; display: grid; grid-template-columns: auto auto auto auto; align-items: center; column-gap: 0.5rem; padding-left: 0.4rem; }
 .strip-name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strip-n b { font-weight: 650; }
 .strip-n small { color: var(--muted); }
@@ -415,6 +422,7 @@ body.main main.welcome.wel { position: absolute; inset: 3vh max(1.4rem, calc(50v
 .thumb { position: relative; display: block; flex: none; overflow: hidden; border-radius: 0.5rem; background: var(--solid); }
 .bg-pick { display: flex; align-items: center; gap: 0.7rem; }
 .bg-pick select { width: 11rem; }
+.set > select { flex: none; width: auto; }
 .narrow .prefs { flex-direction: column; width: calc(100vw - 1rem); height: calc(100vh - 1rem); }
 .narrow .prefs aside { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
 .narrow .prefs nav { flex-direction: row; padding-bottom: 0.6rem; }

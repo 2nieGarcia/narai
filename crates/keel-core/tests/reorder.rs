@@ -4,6 +4,7 @@
 use keel_core::dates::parse_iso_date;
 use keel_core::edits::{
     append_task, habit_slug, move_entry, move_step, set_habit_done_among, set_task_due,
+    set_task_text,
 };
 use keel_core::habit::parse_habit;
 use keel_core::tasks::DueFormat;
@@ -133,4 +134,39 @@ fn a_line_that_names_another_habit_is_not_this_habits_line() {
 fn a_long_habit_name_makes_a_file_name_windows_accepts() {
     let slug = habit_slug(&"long name ".repeat(40), &[]);
     assert!(slug.chars().count() <= 80 && !slug.ends_with('-'));
+}
+
+#[test]
+fn writers_keep_tags_byte_for_byte() {
+    let day = d("2026-12-24");
+    let line = "- [ ] #Quick call \u{1F4C5} 2026-09-12 #waiting\n";
+    let set = set_task_due(line, 0, day, DueFormat::Emoji);
+    assert_eq!(
+        set.text,
+        "- [ ] #Quick call #waiting \u{1F4C5} 2026-12-24\n"
+    );
+    let clear = set_task_due(line, 0, None, DueFormat::Plain);
+    assert_eq!(clear.text, "- [ ] #Quick call #waiting\n");
+    let beside = set_task_due(
+        "- [ ] call #a\u{1F4C5}2026-09-12\n",
+        0,
+        day,
+        DueFormat::Plain,
+    );
+    assert_eq!(beside.text, "- [ ] call #a (due 2026-12-24)\n");
+    let added = append_task("", "call #Quick (due 2030-01-01) #b", day, DueFormat::Plain);
+    assert_eq!(
+        added.text.trim_end(),
+        "- [ ] call #Quick #b (due 2026-12-24)"
+    );
+    let renamed = set_task_text(line, 0, "ring #Quick (due 2026-09-12) #waiting");
+    assert_eq!(
+        renamed.text,
+        "- [ ] ring #Quick (due 2026-09-12) #waiting\n"
+    );
+    let two = "- [ ] a #x\n- [ ] b #Y (due 2026-09-12)\n";
+    assert_eq!(
+        move_entry(two, 1, 0).text,
+        "- [ ] b #Y (due 2026-09-12)\n- [ ] a #x\n"
+    );
 }

@@ -1,10 +1,11 @@
 use keel_core::daily::{SectionName, find_section, parse_daily, split_note};
-use keel_core::dates::{NaiveDate, Weekday, parse_iso_date, parse_time_of_day};
+use keel_core::dates::{NaiveDate, Weekday, minutes_since, parse_iso_date, parse_time_of_day};
 use keel_core::frontmatter::{Value, parse_frontmatter};
 use keel_core::habit::{Habit, Schedule, find_duplicate_keys, parse_habit};
 use keel_core::resolve::resolve_entries;
-use keel_core::tasks::{DueFormat, extract_due, format_task_line, parse_tasks};
+use keel_core::tasks::{DueFormat, extract_due, extract_tags, format_task_line, parse_tasks};
 use keel_core::text::split_lines;
+use proptest::prelude::*;
 
 fn date(s: &str) -> NaiveDate {
     parse_iso_date(s).unwrap()
@@ -311,4 +312,117 @@ fn parse_tasks_finds_tasks_under_any_heading_the_user_invents_and_skips_subtasks
     let text = "# Tasks\n- [ ] A\n\n## Someday\n- [ ] B\n    - [ ] not a task\n";
     let texts: Vec<String> = parse_tasks(text).into_iter().map(|t| t.text).collect();
     assert_eq!(texts, vec!["A", "B"]);
+}
+
+#[test]
+fn minutes_since_wraps_past_midnight() {
+    assert_eq!(minutes_since("09:00", "09:45"), Some(45));
+    assert_eq!(minutes_since("23:30", "01:10"), Some(100));
+    assert_eq!(minutes_since("09:00", "09:00"), Some(0));
+    assert_eq!(minutes_since("noon", "09:00"), None);
+    assert_eq!(minutes_since("09:00", ""), None);
+}
+
+#[test]
+fn a_weekday_word_means_the_next_such_day_never_today() {
+    use keel_core::dates::{Datelike, add_days, due_word};
+    let names = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    // 2026-12-28 is a Monday.
+    let monday = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+    for t in 0..7 {
+        let today = add_days(monday, t);
+        for (i, name) in names.iter().enumerate() {
+            for n in 3..=name.len() {
+                let got = due_word(&name[..n], today).expect(name);
+                assert_eq!(got.weekday().num_days_from_monday() as usize, i, "{name}");
+                assert!(
+                    (1..=7).contains(&(got - today).num_days()),
+                    "{name} from {today}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn due_words_take_tomorrow_across_a_month_end_and_plain_dates() {
+    use keel_core::dates::{due_word, due_words};
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    let today = day(2026, 11, 30);
+    assert_eq!(due_word("today", today), Some(today));
+    assert_eq!(due_word(" Tomorrow ", today), Some(day(2026, 12, 1)));
+    assert_eq!(due_word("TMR", today), Some(day(2026, 12, 1)));
+    assert_eq!(due_word("2027-01-05", today), Some(day(2027, 1, 5)));
+    for not_a_day in ["monthly", "sunk", "mo", "2026-02-30", ""] {
+        assert_eq!(due_word(not_a_day, today), None, "{not_a_day}");
+    }
+    assert!(due_words(today).contains(&("wedn".to_string(), day(2026, 12, 2))));
+}
+
+#[test]
+fn extract_tags_reads_tags_the_way_obsidian_writes_them() {
+    let cases: [(&str, &[&str]); 16] = [
+        ("#quick call", &["quick"]),
+        ("call #quick #waiting", &["quick", "waiting"]),
+        ("call\t#quick", &["quick"]),
+        ("#a#b", &["a"]),
+        ("fix #81", &[]),
+        ("#81b", &["81b"]),
+        ("learn C#", &[]),
+        ("see http://x.y/#frag", &[]),
+        ("#\u{e9}cole", &["\u{e9}cole"]),
+        ("#e\u{301}cole", &["e\u{301}cole"]),
+        ("#school/math", &["school/math"]),
+        ("#in_box-2", &["in_box-2"]),
+        ("call #quick, then go", &["quick"]),
+        ("a lone # sign", &[]),
+        ("#Quick then #quick and #QUICK", &["Quick"]),
+        ("#\u{c9}cole #\u{e9}cole", &["\u{c9}cole"]),
+    ];
+    for (text, tags) in cases {
+        assert_eq!(extract_tags(text), tags, "{text}");
+    }
+}
+
+#[test]
+fn parse_tasks_reads_tags_on_either_side_of_every_due_form() {
+    for due in [
+        "(due 2026-09-12)",
+        "\u{1F4C5} 2026-09-12",
+        "[due:: 2026-09-12]",
+    ] {
+        let text = format!("- [ ] #a call {due} #b\n");
+        let task = &parse_tasks(&text)[0];
+        assert_eq!(task.tags, ["a", "b"], "{due}");
+        assert_eq!(task.text, "#a call #b");
+        assert_eq!(task.raw_text, format!("#a call {due} #b"));
+        assert_eq!(task.due, Some(date("2026-09-12")));
+    }
+}
+
+#[test]
+fn a_done_task_keeps_its_tags_and_a_steps_tag_is_plain_text() {
+    let tasks = parse_tasks("- [x] call #quick\n    - [ ] dial #later\n");
+    assert_eq!(tasks[0].tags, ["quick"]);
+    assert_eq!(tasks[0].steps[0].text, "dial #later");
+}
+
+proptest! {
+    #[test]
+    fn extract_tags_returns_only_written_tags(text in "[#a-zA-Z0-9\u{e9}_/ ,.()-]{0,60}") {
+        for tag in extract_tags(&text) {
+            prop_assert!(!tag.is_empty());
+            prop_assert!(!tag.chars().all(char::is_numeric));
+            let written = format!("#{tag}");
+            prop_assert!(text.contains(&written));
+        }
+    }
 }

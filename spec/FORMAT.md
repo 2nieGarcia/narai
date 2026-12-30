@@ -97,9 +97,30 @@ Cue: after I put my phone on the charger.
 | `time` | no | Local wall-clock time of day, `HH:MM` 24-hour, quoted. A hint for ordering and display only: never an instant, never a reminder (sections 6 and 12). Readers ignore a value they can't parse. |
 | `created` | no | `YYYY-MM-DD`. |
 | `archived` | no | `true` hides the habit from today's list without deleting anything. |
+| `target` | no | An amount to reach in a day: a positive number in the section 4 number form. Without a valid one the habit has no target, and `unit`, `counter` and `bucket` are ignored. |
+| `unit` | no | Free text written after the number, e.g. `problems`. |
+| `counter` | no | The name of a counter (section 3.1) the habit follows, matched as in section 7, aliases included. |
+| `bucket` | no | A bucket path (section 5.1), `Tasks` for the root. The target is then minutes of focus sessions on that bucket and the ones inside it. Wins over `counter`. |
+
+A habit with a `target` has progress for each day, always a normal line in that day's `Counters`
+section (section 4):
+
+- With a `bucket`: a line under the habit's `name` or an alias, in minutes: `- Read: 30 min`.
+- Otherwise, the line of the counter named by `counter`; failing that (no `counter`, or one that
+  matches no counter that is not archived), of a counter whose name matches the habit's `name` or
+  one of its `aliases`.
+  Habits following one counter share its count.
+- A habit with `bucket` that shares a name or alias with a counter has no line and no progress:
+  its minutes would land in that counter's count. Writers **must** refuse to create such a pair.
+- Otherwise a line under the habit's `name` or an alias: `- Solve problems: 3 problems`.
 
 Body text below the frontmatter is free-form and belongs to the user. An implementation **must
-preserve it exactly** and must preserve any frontmatter key it does not recognise.
+preserve it exactly** and must preserve any frontmatter key it does not recognise. The one
+exception is the cue: an application may show and edit the first body line outside code fences that
+starts with `Cue:` (any case), as the text after the colon; failing that, the first non-blank body
+line, if it is followed by a blank line or the end of the file and does not start with whitespace,
+`#`, `>`, `-`, `*`, `+`, a number followed by `.` or `)`, `|`, a code fence, `<` or `![`. Editing the
+cue must change nothing else in the body beyond adding or removing that line and its blank lines.
 
 The filename slug is not semantically meaningful; `name` is. Renaming a file does not rename a
 habit.
@@ -210,12 +231,27 @@ per counter:
   trailing zeros (`1.5`, not `1.50`; `2`, not `2.0`), then ` <unit>` when the counter has one.
 - Writers **must** refuse a counter name that would itself read as a count line, such as
   `Water: 2 litres`.
+- A line may also belong to a habit with a target (section 3). Writers **must** likewise refuse, for a
+  habit whose progress is a line of its own, a name that would itself read as a count line.
 - A count is never below zero. A count of zero is written as `0`; the line stays.
 - When two lines match the same counter, the first one counts; the others are preserved and ignored.
   Any other line in the section, including a count for a counter that no longer exists, is
   preserved and ignored.
 - Counts belong to the day they were made in. Like every daily section, only today's file is
   written; a new day starts with no line, which reads as zero.
+
+### Habits that tick themselves
+
+When a write to a day's file raises a habit's progress (section 3) from below its `target` to the
+target or more, an application may add `- [x] <name>` to the `Habits` section in that same write,
+provided the habit is not archived, is scheduled on that date and has **no line at all** for it in
+that section.
+
+A line that is already there, ticked or not, was put there or unticked by someone: it **must not** be
+changed by this rule, including by a second application sharing the vault. Progress dropping below
+the target never unticks. An application adds a session's minutes in the write that logs the
+session, to the day the session belongs to; editing or deleting a logged session later does not
+change them.
 
 ### Files are created lazily
 
@@ -275,6 +311,17 @@ Readers **must** accept all three of these forms:
 Writers **must** emit exactly one, selected by `task_date_format` in `habits.config.md`
 (`plain` by default, or `emoji` for Obsidian Tasks interoperability).
 
+### Tags
+
+A tag is `#` followed by one or more letters, combining marks, digits, `_`, `-` or `/`, at the
+start of the task's text or after whitespace, with at least one character that is not a digit, so
+`fix #81` is plain text. This is the way Obsidian writes tags.
+
+- Tags are part of the task's text. Readers may show them apart from it. They compare without
+  regard to case; the first spelling in a task is the one shown.
+- A writer that changes a task's date, completion or place keeps its tags where they are.
+- Tags on steps are plain text.
+
 ### 5.1 Buckets
 
 Buckets group tasks, like projects. They are optional: a vault with no `tasks/` folder is exactly
@@ -289,6 +336,12 @@ a version-1 vault.
 - Each bucket file uses the task grammar of this section, steps included.
 - Readers **must** ignore files under `tasks/` that do not end in `.md`. Sync conflict copies
   under `tasks/` are surfaced and never parsed (section 10).
+
+### 5.2 Linked files
+
+A file with bucket syntax may live outside the vault, for example beside the code of a project.
+Which files these are is an application's own setting and no part of this format: a vault reads the
+same without them.
 
 ---
 
@@ -427,6 +480,7 @@ migration.
 
 ## 12. Deliberately absent from version 1
 
-Recurring tasks, tags, priorities, reminders, routines, and journal entries. (Quantities were on
-this list until counters, sections 3.1 and 4, added them as an optional, additive section.) Each is a plausible addition; none is needed to
+Recurring tasks, priorities, reminders, routines, and journal entries. (Quantities were on
+this list until counters, sections 3.1 and 4, added them as an optional, additive section, and tags
+until section 5 added them as part of a task's text.) Each is a plausible addition; none is needed to
 answer "what should I do today, and am I becoming who I said I wanted to be?"

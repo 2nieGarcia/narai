@@ -3,29 +3,32 @@
 import { isWritable, once, render, saveUi, swapRender, ui } from "../app.js";
 import { h, ic } from "../ui/dom.js";
 import { initDrag } from "../ui/drag.js";
+import { reorderHabit } from "./habits.js";
 import { duePicker, listbox, type ListOption } from "../ui/pop.js";
+import { suggestTags } from "../ui/tag-suggest.js";
+import { allTags, sameTag } from "../ui/tags.js";
 import type { TodayScreen } from "../types.js";
 import {
-  S, addTask, bucketKey, byDueNow, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, showBucket, shownOf, st, tasksIn,
+  S, addTask, bucketKey, byDueNow, clearFilters, commitStep, commitTask, groupDefs, hue, inFilter, indexTasks, kidsOf, moveBucket, openTasks, pretty, reorderBucket, showBucket, shown, shownOf, st, tasksIn,
   type Group,
 } from "./tasks-core.js";
-import { bucketFilter, bucketLabel, bucketTools, dueCtx, moreRow, newBucketRow, newRow, taskList, taskRow } from "./tasks-parts.js";
+import { bucketFilter, bucketLabel, bucketTools, dueCtx, linkMark, linkOf, moreRow, newBucketRow, newRow, parseAdd, readAddLine, taskList, taskRow } from "./tasks-parts.js";
 import { columnsView, foldersView, projectsView } from "./tasks-views.js";
 
 let dragReady = false;
 
 const VIEWS: [typeof ui.taskView, string][] = [["board", "Board"], ["folders", "Folders"], ["columns", "Columns"], ["projects", "Projects"]];
-const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "Bucket"], ["due", "Due"]];
+const GROUPS: [typeof ui.taskGroup, string][] = [["bucket", "List"], ["due", "Due"]];
 
 export function tasksTile(s: TodayScreen): HTMLElement {
   if (!dragReady) {
     dragReady = true;
-    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to) });
+    initDrag({ commitTask, commitStep, commitBucket: (from, to) => void moveBucket(from, to), reorderBucket, reorderHabit: (...a) => void reorderHabit(...a), holdsBuckets: (path) => !linkOf(path) });
   }
   indexTasks();
   const w = isWritable();
   const open = openTasks();
-  const done = s.today.tasks.filter((t) => t.done && inFilter(t.bucket));
+  const done = s.today.tasks.filter((t) => t.done && shown(t));
   const board = ui.taskView === "board";
   const byBucket = ui.taskGroup !== "due";
   const count = (b: string): number => open.filter((t) => t.bucket === b || t.bucket.startsWith(b + "/")).length;
@@ -35,7 +38,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
     const g = groupDefs().find((x) => x.path === b) as Group;
     const own = inFilter(b);
     return h("div", { class: "subsec", "data-flip": "ss:" + b },
-      h("div", { class: "subsec-head", tabindex: "0", "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, onkeydown: (e) => bucketKey(e, b) },
+      h("div", { class: "subsec-head", tabindex: "0", "data-drop-group": own ? g.key : null, "data-bucket-drop": b, "data-bucket-axis": "y", "data-drag": st.renaming === b || !w ? null : "bucket", "data-path": b, onkeydown: (e) => bucketKey(e, b) },
         bucketLabel(b, count(b)),
         st.renaming !== b && bucketTools(b)),
       own && [taskList(g, true), newRow(g)],
@@ -58,10 +61,10 @@ export function tasksTile(s: TodayScreen): HTMLElement {
       const p = g.path ?? "";
       const named = byBucket && !!p;
       return h("div", { class: `bcol ${byBucket ? hue(p) : ""} ${nest ? "nested" : ""}`, "data-flip": "col:" + g.key },
-        h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null, tabindex: named && w ? "0" : null, onkeydown: (e: KeyboardEvent) => { if (named && w) bucketKey(e, p); } },
+        h("div", { class: "bcol-head", "data-drop-group": g.accept === false || (byBucket && !inFilter(p)) ? null : g.key, "data-bucket-drop": byBucket ? p : null, "data-bucket-axis": named ? "x" : null, "data-drag": named && w && st.renaming !== p ? "bucket" : null, "data-path": named ? p : null, tabindex: named && w ? "0" : null, onkeydown: (e: KeyboardEvent) => { if (named && w) bucketKey(e, p); } },
           named && st.renaming === p
             ? bucketLabel(p)
-            : [byBucket && h("i", { class: "swatch" }), h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
+            : [byBucket && h("i", { class: "swatch" }), h("span", { class: `bname ${g.tone === "bad" ? "bad-t" : ""}` }, nest ? g.label : g.full || g.label), byBucket && p ? linkMark(p) : null, h("span", { class: "count" }, String(nest && p ? count(p) : tasksIn(g).length))],
           named && h("span", { style: "margin-left:auto;display:flex" }, bucketTools(p)),),
         (!nest || inFilter(p)) && [taskList(g, true), newRow(g)],
         nest && p && [kidsOf(p).filter(showBucket).map(section), newBucketRow(p)]);
@@ -74,12 +77,13 @@ export function tasksTile(s: TodayScreen): HTMLElement {
         moreRow("done", done)));
   }
 
-  const showAll = (): void => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); };
-  const chips = ui.bucketFilter.length > 0 && h("div", { class: "fchips" },
+  const chips = (ui.bucketFilter.length > 0 || ui.tagFilter.length > 0) && h("div", { class: "fchips" },
     h("span", { class: "faint" }, "Showing"),
     ui.bucketFilter.map((p) => h("span", { class: "fchip", "data-flip": "chip:" + p }, pretty(p),
       h("button", { "aria-label": `Stop showing only ${pretty(p)}`, onclick: () => { ui.bucketFilter = ui.bucketFilter.filter((x) => x !== p); saveUi(); swapRender(".col-tasks"); } }, ic("x", 10)))),
-    h("button", { class: "btn ghost sm", onclick: showAll }, "Show all"));
+    ui.tagFilter.map((tag) => h("span", { class: "fchip", "data-flip": "chip:#" + tag }, `#${tag}`,
+      h("button", { "aria-label": `Stop showing only tasks tagged ${tag}`, onclick: () => { ui.tagFilter = ui.tagFilter.filter((x) => !sameTag(x, tag)); saveUi(); swapRender(".col-tasks"); } }, ic("x", 10)))),
+    h("button", { class: "btn ghost sm", onclick: clearFilters }, "Show all"));
 
   return h("section", { class: `col-tasks ${board ? "wide" : ""}`, "aria-label": "Tasks" },
     h("div", { class: "tile-head" },
@@ -89,7 +93,7 @@ export function tasksTile(s: TodayScreen): HTMLElement {
         listbox(VIEWS.map(([value, label]) => ({ value, label })), { label: "View", prefix: "View", value: ui.taskView, onChange: (v) => { ui.taskView = v; saveUi(); swapRender(".col-tasks"); } }),
         board && h("div", { class: "seg", role: "group", "aria-label": "Group by" }, GROUPS.map(([v, l]) =>
           h("button", { "aria-pressed": String(ui.taskGroup === v), onclick: () => { ui.taskGroup = v; saveUi(); swapRender(".col-tasks"); } }, l))),
-        w && h("button", { class: "btn icon", "aria-label": "New bucket", title: "New bucket", onclick: () => {
+        w && h("button", { class: "btn icon", "aria-label": "New list", title: "New list", onclick: () => {
           st.newBucketIn = "";
           if (byDueNow()) { ui.taskGroup = "bucket"; saveUi(); }
           render();
@@ -103,23 +107,40 @@ function quickAdd(): HTMLElement {
   const s = S();
   const due = st.addDue ?? (s.prefs.default_due === "today" ? s.today.date : "");
   const bucket = s.today.buckets.includes(st.addBucket) ? st.addBucket : "";
-  const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task", value: st.draft, oninput: (e) => { st.draft = e.target.value; } });
-  const opts: ListOption[] = [{ value: "", label: "Tasks", hint: "no bucket" }, ...s.today.buckets.map((b) => ({ value: b, label: b.split("/").pop() ?? b, depth: b.split("/").length }))];
+  const text = h("input", { class: "input text", placeholder: "Add a task", "aria-label": "New task", value: st.draft });
+  const opts: ListOption[] = [{ value: "", label: "Tasks", hint: "no list" }, ...s.today.buckets.map((b) => ({ value: b, label: b.split("/").pop() ?? b, depth: b.split("/").length }))];
+  // The pickers show what the typed words mean; they are swapped alone so the box keeps its caret.
+  const pickers = (): HTMLElement[] => {
+    const p = parseAdd(st.draft, bucket);
+    return [
+      duePicker(p.due ?? due, dueCtx(), (k) => { st.addDue = k; render(); }),
+      listbox(opts, { label: "List", prefix: "In", value: p.bucket, onChange: (v) => { st.addBucket = v; render(); } }),
+    ];
+  };
+  let pair = pickers();
+  text.addEventListener("input", () => {
+    st.draft = text.value;
+    const next = pickers();
+    pair.forEach((n, i) => n.replaceWith(next[i] as HTMLElement));
+    pair = next;
+  });
+  suggestTags(text, () => allTags(S().today.tasks));
   return h("form", { class: "add-task", onsubmit: (e) => {
     e.preventDefault();
     const v = text.value.trim();
     if (!v) return text.focus();
+    const line = readAddLine(v, bucket, due);
+    if (!line) return;
     void once("add-task", async () => {
       st.draft = "";
       st.addDue = undefined;
-      if (!(await addTask(v, due, bucket))) {
+      if (!(await addTask(line.task, line.due, line.bucket))) {
         st.draft = v;
         render();
       }
     });
   } }, text,
-    duePicker(due, dueCtx(), (k) => { st.addDue = k; render(); }),
-    listbox(opts, { label: "Bucket", prefix: "In", value: bucket, onChange: (v) => { st.addBucket = v; render(); } }),
+    pair,
     h("button", { class: "btn accent", type: "submit" }, ic("plus", 14), "Add"));
 }
 
@@ -137,7 +158,7 @@ function boardCols(cols: Group[], mk: (g: Group) => HTMLElement, byBucket: boole
     if (last >= 0) at = last + 1;
   }
   out.splice(at, 0, h("div", { class: "bcol newcol", "data-flip": "col:new" },
-    h("div", { class: "bcol-head" }, ic("folderPlus", 14), p ? `Inside ${pretty(p)}` : "New bucket"),
+    h("div", { class: "bcol-head" }, ic("folderPlus", 14), p ? `Inside ${pretty(p)}` : "New list"),
     newBucketRow(p)));
   return out;
 }

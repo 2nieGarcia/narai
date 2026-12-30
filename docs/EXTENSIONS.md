@@ -1,7 +1,8 @@
 # Extensions
 
-**Status: proposal. None of this is built.** There is no extension loader in Narai today, and the
-names and formats below can still change. Discussion:
+**Status: on hold. None of this is built.** The proposal was accepted, then its sandbox was tested
+and did not hold (see [Test of the sandbox](#test-of-the-sandbox)). Decision 1 has to be made again
+before any code. The names and formats below can still change. Discussion:
 [#11](https://github.com/2nieGarcia/narai/issues/11).
 
 ## What works today, without extensions
@@ -34,7 +35,8 @@ extensions. Its only way out is `postMessage` to Narai, which checks every call.
 
 **Must be proven before anything ships:** Tauri's own bridge (`window.__TAURI__`, IPC) is not
 reachable from inside the iframe, on Windows and on Linux. If it is reachable, the sandbox is
-worthless and this decision has to be made again.
+worthless and this decision has to be made again. It was tested on Windows and is only half true:
+see [Test of the sandbox](#test-of-the-sandbox).
 
 ### 2. Source: local folders only
 
@@ -173,9 +175,40 @@ tests, which an extension could not reuse.
   available; it is not a complete one.
 - Extensions are other people's code. Narai can limit what they reach, not promise they are good.
 
+## Test of the sandbox
+
+On 30 December 2026, a page in `<iframe sandbox="allow-scripts">` inside Narai's main window tried to
+get out. Windows, WebView2, Tauri 2.12.5, the same content security policy as the dashboard.
+The same page without `sandbox` ran as a control.
+
+| Tried from the locked frame | Result |
+| --- | --- |
+| Read Narai's page, storage or `parent.__TAURI__` | Blocked |
+| Move the main window to another address, open a window | Blocked |
+| `fetch`, image, stylesheet, WebSocket to another address | Blocked |
+| Find Tauri's bridge | **Present.** `__TAURI__` and `__TAURI_INTERNALS__` are put in every frame. |
+| Read the bridge's secret key | **Works**, by replacing `fetch` in its own frame |
+| Run a Narai command | Refused, but only because Tauri can't read the frame's origin, `null` ("Origin header is not a valid URL"). Without `sandbox` the same call works. |
+| Send data out with `<link rel="prerender">` | **Works** |
+| Send data out over WebRTC | **Works**, also with `webrtc 'block'` in the policy |
+
+So one check that was not made for this purpose stands between an extension and every command, and
+"no network" can't be promised at all: a panel that can read notes can send them away. Linux was not
+tested.
+
+What could replace it:
+
+- **WebAssembly for the logic, no HTML from the extension.** It has no bridge and no network
+  unless Narai hands it one. The extension returns a description (text, a number, a list, a button) and
+  Narai draws the panel. It costs a runtime of a few megabytes and free-form panels.
+- **A program next to Narai**, over the assistant connection
+  ([ACTIONS.md](ACTIONS.md)). It works today and needs no loader. Like every program, it can reach the
+  network, so it is for people who trust what they install.
+
 ## Before this can be built
 
-1. Agree on the five decisions above in #11.
-2. Prove the iframe cannot reach Tauri's bridge, on Windows and on Linux.
+1. ~~Agree on the five decisions above in #11.~~ Done.
+2. ~~Prove the iframe cannot reach Tauri's bridge.~~ Tested on Windows: it is not safe enough. Make decision 1
+   again, and test the new one the same way, on Windows and on Linux.
 3. Build the word-count example against a prototype. If the API feels wrong there, change it before
    anyone depends on it.

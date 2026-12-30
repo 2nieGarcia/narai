@@ -15,15 +15,20 @@ plain text files in a folder you pick.
 
 ## What you get
 
-- **Focus sessions that notice when you drift.** Say what you're working on and press Start. If a site or
-  app on your list is in front for 20 seconds, a card lands on top of it and asks you back. Those minutes
+- **Focus sessions that notice when you get distracted.** Say what you're working on and press Start. If a site or
+  app you named is in front for 20 seconds, a card lands on top of it and asks you back. Those minutes
   are never logged as work, and nothing is blocked.
 - **Habits without streaks.** Tick off what you did today. Miss a day and every other box stays filled,
-  because losing a streak is how people quit. The whole year is one grid.
-- **Tasks in buckets.** School, work and home sit side by side, each with its own colour. Tasks can have a
+  because losing a streak is how people quit. The whole year is one grid. A habit can have a target, such
+  as 3 problems or 30 minutes on a list, and ticks itself when you reach it.
+- **Tasks in lists.** School, work and home sit side by side, each with its own colour. Tasks can have a
   date and steps, and Ctrl+Alt+N adds one from any other app.
+- **Linked project folders.** A list can live as a `narai.md` file inside a project folder. If that
+  folder is a public repository and you commit the file, anyone can read those tasks.
 - **Counters** for anything you count in a day, such as glasses of water or pages.
 - **Small windows** for the timer, your next tasks and quick add, in six styles you can match to your desktop.
+- **Your own assistant, if you want one.** Claude Code or OpenCode on the same PC can read today's tasks,
+  habits and counters, change them, and run your timer. Off until you [turn it on](docs/GUIDE.md#assistants).
 
 The [guide](docs/GUIDE.md) explains every part, and the [changelog](CHANGELOG.md) lists what is new.
 
@@ -55,12 +60,23 @@ was called up to 0.5.0.
 
 ## Privacy
 
-Narai has no account, no server and no telemetry. It goes online for two things only:
+Narai has no account, no server and no telemetry. It goes online only for what you ask of it:
 
 - **Check for updates** asks GitHub for the latest version number, and only when you click it.
 - **Calendar feeds** are fetched from the addresses you add yourself.
+- **Google Calendar**, only if you connect it: Narai reads the names of your calendars and today's
+  events, straight from Google to your PC, and can change nothing there.
+- **The prompt box**, off until you choose who reads it, sends your sentence and today's tasks,
+  habits and counters to Claude Code, OpenCode or Anthropic, using your account there.
+- **Speaking to the prompt box** (Windows) needs one download, only if you click it: whisper.cpp from
+  GitHub and its model from Hugging Face. Your voice is turned into words on your PC. Sound is never
+  saved or sent.
 
-To notice that you drifted, Narai reads the title of the window in front. It does that only during a
+If you turn on assistants, what an assistant reads goes to the company behind it. Narai itself only
+talks to programs on your PC and opens no network port, except while you sign in to Google, when it
+waits on your own PC for your browser to come back.
+
+To notice that you are distracted, Narai reads the title of the window in front. It does that only during a
 session, and never saves or sends it.
 
 ## Your files
@@ -69,8 +85,8 @@ session, and never saves or sends it.
 Narai/
 ├── habits/read.md          what you're trying to become
 ├── daily/2026-09-08.md     what actually happened
-├── tasks.md                tasks outside any bucket
-├── tasks/School.md         one file per bucket
+├── tasks.md                tasks outside any list
+├── tasks/School.md         one file per list
 ├── counters/water.md       what a counter counts
 └── habits.config.md        optional settings
 ```
@@ -116,7 +132,7 @@ disagree, the spec is right and the code is a bug.
 
 - Narai is in open beta. It is usable every day, but keep your folder synced or backed up.
 - The Windows app is not code-signed (see [Install](#install)).
-- On Linux, noticing that you drifted needs an X11 session. Wayland does not let apps read window titles.
+- On Linux, noticing that you are distracted needs an X11 session. Wayland does not let apps read window titles.
   The guide lists [what works on Linux](docs/GUIDE.md#what-works-on-linux).
 - Calendar events are read-only, and there are no recurring tasks.
 - Past days are read-only in the app. To fix a forgotten tick, edit that day's file.

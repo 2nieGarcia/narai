@@ -5,6 +5,7 @@ import "./ui/small.js";
 import { h, ic } from "./ui/dom.js";
 import { bucketLabel, openBucketTree } from "./ui/bucket-tree.js";
 import { fmtDue, parseIso } from "./ui/fmt.js";
+import { withoutTags } from "./ui/tags.js";
 
 interface NextTask {
   text: string;
@@ -63,7 +64,7 @@ function paint(): void {
   open.textContent = v.next.length ? `${v.next.length} open` : "";
   if (all.length) {
     list.replaceChildren(...all.map((it, i) => "task" in it
-      ? row(i, it.task.text, taskSub(it.task, v), !!it.task.due && it.task.due < v.date)
+      ? row(i, withoutTags(it.task.text), taskSub(it.task, v), !!it.task.due && it.task.due < v.date)
       : row(i, it.habit.name, "Habit", false, true)));
   } else {
     list.replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: "Nothing open here. Nice." }));

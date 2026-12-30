@@ -2,7 +2,9 @@
 // The UI parts live in tasks-parts.ts, tasks-views.ts and tasks.ts.
 import { act, announce, isWritable, once, render, saveUi, swapRender, today, ui, view } from "../app.js";
 import { addDays, iso, parseIso } from "../ui/fmt.js";
+import type { Where } from "../ui/drag.js";
 import { flipOnly } from "../ui/motion.js";
+import { sameTag, tagsOf, withoutTags } from "../ui/tags.js";
 import { dropToast, toast } from "../ui/toast.js";
 import type { Task, TodayScreen } from "../types.js";
 
@@ -45,6 +47,12 @@ export function indexTasks(): void {
     ids.set(t, { id, okey: `${t.bucket}\u0001${p}` });
   }
   followOpen(before);
+  // A picked tag that is gone from every task would leave the list empty for no visible reason.
+  const kept = ui.tagFilter.filter((x) => S().today.tasks.some((t) => t.tags.some((y) => sameTag(x, y))));
+  if (kept.length !== ui.tagFilter.length) {
+    ui.tagFilter = kept;
+    saveUi();
+  }
 }
 /** Lines added or removed elsewhere shift positions: keep the same task open, not the same place. */
 function followOpen(before: Set<string>): void {
@@ -70,8 +78,9 @@ export const args = (t: Task) => ({ line: t.line_index, rawText: t.raw_text, buc
 export const pretty = (p: string): string => (p ? p.replaceAll("/", " › ") : "Tasks");
 export const parentOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 /** The colour class of a bucket: everything inside a top-level bucket shares its colour. */
-export const hue = (p: string): string => (p ? `hue${1 + (S().today.buckets.filter((b) => !b.includes("/")).indexOf(p.split("/")[0] ?? "") % 5)}` : "hue0");
+export const hue = (p: string): string => (p ? `hue${1 + (siblingsOf("").sort().indexOf(p.split("/")[0] ?? "") % 5)}` : "hue0");
 export const leaf = (p: string): string => p.split("/").pop() ?? p;
+export const siblingsOf = (parent: string): string[] => S().today.buckets.filter((b) => parentOf(b) === parent);
 export const kidsOf = (p: string): string[] => S().today.buckets.filter((b) => b.startsWith(p + "/") && !b.slice(p.length + 1).includes("/"));
 export const topBuckets = (): string[] => S().today.buckets.filter((b) => !b.includes("/") && showBucket(b));
 export const childBuckets = (p: string): string[] => (p ? kidsOf(p) : S().today.buckets.filter((b) => !b.includes("/"))).filter(showBucket);
@@ -87,23 +96,33 @@ export function showBucket(b: string): boolean {
 }
 /** File order (line order) within a bucket. The screen sends tasks due-first; reordering needs the file's order. */
 export const byLine = (a: Task, b: Task): number => (a.bucket === b.bucket ? a.line_index - b.line_index : 0);
-export const openTasks = (): Task[] => S().today.tasks.filter((t) => !t.done && inFilter(t.bucket));
+const hasPickedTag = (tags: string[]): boolean => !ui.tagFilter.length || tags.some((x) => ui.tagFilter.some((y) => sameTag(x, y)));
+/** Listed under both filters: its bucket is shown and it has any of the picked tags. */
+export const shown = (t: Task): boolean => inFilter(t.bucket) && hasPickedTag(t.tags);
+export const openTasks = (): Task[] => S().today.tasks.filter((t) => !t.done && shown(t));
+export function clearFilters(): void {
+  ui.bucketFilter = [];
+  ui.tagFilter = [];
+  saveUi();
+  swapRender(".col-tasks");
+}
 export const inside = (t: Task, b: string): boolean => t.bucket === b || t.bucket.startsWith(b + "/");
 
 export function bucketStats(b: string) {
   const all = S().today.tasks.filter((t) => inside(t, b));
   const open = all.filter((t) => !t.done);
   const now = S().today.date;
-  return { open: open.length, done: all.length - open.length, total: all.length, due: open.filter((t) => t.due && t.due <= now).length, kids: kidsOf(b).length };
+  const listed = open.filter((t) => hasPickedTag(t.tags));
+  return { open: listed.length, done: all.length - open.length, total: all.length, due: listed.filter((t) => t.due && t.due <= now).length, kids: kidsOf(b).length };
 }
 
 export function bucketNameError(name: string, parent: string, except?: string): string | null {
   const n = name.trim();
-  if (!n) return "Name the bucket first.";
-  if (/[\\/:*?"<>|]/.test(n)) return "A bucket name can't contain / \\ : * ? \" < > |";
+  if (!n) return "Name the list first.";
+  if (/[\\/:*?"<>|]/.test(n)) return "A list name can't contain / \\ : * ? \" < > |";
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(n) || /[. ]$/.test(n)) return "Windows doesn't allow that name.";
   const path = parent ? `${parent}/${n}` : n;
-  if (S().today.buckets.some((b) => b !== except && b.toLowerCase() === path.toLowerCase())) return `There's already a bucket called ${n} in ${pretty(parent)}.`;
+  if (S().today.buckets.some((b) => b !== except && b.toLowerCase() === path.toLowerCase())) return `There's already a list called ${n} in ${pretty(parent)}.`;
   return null;
 }
 
@@ -197,7 +216,7 @@ export async function setDone(t: Task, done: boolean): Promise<void> {
   const ok = await act("set_task", { ...args(t), done });
   const key = `task:${t.bucket}:${t.raw_text}`;
   if (ok && !done) dropToast(key);
-  if (ok && done) toast({ key, kind: "ok", title: "Task done", body: t.text, undo: () => void act("set_task", { ...args(t), done: false }) });
+  if (ok && done) toast({ key, kind: "ok", title: "Task done", body: withoutTags(t.text), undo: () => void act("set_task", { ...args(t), done: false }) });
 }
 
 export async function addTask(text: string, due: string | null, bucket: string): Promise<boolean> {
@@ -205,12 +224,13 @@ export async function addTask(text: string, due: string | null, bucket: string):
   st.whole.add("b:" + bucket); // it goes to the end, which a long list leaves out
   const ok = await act("add_task", { text, due: due || null, bucket: bucket || null });
   if (ok) {
-    const hidden = !inFilter(bucket);
+    const by = !inFilter(bucket) ? "list" : !hasPickedTag(tagsOf(text)) ? "tag" : null;
+    const name = withoutTags(text);
     toast({
       kind: "ok",
       title: "Task added",
-      body: hidden ? `${text} is in ${pretty(bucket)}, hidden by the bucket filter` : text,
-      action: hidden ? { label: "Show all", run: () => { ui.bucketFilter = []; saveUi(); swapRender(".col-tasks"); } } : undefined,
+      body: by ? `${name} is in ${pretty(bucket)}, hidden by the ${by} filter` : name,
+      action: by ? { label: "Show all", run: clearFilters } : undefined,
     });
   }
   return ok;
@@ -233,7 +253,7 @@ export const setDue = (t: Task, due: string): Promise<boolean> => act("set_task_
 export async function deleteTask(t: Task): Promise<void> {
   st.open = null;
   const ok = await act("delete_task", args(t));
-  if (ok) toast({ kind: "ok", title: "Task deleted", body: t.text, undo: () => void act("undelete_task", { rawText: t.raw_text, bucket: t.bucket || null }) });
+  if (ok) toast({ kind: "ok", title: "Task deleted", body: withoutTags(t.text), undo: () => void act("undelete_task", { rawText: t.raw_text, bucket: t.bucket || null }) });
 }
 
 /** Re-date into a due group. Order inside a date group follows the file, so a drop only changes the date. */
@@ -247,7 +267,7 @@ async function reDate(t: Task, g: Group): Promise<boolean> {
     toast({
       kind: "ok",
       title: `Moved to ${groupName(g)}`,
-      body: t.text,
+      body: withoutTags(t.text),
       undo: () => {
         const n = S().today.tasks.find((x) => x.line_index === line && x.bucket === bucket);
         if (n) void act("set_task_due", { ...args(n), due: old });
@@ -269,6 +289,8 @@ export async function moveTo(t: Task, g: Group, index: number): Promise<boolean>
   // The command counts every task in the file (done ones too); the view only shows the open ones.
   const anchor = visible[index];
   const last = visible[visible.length - 1];
+  // Dropped where it already is: leave the file alone, hidden neighbours and all.
+  if (to === t.bucket && Math.min(index, visible.length) === tasksIn(g).indexOf(t)) return false;
   const at = anchor ? others.indexOf(anchor) : last ? others.indexOf(last) + 1 : others.length;
   openPath(to);
   st.open = null;
@@ -282,7 +304,7 @@ export async function moveTo(t: Task, g: Group, index: number): Promise<boolean>
     toast({
       kind: "ok",
       title: `Moved to ${groupName(g)}`,
-      body: t.text,
+      body: withoutTags(t.text),
       undo: () => {
         const n = S().today.tasks.find((x) => x.raw_text === t.raw_text && x.bucket === to);
         if (n) void act("move_task", { ...args(n), to: prev.bucket || null, index: prev.at });
@@ -302,13 +324,13 @@ export function keyMove(e: KeyboardEvent, t: Task): void {
   const said = (g: Group) => {
     const list = tasksIn(g);
     const i = list.findIndex((x) => x.raw_text === t.raw_text || (x.text === t.text && x.bucket === (g.path ?? t.bucket)));
-    announce(`${t.text}: ${groupName(g)}${i >= 0 ? `, position ${i + 1} of ${list.length}` : ""}.`);
+    announce(`${withoutTags(t.text)}: ${groupName(g)}${i >= 0 ? `, position ${i + 1} of ${list.length}` : ""}.`);
   };
   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
     if (cur.path === undefined) return announce("Grouped by date, Alt and the left and right arrows move a task between dates.");
     const list = tasksIn(cur);
     const j = list.indexOf(t) + (e.key === "ArrowUp" ? -1 : 1);
-    if (j < 0 || j >= list.length) return announce(`${t.text} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
+    if (j < 0 || j >= list.length) return announce(`${withoutTags(t.text)} is already ${j < 0 ? "first" : "last"} in ${groupName(cur)}.`);
     if (j >= FEW) st.whole.add(cur.key); // keep the moved task, and the focus on it, on screen
     void moveTo(t, cur, j).then((ok) => ok && said(cur));
     return;
@@ -389,7 +411,7 @@ export async function createBucket(parent: string, name: string): Promise<boolea
   saveUi();
   toast({
     kind: "ok",
-    title: "Bucket created",
+    title: "List created",
     body: pretty(path),
     undo: () => {
       if (!S().today.tasks.some((t) => t.bucket === path) && !kidsOf(path).length) void act("delete_bucket", { path });
@@ -413,13 +435,16 @@ export async function renameBucket(path: string, name: string): Promise<boolean>
   }
   const ok = await relocate(path, to);
   if (ok) toast({ kind: "ok", title: `Renamed to ${name.trim()}`, undo: () => void relocate(to, path) });
-  else st.renaming = path;
+  else {
+    st.renaming = path;
+    render(); // the failed write already drew the screen without the field
+  }
   return ok;
 }
 
 export async function deleteBucket(path: string): Promise<void> {
   if (kidsOf(path).length) {
-    toast({ kind: "err", title: `Move or delete the buckets inside ${leaf(path)} first.` });
+    toast({ kind: "err", title: `Move or delete the lists inside ${leaf(path)} first.` });
     return;
   }
   const up = parentOf(path);
@@ -438,7 +463,7 @@ export async function deleteBucket(path: string): Promise<void> {
 
 export async function moveBucket(from: string, parent: string): Promise<boolean> {
   if (parent === from || parent.startsWith(from + "/")) {
-    toast({ kind: "err", title: "A bucket can't go inside itself." });
+    toast({ kind: "err", title: "A list can't go inside itself." });
     return false;
   }
   if (parentOf(from) === parent) return false;
@@ -458,21 +483,77 @@ export async function moveBucket(from: string, parent: string): Promise<boolean>
   return ok;
 }
 
+/** Make `from` child number `index` of `parent`, counting the parent's buckets without `from`. */
+async function placeBucket(from: string, parent: string, index: number): Promise<boolean> {
+  const was = parentOf(from);
+  const at = siblingsOf(was).indexOf(from);
+  if (parent === was && index === at) return false;
+  if (parent === from || parent.startsWith(from + "/")) {
+    toast({ kind: "err", title: "A list can't go inside itself." });
+    return false;
+  }
+  const name = leaf(from);
+  const err = parent === was ? null : bucketNameError(name, parent);
+  if (err) {
+    toast({ kind: "err", title: err });
+    return false;
+  }
+  const to = parent ? `${parent}/${name}` : name;
+  const send = async (path: string, dest: string, into: string, i: number): Promise<boolean> => {
+    relocateUi(path, dest);
+    const ok = await act("reorder_bucket", { path, parent: into, index: i });
+    if (!ok) {
+      relocateUi(dest, path);
+      render();
+    }
+    return ok;
+  };
+  if (parent !== was) openPath(parent);
+  const ok = await send(from, to, parent, index);
+  if (ok) {
+    if (parent !== was) openPath(to);
+    const moved = parent === was ? "" : parent ? ` into ${pretty(parent)}` : " to the top level";
+    toast({ kind: "ok", title: `Moved ${name}${moved}`, undo: () => void send(to, from, was, at) });
+  }
+  return ok;
+}
+
+export function reorderBucket(from: string, target: string, where: Where): void {
+  const parent = parentOf(target);
+  const others = siblingsOf(parent).filter((b) => b !== from);
+  void placeBucket(from, parent, others.indexOf(target) + (where === "after" ? 1 : 0));
+}
+
+const focusBucket = (path: string): void => document.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"][tabindex]`)?.focus({ preventScroll: true });
+
+/** Alt+↑ and Alt+↓ (and the menu): one place earlier or later among its siblings. */
+export function stepBucket(path: string, by: -1 | 1): void {
+  const all = siblingsOf(parentOf(path));
+  const to = all.indexOf(path) + by;
+  if (to < 0 || to >= all.length) return announce(`${pretty(path)} is already ${by < 0 ? "first" : "last"}.`);
+  void placeBucket(path, parentOf(path), to).then((ok) => {
+    if (!ok) return;
+    focusBucket(path);
+    announce(`${leaf(path)}, ${to + 1} of ${all.length}`);
+  });
+}
+
 /** Keyboard on a bucket header, like an outline: Alt+→ tucks it into the bucket above, Alt+← moves it out a level. */
 export function bucketKey(e: KeyboardEvent, path: string): void {
-  if (!isWritable() || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  if (!isWritable() || !e.altKey || !e.key.startsWith("Arrow")) return;
   e.preventDefault();
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") return stepBucket(path, e.key === "ArrowUp" ? -1 : 1);
   const up = parentOf(path);
   let parent: string;
   if (e.key === "ArrowLeft") {
     if (!path.includes("/")) return announce(`${pretty(path)} is already at the top level.`);
     parent = parentOf(up);
   } else {
-    const siblings = S().today.buckets.filter((b) => parentOf(b) === up);
+    const siblings = siblingsOf(up);
     const above = siblings[siblings.indexOf(path) - 1];
-    if (!above) return announce(`No bucket above ${pretty(path)} to move it into.`);
+    if (!above) return announce(`No list above ${pretty(path)} to move it into.`);
     parent = above;
   }
   const to = parent ? `${parent}/${leaf(path)}` : leaf(path);
-  void moveBucket(path, parent).then((ok) => ok && document.querySelector<HTMLElement>(`[data-path="${CSS.escape(to)}"][tabindex]`)?.focus({ preventScroll: true }));
+  void moveBucket(path, parent).then((ok) => ok && focusBucket(to));
 }
