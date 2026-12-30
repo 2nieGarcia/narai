@@ -23,6 +23,8 @@
 - **Speak to the prompt box** ([#105](https://github.com/2nieGarcia/narai/issues/105)). Hold a shortcut, talk, and
   correct the words before you use them. It runs on your PC after an optional 69 MB download; sound is never saved or
   sent. English, Windows only.
+- **Send feedback** and **Report a bug** in Settings open a form that needs no account
+  ([#64](https://github.com/2nieGarcia/narai/issues/64)).
 - Drag lists into your own order ([#95](https://github.com/2nieGarcia/narai/issues/95)) and drag today's habits
   ([#96](https://github.com/2nieGarcia/narai/issues/96)). Both work from the keyboard too.
 - Ctrl with plus, minus and 0 changes the size of the main window, from 80% to 150%

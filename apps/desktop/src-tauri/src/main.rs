@@ -2072,6 +2072,22 @@ fn download_update(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The website's form in the browser, with the kind, the version and the system filled in. Narai
+/// itself sends nothing.
+#[tauri::command]
+fn open_feedback(app: AppHandle, bug: bool) -> Result<(), String> {
+    app.opener()
+        .open_url(feedback_url(bug), None::<&str>)
+        .map_err(|_| "Couldn't open your browser.".to_string())
+}
+
+fn feedback_url(bug: bool) -> String {
+    let kind = if bug { "bug" } else { "suggestion" };
+    let os = if cfg!(windows) { "Windows" } else { "Linux" };
+    let version = env!("CARGO_PKG_VERSION");
+    format!("https://narai-orpin.vercel.app/feedback.html?kind={kind}&version={version}&os={os}")
+}
+
 /// The last 30 days: habit consistency and lock-in time (never streaks).
 #[tauri::command]
 fn habit_history(keel: State<Keel>, weeks: u32) -> Result<Vec<DayHabits>, String> {
@@ -4755,6 +4771,7 @@ fn main() {
             google::google_choose,
             check_updates,
             download_update,
+            open_feedback,
             assistants::assistant_setup,
             prompting::prompt_ask,
             prompting::prompt_cancel,
@@ -5483,6 +5500,15 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), text);
         assert_eq!(shown(), pair("Site", "Site"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_feedback_page_gets_only_kind_version_and_system() {
+        let url = tauri::Url::parse(&feedback_url(true)).unwrap();
+        let names: Vec<_> = url.query_pairs().map(|(k, _)| k.into_owned()).collect();
+        assert_eq!(names, ["kind", "version", "os"]);
+        assert!(url.as_str().contains("kind=bug"));
+        assert!(feedback_url(false).contains("kind=suggestion"));
     }
 
     #[test]

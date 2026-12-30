@@ -432,6 +432,9 @@ export function settingsPane(s: TodayScreen): Node[] {
           row("Close button", "In the tray, shortcuts and the floating clock keep working.", seg(p.close_quits ? "quit" : "tray", [["tray", "Keep in tray"], ["quit", "Quit Narai"]], "Close button", (v) => set("close_quits", v === "quit"))),
           row("Quit Narai now", "A running focus session is logged first.", h("button", { class: "btn sm", onclick: () => void invoke("quit_app") }, "Quit")),
           updatesView(),
+          row("Feedback", "Opens a form in your browser with the version and system filled in. Narai itself sends nothing.",
+            h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end" }, ([["Send feedback", false], ["Report a bug", true]] as const).map(([name, bug]) =>
+              h("button", { class: "btn sm", onclick: () => void invoke("open_feedback", { bug }).catch((e) => toast({ kind: "err", title: String(e) })) }, name)))),
     ],
   };
   const go = (name: Section): void => {
