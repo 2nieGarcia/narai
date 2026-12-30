@@ -150,7 +150,8 @@ pub fn program(
     })?;
     let failed = || format!("Narai couldn't start {name}.");
     let cmd = prepare(which, &exe, home).map_err(|_| failed())?;
-    let out = run(cmd, format!("{system}\n\n{user}"), cancel, LIMIT).map_err(|e| match e {
+    let input = format!("{system}\n\n{user}").into_bytes();
+    let out = run(cmd, input, cancel, LIMIT).map_err(|e| match e {
         Stopped::NotStarted => failed(),
         other => other.sentence(),
     })?;
@@ -167,7 +168,7 @@ pub fn test_program(system: &str, user: &str, cancel: &AtomicBool) -> Result<Str
     let exe = std::env::var_os("NARAI_TEST_PROVIDER").ok_or("NARAI_TEST_PROVIDER isn't set.")?;
     let out = run(
         Command::new(exe),
-        format!("{system}\n\n{user}"),
+        format!("{system}\n\n{user}").into_bytes(),
         cancel,
         LIMIT,
     )
@@ -230,14 +231,14 @@ fn claude_reply(out: &Output) -> Result<String, String> {
     }
 }
 
-struct Output {
-    code: Option<i32>,
-    stdout: Vec<u8>,
+pub(crate) struct Output {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
 #[derive(Debug, PartialEq)]
-enum Stopped {
+pub(crate) enum Stopped {
     NotStarted,
     Cancelled,
     TimedOut,
@@ -270,9 +271,9 @@ fn reader(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
     receive
 }
 
-fn run(
+pub(crate) fn run(
     mut cmd: Command,
-    input: String,
+    input: Vec<u8>,
     cancel: &AtomicBool,
     limit: Duration,
 ) -> Result<Output, Stopped> {
@@ -293,7 +294,7 @@ fn run(
     let _job = Job::hold(&child);
     if let Some(mut stdin) = child.stdin.take() {
         // A program that stops reading early is judged by its exit, not by this.
-        spawn(move || stdin.write_all(input.as_bytes()));
+        spawn(move || stdin.write_all(&input));
     }
     let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
     let deadline = Instant::now() + limit;
@@ -582,6 +583,15 @@ fn lost(error: ureq::Error) -> String {
     }
 }
 
+/// An agent whose waiting stops when `cancelled` is set.
+pub(crate) fn agent(config: ureq::config::Config, cancelled: &Arc<AtomicBool>) -> ureq::Agent {
+    let connector =
+        ().chain(ConnectProxyConnector::default())
+            .chain(Dial(cancelled.clone()))
+            .chain(RustlsConnector::default());
+    ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+}
+
 /// One HTTPS request. Errors are built from the status alone, so none can carry the key.
 fn post(url: &str, key: &str, body: String, cancelled: &Arc<AtomicBool>) -> Result<String, String> {
     let config = ureq::Agent::config_builder()
@@ -591,11 +601,7 @@ fn post(url: &str, key: &str, body: String, cancelled: &Arc<AtomicBool>) -> Resu
         // A redirect would take the key somewhere else.
         .max_redirects(0)
         .build();
-    let connector =
-        ().chain(ConnectProxyConnector::default())
-            .chain(Dial(cancelled.clone()))
-            .chain(RustlsConnector::default());
-    let mut reply = ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+    let mut reply = agent(config, cancelled)
         .post(url)
         .header("x-api-key", key)
         .header("anthropic-version", API_VERSION)

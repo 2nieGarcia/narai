@@ -165,6 +165,21 @@ may still be billed.
 Your sentence and today's tasks, habits and counters go to the one you chose, using your account
 there.
 
+### Speaking instead of typing (Windows)
+
+1. Open Settings, **Assistants**, and click **Download** under **Speak to the prompt box** (69 MB).
+2. Hold **Ctrl+Alt+S** (change it in Settings, **Shortcuts**), talk, and let go. A red mark shows
+   while the microphone is on; it is on only while you hold the keys, for a minute at most.
+3. The words appear in the prompt box. Correct them, then press Enter as usual. Nothing is sent
+   before that.
+
+Speech is turned into words on your PC, in English, and the sound is never saved or sent. **Escape**
+throws it away. **Remove**, in the same place in Settings, deletes the download.
+
+If nothing is heard, allow desktop apps to use the microphone in Windows Settings, **Privacy**,
+**Microphone**. If Narai says Windows is missing a part, install the
+[Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) (x64).
+
 ## Assistants
 
 An assistant on this PC, such as Claude Code or OpenCode, can read today's tasks, habits and

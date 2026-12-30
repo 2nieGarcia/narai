@@ -226,6 +226,10 @@ with a new screen, so the screen can never hold state that disagrees with the fi
 - **The logo follows the date.** From December 1 to January 7 the taskbar button and the tray icon wear
   snow (`set_logo`, checked every hour). The exe, the installer and shortcuts keep the everyday one.
 - **The prompt box is the third network use, off by default** (below).
+- **Speech for the prompt box is optional and local** (`speech.rs`, Windows). whisper.cpp and its
+  model are not in the installer: they are fetched on click from fixed addresses, checked by SHA-256
+  before use. The microphone (waveIn) is open only while the shortcut is held; sound stays in memory
+  and reaches `whisper-cli` on stdin.
 - **Calendar feeds are another.** Narai fetches only the iCal URLs the user adds, over
   HTTPS (ureq, 10 s timeout), every 15 minutes while the app is open. The URLs live in
   settings.json, never in the vault; events are parsed by the pure `keel_core::ical` and not stored.

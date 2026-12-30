@@ -441,7 +441,7 @@ fn perform(keel: &Keel, action: Action, plan: Option<&mut Vec<String>>) -> Resul
 
 /// Characters that change how a line reads without being seen: direction marks and zero widths. The
 /// joiners stay, since emoji and some scripts need them.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
         | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }

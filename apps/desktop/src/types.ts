@@ -124,6 +124,7 @@ export interface Prefs {
   /** Who reads the prompt box: "off" | "claude" | "opencode" | "api" | "test". */
   prompt_provider: string;
   shortcut_prompt: string;
+  shortcut_speak: string;
   timer_mode: "up" | "down";
   default_length: number;
   daily_goal_hours: number;

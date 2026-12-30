@@ -30,6 +30,8 @@ pub const PROVIDERS: &[&str] = &[
 pub struct Prompts {
     /// The cancel switch of the request under way. One at a time.
     asking: Mutex<Option<Arc<AtomicBool>>>,
+    /// A list is being applied or taken back.
+    applying: AtomicBool,
     /// What the box is showing. The window sends back only the id, so what runs is what was seen.
     pending: Mutex<Option<Pending>>,
     done: Mutex<Option<Done>>,
@@ -209,6 +211,13 @@ pub fn prompt_cancel(state: State<Prompts>) {
     }
 }
 
+/// A request is out, or files are being changed: not the moment for new words.
+#[cfg(windows)]
+pub fn busy(app: &AppHandle) -> bool {
+    let state = app.state::<Prompts>();
+    state.applying.load(Ordering::SeqCst) || state.asking.lock().unwrap().is_some()
+}
+
 /// The box closed: stop what is under way and forget the list. Undo of an applied list stays.
 pub fn closed(app: &AppHandle) {
     let state = app.state::<Prompts>();
@@ -381,7 +390,10 @@ pub async fn prompt_apply(app: AppHandle, id: u64) -> Result<View, String> {
         let _one = assistants.turn();
         let keel = handle.state::<Keel>();
         let state = handle.state::<Prompts>();
-        apply(&keel, &state, id, |a| actions::run(&handle, a))
+        state.applying.store(true, Ordering::SeqCst);
+        let view = apply(&keel, &state, id, |a| actions::run(&handle, a));
+        state.applying.store(false, Ordering::SeqCst);
+        view
     })
     .await
     .map_err(|_| "Something went wrong. Check your list before trying again.".to_string())??;
@@ -424,7 +436,11 @@ pub async fn prompt_undo(app: AppHandle, id: u64) -> Result<String, String> {
     let said = tauri::async_runtime::spawn_blocking(move || {
         let assistants = handle.state::<Assistants>();
         let _one = assistants.turn();
-        take_back(&handle.state::<Prompts>(), id)
+        let state = handle.state::<Prompts>();
+        state.applying.store(true, Ordering::SeqCst);
+        let said = take_back(&state, id);
+        state.applying.store(false, Ordering::SeqCst);
+        said
     })
     .await
     .map_err(|_| "Something went wrong. Check your list.".to_string())??;

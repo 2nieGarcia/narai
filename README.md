@@ -68,6 +68,9 @@ Narai has no account, no server and no telemetry. It goes online only for what y
   events, straight from Google to your PC, and can change nothing there.
 - **The prompt box**, off until you choose who reads it, sends your sentence and today's tasks,
   habits and counters to Claude Code, OpenCode or Anthropic, using your account there.
+- **Speaking to the prompt box** (Windows) needs one download, only if you click it: whisper.cpp from
+  GitHub and its model from Hugging Face. Your voice is turned into words on your PC. Sound is never
+  saved or sent.
 
 If you turn on assistants, what an assistant reads goes to the company behind it. Narai itself only
 talks to programs on your PC and opens no network port, except while you sign in to Google, when it

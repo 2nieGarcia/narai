@@ -1,6 +1,6 @@
 // Settings: one pane of glass, its groups on the left and the open one on the right. Every change goes through `set_preference` (or `set_autostart`); a refusal
 // from Rust becomes an error toast and the pane shows the saved value again.
-import { act, invoke, render, saveUi, ui, view } from "./app.js";
+import { act, invoke, refreshScreen, render, saveUi, ui, view } from "./app.js";
 import { layoutChoices } from "./shelf.js";
 import { openNotes } from "./notes.js";
 import { linkedFolders } from "./tiles/tasks-parts.js";
@@ -201,6 +201,49 @@ function promptSetup(chosen: string): HTMLElement {
       h("small", {}, "Kept in the Windows Credential Manager, never in your folder or in Narai's settings file.")));
 }
 
+/** Talking to the prompt box (Windows). Stays null where there is none. */
+interface SpeechStatus { installed: boolean; downloading: number | null; mb: number }
+let speech: SpeechStatus | null = null;
+let speechListening = false;
+/** The screen Settings was last drawn from. */
+let latest: TodayScreen | null = null;
+
+function loadSpeech(): void {
+  if (!speechListening) {
+    speechListening = true;
+    void window.__TAURI__.event.listen("speech-download", loadSpeech);
+  }
+  void invoke<SpeechStatus>("speech_status").then((found) => {
+    const before = speech;
+    speech = found;
+    if (JSON.stringify(found) === JSON.stringify(before)) return;
+    // Only the number moves while downloading, so the focus stays on Cancel.
+    const running = typeof before?.downloading === "number" && found.downloading !== null;
+    const status = document.querySelector("#speech-setup [role=status]");
+    if (running && status) status.textContent = `Downloading: ${found.downloading}%`;
+    // The Shortcuts list gains or loses a row, so that one is drawn whole.
+    else if (section === "Shortcuts") render();
+    else if (latest) document.getElementById("speech-setup")?.replaceWith(speechSetup(latest.prefs.shortcut_speak));
+  }, () => undefined);
+}
+
+function speechSetup(shortcut: string): HTMLElement {
+  const sp = speech;
+  const failed = (error: unknown) => toast({ kind: "err", title: String(error) });
+  const get = (): void => {
+    void invoke<string | null>("speech_download").then((note) => note && toast({ kind: "info", title: note }), failed).finally(() => void refreshScreen());
+  };
+  const remove = (): void => void invoke("speech_remove").then(() => refreshScreen(), failed);
+  return h("div", { id: "speech-setup" }, sp && h("div", { class: "set" },
+    h("div", { class: "l" }, h("span", {}, "Speak to the prompt box"),
+      h("small", {}, `Hold a shortcut and talk. It runs on this PC, and sound is never saved or sent. ${sp.installed ? "" : `A ${sp.mb} MB download.`}`),
+      sp.downloading !== null && h("small", { role: "status" }, `Downloading: ${sp.downloading}%`)),
+    h("div", { style: "display:flex;gap:6px;align-items:center" },
+      sp.downloading !== null ? h("button", { class: "btn sm", onclick: () => void invoke("speech_cancel_download") }, "Cancel")
+      : sp.installed ? [shortcutInput("speak", shortcut, "Speak"), h("button", { class: "btn sm", onclick: remove }, "Remove")]
+      : h("button", { class: "btn sm", onclick: get }, "Download"))));
+}
+
 const SECTIONS = ["Appearance", "Small windows", "Layout", "Timer", "Notifications", "Staying focused", "Tasks and calendar", "Calendars", "Shortcuts", "Assistants", "Folder and updates"] as const;
 type Section = (typeof SECTIONS)[number];
 let section: Section = "Appearance";
@@ -233,6 +276,7 @@ function stylePreview(s: TodayScreen, id: StyleId, background: string): HTMLElem
 }
 
 export function settingsPane(s: TodayScreen): Node[] {
+  latest = s;
   const p = s.prefs;
   const close = (): void => {
     view.drawer = false;
@@ -347,12 +391,13 @@ export function settingsPane(s: TodayScreen): Node[] {
           googleSettings(),
           calendarsView(p.calendars),
     ],
-    Shortcuts: () => [
+    Shortcuts: () => (loadSpeech(), [
           row("Show or hide the floating clock", "Work in any app. Click a box and press the new keys; Backspace turns it off.", shortcutInput("timer", p.shortcut_timer, "Floating clock")),
           row("Pause or resume", null, shortcutInput("pause", p.shortcut_pause, "Pause")),
           row("Quick add a task", null, shortcutInput("quickadd", p.shortcut_quickadd, "Quick add")),
           row("Show or hide Now", null, shortcutInput("now", p.shortcut_now, "Now")),
           row("Open the prompt box", "Only while the prompt box is on, in Assistants.", shortcutInput("prompt", p.shortcut_prompt, "Prompt box")),
+          speech?.installed && row("Speak to the prompt box", "Hold to talk, let go to stop.", shortcutInput("speak", p.shortcut_speak, "Speak")),
           ...s.today.counters.flatMap((c) => {
             const keys = p.counter_shortcuts.find((k) => k.counter === c.slug);
             const st = fmtAmt(c.step);
@@ -361,13 +406,15 @@ export function settingsPane(s: TodayScreen): Node[] {
               row(`${c.name}: remove ${st}`, null, shortcutInput("counter-:" + c.slug, keys?.remove ?? "", c.name + " remove")),
             ];
           }),
-    ],
+    ]),
     Assistants: () => {
       // Asked again on each draw: switching it on may have failed.
       if (p.assistants) loadAssistant();
       loadProviders(p.prompt_provider);
+      loadSpeech();
       return [
         promptSetup(p.prompt_provider),
+        speechSetup(p.shortcut_speak),
         row("Let assistants change Narai", "An assistant on this PC can read today's tasks, habits and counters, change them, and run your timer. It can't delete anything. What it reads goes to the company behind it.",
           sw(p.assistants, "Let assistants change Narai", (v) => set("assistants", v))),
         p.assistants && assistantSetup(),

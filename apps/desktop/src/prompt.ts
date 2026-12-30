@@ -14,6 +14,7 @@ const text = document.getElementById("text") as HTMLInputElement;
 const body = document.getElementById("body") as HTMLElement;
 const acts = document.getElementById("acts") as HTMLElement;
 const keys = document.getElementById("keys") as HTMLElement;
+const mic = document.getElementById("mic") as HTMLElement;
 const invoke = <T>(cmd: string, args?: Record<string, unknown>) => window.__TAURI__.core.invoke<T>(cmd, args);
 const close = () => window.__TAURI__.window.getCurrentWindow().close();
 
@@ -24,6 +25,9 @@ let said = "";
 let thinking = false;
 /** Counts requests, so an answer that comes after a cancel is dropped. */
 let asked = 0;
+/** Set by Rust only: whether the microphone is open, or what it heard is being written out. */
+let speech: "idle" | "listening" | "working" = "idle";
+let heardUpTo = 0;
 /** When the list appeared: a key pressed for something else must not apply it. */
 let shown = 0;
 let listed = false;
@@ -59,7 +63,7 @@ function cancel(): void {
 
 async function ask(): Promise<void> {
   const sentence = text.value.trim();
-  if (!sentence || thinking) return;
+  if (!sentence || thinking || speech !== "idle") return;
   const mine = ++asked;
   const before = earlier;
   said = sentence;
@@ -137,11 +141,41 @@ function showList(view: View & { state: "list" }): void {
   (blocked ? edit : apply).focus();
 }
 
+interface Speech { seq: number; state: "idle" | "listening" | "working" | "text" | "error"; text: string }
+
+/** Speech goes into the field to be corrected; it is never sent from here. */
+function heard(s: Speech): void {
+  if (s.seq <= heardUpTo) return;
+  heardUpTo = s.seq;
+  speech = s.state === "listening" || s.state === "working" ? s.state : "idle";
+  text.readOnly = speech !== "idle" || thinking;
+  const stop = (): void => void invoke("speech_cancel");
+  if (s.state === "listening") mic.replaceChildren(h("p", {}, h("span", { class: "pb-mic", "aria-hidden": "true" }), "Listening… let go to stop"));
+  else if (s.state === "working") mic.replaceChildren(line("Turning it into words…"), button("Cancel", stop));
+  else if (s.state === "error") mic.replaceChildren(h("p", { class: "pb-bad", role: "alert" }, s.text));
+  else mic.replaceChildren();
+  if (s.state !== "text") return;
+  // New words replace the sentence a list was made from, and close the list, as typing does.
+  if (listed) {
+    text.value = "";
+    typing();
+  }
+  text.value = [text.value.trim(), s.text].filter(Boolean).join(" ").slice(0, text.maxLength);
+  text.focus();
+  text.setSelectionRange(text.value.length, text.value.length);
+}
+
 // Capture: before a focused button takes the key.
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.preventDefault();
+    if (speech !== "idle") return void invoke("speech_cancel");
     return thinking ? cancel() : void close();
+  }
+  // Nothing is sent or applied while the microphone is open or the words are on their way.
+  if (speech !== "idle" && e.key === "Enter" && !mic.contains(e.target as Node)) {
+    e.preventDefault();
+    e.stopPropagation();
   }
   if ((e.key === "Enter" || e.key === " ") && (e.repeat || (listed && performance.now() - shown < 300))) {
     e.preventDefault();
@@ -150,6 +184,7 @@ document.addEventListener("keydown", (e) => {
 }, true);
 // A list for other words than the ones in the field must not be applied.
 text.addEventListener("input", () => {
+  mic.replaceChildren();
   if (listed) typing();
 });
 text.addEventListener("keydown", (e) => {
@@ -159,3 +194,6 @@ text.addEventListener("keydown", (e) => {
 });
 
 typing();
+// Fails where there is no speech (Linux).
+void window.__TAURI__.event.listen<Speech>("speech", (e) => heard(e.payload));
+void invoke<Speech>("speech_state").then(heard, () => undefined);

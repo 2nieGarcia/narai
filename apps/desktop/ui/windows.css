@@ -260,3 +260,6 @@ html[data-win="count"] .w { position: fixed; right: 4px; bottom: 4px; max-width:
 .pb-bad { color: var(--warn); }
 .pb-acts { display: flex; gap: 8px; padding-top: 8px; }
 .pb-acts:empty { display: none; }
+
+/* The microphone is open: a steady mark, nothing moving. */
+.pb-mic { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #e5342b; }

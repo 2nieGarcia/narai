@@ -16,6 +16,8 @@ mod mcp;
 mod popout;
 mod prompt;
 mod prompting;
+#[cfg(windows)]
+mod speech;
 mod update;
 
 use std::cell::Cell;
@@ -188,6 +190,8 @@ struct Settings {
     prompt_provider: String,
     /// System-wide shortcut that opens the prompt box, registered while a provider is chosen.
     shortcut_prompt: String,
+    /// Held to talk to the prompt box, registered while speech is downloaded (#105). Empty = off.
+    shortcut_speak: String,
     /// System-wide shortcut that shows or hides the pop-out timer. Empty = off.
     shortcut_timer: String,
     /// System-wide shortcut that pauses or resumes the running lock-in. Empty = off.
@@ -631,6 +635,7 @@ impl Default for Settings {
             assistants: false,
             prompt_provider: "off".into(),
             shortcut_prompt: "Ctrl+Alt+A".into(),
+            shortcut_speak: String::new(),
             shortcut_timer: "Ctrl+Alt+K".into(),
             shortcut_pause: "Ctrl+Alt+P".into(),
             shortcut_quickadd: "Ctrl+Alt+N".into(),
@@ -1890,6 +1895,7 @@ fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String
         "quickadd" => Some(&mut s.shortcut_quickadd),
         "now" => Some(&mut s.shortcut_now),
         "prompt" => Some(&mut s.shortcut_prompt),
+        "speak" => Some(&mut s.shortcut_speak),
         _ => {
             let (add, slug) = match (
                 action.strip_prefix("counter+:"),
@@ -1917,7 +1923,7 @@ fn shortcut_slot<'a>(s: &'a mut Settings, action: &str) -> Option<&'a mut String
 
 /// Every shortcut action there is, counters included.
 fn all_actions(s: &Settings) -> Vec<String> {
-    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now", "prompt"]
+    let mut all: Vec<String> = ["timer", "pause", "quickadd", "now", "prompt", "speak"]
         .map(String::from)
         .into();
     for k in &s.counter_shortcuts {
@@ -1936,6 +1942,11 @@ fn set_shortcut(
     action: String,
     accel: String,
 ) -> Result<Screen, String> {
+    assign_shortcut(&app, &keel, &action, &accel)?;
+    Ok(build_screen(&app, &keel))
+}
+
+fn assign_shortcut(app: &AppHandle, keel: &Keel, action: &str, accel: &str) -> Result<(), String> {
     let accel = accel.trim().to_string();
     if !accel.is_empty()
         && accel
@@ -1947,7 +1958,7 @@ fn set_shortcut(
     let old = {
         let mut s = keel.settings.lock().unwrap().clone();
         let taken = all_actions(&s).iter().any(|a| {
-            *a != action
+            a != action
                 && !accel.is_empty()
                 && shortcut_slot(&mut s, a).is_some_and(|cur| cur.eq_ignore_ascii_case(&accel))
         });
@@ -1956,18 +1967,18 @@ fn set_shortcut(
                 "{accel} is already used by another Narai shortcut."
             ));
         }
-        shortcut_slot(&mut s, &action)
+        shortcut_slot(&mut s, action)
             .ok_or("Unknown shortcut.")?
             .clone()
     };
     let swap = |to: &str| -> Result<Vec<String>, String> {
         keel.update(|s| {
-            if let Some(v) = shortcut_slot(s, &action) {
+            if let Some(v) = shortcut_slot(s, action) {
                 *v = to.to_string();
             }
         })?;
         let _ = app.global_shortcut().unregister_all();
-        Ok(register_shortcuts(&app))
+        Ok(register_shortcuts(app))
     };
     let failed = swap(&accel)?;
     if failed.iter().any(|m| m.contains(&format!(" {accel} "))) {
@@ -1977,7 +1988,14 @@ fn set_shortcut(
             if old.is_empty() { "it off" } else { &old }
         ));
     }
-    Ok(build_screen(&app, &keel))
+    Ok(())
+}
+
+/// Speech came or went, and its shortcut with it.
+#[cfg(windows)]
+fn register_again(app: &AppHandle) {
+    let _ = app.global_shortcut().unregister_all();
+    report_shortcut_failures(app, register_shortcuts(app));
 }
 
 /// Today's events from every saved feed and the connected Google account. Never fails: when one
@@ -4388,6 +4406,10 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
     if s.prompt_provider != "off" {
         keys.push((s.shortcut_prompt.clone(), "prompt".into()));
     }
+    #[cfg(windows)]
+    if speech::is_installed(app) {
+        keys.push((s.shortcut_speak.clone(), "speak".into()));
+    }
     if s.counter_shortcuts
         .iter()
         .any(|k| !k.add.is_empty() || !k.remove.is_empty())
@@ -4404,6 +4426,15 @@ fn register_shortcuts(app: &AppHandle) -> Vec<String> {
         let result = app
             .global_shortcut()
             .on_shortcut(accel.as_str(), move |app, _, event| {
+                // Held, not toggled.
+                #[cfg(windows)]
+                if action == "speak" {
+                    match event.state {
+                        ShortcutState::Pressed => speech::press(app),
+                        ShortcutState::Released => speech::release(app),
+                    }
+                    return;
+                }
                 if event.state != ShortcutState::Pressed {
                     return;
                 }
@@ -4559,6 +4590,8 @@ fn main() {
             drop_old_startup_entry();
             app.manage(assistants::Assistants::default());
             app.manage(prompting::Prompts::default());
+            #[cfg(windows)]
+            app.manage(speech::Speech::default());
             assistants::apply(app.handle());
             // An upgrade or a moved exe can drop or break the startup entry; rewrite it with this exe.
             let wanted = app.state::<Keel>().settings.lock().unwrap().autostart;
@@ -4615,6 +4648,8 @@ fn main() {
             }
             if window.label() == PROMPT && matches!(event, WindowEvent::Destroyed) {
                 prompting::closed(window.app_handle());
+                #[cfg(windows)]
+                speech::closed(window.app_handle());
             }
             if matches!(event, WindowEvent::Moved(_))
                 && (window.label() == PILL || window.label() == CURRENT)
@@ -4728,7 +4763,19 @@ fn main() {
             prompting::prompt_providers,
             prompting::set_api_key,
             prompting::clear_api_key,
-            prompting::has_api_key
+            prompting::has_api_key,
+            #[cfg(windows)]
+            speech::speech_state,
+            #[cfg(windows)]
+            speech::speech_cancel,
+            #[cfg(windows)]
+            speech::speech_status,
+            #[cfg(windows)]
+            speech::speech_download,
+            #[cfg(windows)]
+            speech::speech_cancel_download,
+            #[cfg(windows)]
+            speech::speech_remove
         ])
         .run(context)
         .expect("Narai failed to start");
@@ -4801,7 +4848,7 @@ mod tests {
         assert_eq!(s.counter_shortcuts[0].remove, "Ctrl+Alt+E");
         assert!(shortcut_slot(&mut s, "nope").is_none());
         let all = all_actions(&s);
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 8);
         assert!(all.contains(&"counter-:water".to_string()));
     }
 
@@ -5451,6 +5498,14 @@ mod tests {
         let s: Settings = serde_json::from_value(json!({ "auto_steps": false })).unwrap();
         assert_eq!(s.default_due, DefaultDue::None);
         assert!(!s.auto_steps);
+    }
+
+    #[test]
+    fn settings_saved_before_speech_have_no_shortcut_for_it() {
+        let mut s: Settings = serde_json::from_value(json!({ "shortcut_prompt": "F8" })).unwrap();
+        assert_eq!(s.shortcut_speak, "");
+        assert_eq!(shortcut_slot(&mut s, "speak"), Some(&mut String::new()));
+        assert!(all_actions(&s).contains(&"speak".to_string()));
     }
 
     #[test]
