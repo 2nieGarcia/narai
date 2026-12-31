@@ -1,6 +1,6 @@
 name: Release
 
-# A pushed tag v* builds every installer and attaches it to that tag's GitHub release, under
+# A pushed tag v* builds the installers and attaches them to that tag's GitHub release, under
 # names that never change and now say which system they are for, so README links like
 # releases/latest/download/Narai-Windows-Setup.exe always point at the newest build.
 # Run it by hand with dry_run on to only build them and keep them as workflow artifacts.
@@ -28,9 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest supported Ubuntu, so the packages run on older glibc too (Debian 12, Mint 21).
-          - os: ubuntu-22.04
-            bundles: deb,rpm,appimage
+          # Linux stays at 0.7.1 for now. To release it again, put this back and point the Linux
+          # links in README.md and on the website at releases/latest. 22.04 is the oldest supported
+          # Ubuntu, so the packages run on older glibc too (Debian 12, Mint 21).
+          # - os: ubuntu-22.04
+          #   bundles: deb,rpm,appimage
           - os: windows-latest
             bundles: nsis
     runs-on: ${{ matrix.os }}

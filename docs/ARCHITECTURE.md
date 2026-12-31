@@ -202,7 +202,8 @@ with a new screen, so the screen can never hold state that disagrees with the fi
   renames them to fixed names (`Narai-Windows-Setup.exe`, `Narai-Linux-Ubuntu-Debian.deb`, `Narai-Linux-Fedora-openSUSE.rpm`,
   `Narai-Linux-Any.AppImage`) so `releases/latest/download/...` links never change, and uploads them
   to the tag's release, creating it only if it is missing so hand-written notes survive. Run by
-  hand with `dry_run`, it only keeps the files as workflow artifacts.
+  hand with `dry_run`, it only keeps the files as workflow artifacts. The Linux build is switched
+  off for now: Linux stays at 0.7.1 and its links name that release. `ci.yml` still checks Linux.
 - **Autostart uses the HKCU Run key** (no admin). Windows delays Run-key apps a few seconds after
   sign-in; the window is shown only after first paint, and closing hides it to the tray, so every
   later open is instant. The first close says so once in a notification, and Settings can make the
