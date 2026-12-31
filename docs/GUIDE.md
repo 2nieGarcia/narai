@@ -200,6 +200,9 @@ it at once.
 
 ## What works on Linux
 
+Linux stays at version 0.7.1 for now. Newer features are Windows only until its builds come back, and
+**Check for updates** may still name a newer version.
+
 It depends on the desktop:
 
 - **Idle check:** works on GNOME and KDE Plasma (it asks the desktop over D-Bus). On other

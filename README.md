@@ -37,15 +37,16 @@ The [guide](docs/GUIDE.md) explains every part, and the [changelog](CHANGELOG.md
 | Your system | File |
 | --- | --- |
 | Windows 10 or 11 | [Narai-Windows-Setup.exe](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Windows-Setup.exe) |
-| Ubuntu, Debian, Mint | [Narai-Linux-Ubuntu-Debian.deb](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Ubuntu-Debian.deb) |
-| Fedora, openSUSE | [Narai-Linux-Fedora-openSUSE.rpm](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Fedora-openSUSE.rpm) |
-| Any other Linux | [Narai-Linux-Any.AppImage](https://github.com/2nieGarcia/narai/releases/latest/download/Narai-Linux-Any.AppImage) |
+| Ubuntu, Debian, Mint | [Narai-Linux-Ubuntu-Debian.deb](https://github.com/2nieGarcia/narai/releases/download/v0.7.1/Narai-Linux-Ubuntu-Debian.deb) |
+| Fedora, openSUSE | [Narai-Linux-Fedora-openSUSE.rpm](https://github.com/2nieGarcia/narai/releases/download/v0.7.1/Narai-Linux-Fedora-openSUSE.rpm) |
+| Any other Linux | [Narai-Linux-Any.AppImage](https://github.com/2nieGarcia/narai/releases/download/v0.7.1/Narai-Linux-Any.AppImage) |
 
 **Windows.** Run the file. It needs no admin rights. The installer is not code-signed yet, so SmartScreen
 warns you: choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows blocks Narai
 and offers no way around it ([code signing policy](docs/CODE_SIGNING.md)).
 
-**Linux.** Install the package, or make the AppImage executable and run it:
+**Linux.** Linux stays at 0.7.1 for now, so newer features are Windows only.
+Install the package, or make the AppImage executable and run it:
 
 ```bash
 sudo apt install ./Narai-Linux-Ubuntu-Debian.deb        # Ubuntu, Debian, Mint

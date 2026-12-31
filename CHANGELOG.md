@@ -38,6 +38,7 @@
 
 ### Changed
 
+- This version is for Windows only. Linux stays at 0.7.1 for now, and its downloads still work.
 - The notification position "In the pill" is gone: it did nothing. If you had picked it, you now get "Bottom right".
 - Plainer words ([#78](https://github.com/2nieGarcia/narai/issues/78)): a lock-in is now a focus session, a bucket is
   a list, the pill is the floating clock, and drifting is getting distracted. Your files and settings keep their
